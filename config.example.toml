@@ -1,0 +1,111 @@
+# Optional ts-music configuration.
+#
+# All of these settings are normally made from the dashboard (http://<ip>:8080); this file is
+# only useful to set base values in advance. To use it, copy it to data/config.toml and keep only
+# the lines you want to change: the others have a default value.
+# Environment variables, then settings saved from the dashboard (data/settings.json), take
+# precedence over this file.
+
+[server]
+# TeamSpeak 3 or 6 server address: domain name or IP, followed by ":port" if it is not 9987.
+address = ""
+# Server password (empty if there is none). Inside single quotes, it is taken literally.
+password = ''
+# Bot nickname (3 to 30 characters).
+nickname = "WEJDENE"
+# Channel joined on startup (empty = default channel). Sub-channel: "Parent/Child".
+channel = ""
+channel_password = ''
+# TeamSpeak identity of the bot, created on first start. Keep it: it keeps the same UID,
+# and therefore the same groups and permissions.
+identity_file = "identity.json"
+# Identity security level (8 = TeamSpeak servers' default).
+identity_level = 8
+
+[bot]
+# Command prefix (!play, !skip, ...).
+command_prefix = "!"
+# Also listen to the server chat (in addition to the channel chat and private messages).
+listen_server_chat = false
+# false = the bot never writes in the channel or server chat and answers in private messages.
+public_messages = true
+# Announce every new track in the channel chat.
+announce_tracks = true
+# Maximum queue size.
+max_queue = 1000
+# Maximum number of tracks added from a playlist or an album.
+max_playlist = 300
+# TeamSpeak UIDs of the bot administrators: sensitive commands (stop, clear, volume, join, skipping
+# several tracks) and, once listed, the dashboard settings. Empty = everyone may use every command;
+# the dashboard settings then stay reserved for the dashboard password. !uid gives each user's UID.
+admins = []
+
+[audio]
+# Volume on startup (0 to max_volume).
+volume = 50
+# Maximum volume accepted by !volume (0-100).
+max_volume = 100
+# Opus bitrate in kbit/s (32-192).
+bitrate_kbps = 96
+# Even out loudness between tracks (ffmpeg loudnorm filter, uses a bit more CPU).
+normalize = false
+# Seconds of audio prepared in advance (absorbs network slowdowns).
+buffer_seconds = 10
+
+[tools]
+# Tool paths (leave unchanged with the Docker image).
+ytdlp = "yt-dlp"
+ffmpeg = "ffmpeg"
+# YouTube cookies file in Netscape format, placed in data/ (see the README section about YouTube blocking the bot).
+cookies_file = ""
+# Extra yt-dlp options, for example ["--force-ipv4"].
+ytdlp_args = []
+# Proxy used for YouTube, for example "socks5://127.0.0.1:1080".
+proxy = ""
+# If YouTube rejects the bot's machine, play tracks from SoundCloud instead.
+soundcloud_fallback = false
+# Search YouTube Music first (official album versions, no music videos or covers)
+# for Spotify / Apple Music tracks and text searches.
+youtube_music = true
+
+[spotify]
+# Optional and rarely needed: Spotify playlists and albums are read in full without
+# credentials. A key (https://developer.spotify.com/dashboard) is used first for tracks and
+# albums (ISRC code, better match on YouTube Music), and as a last resort for playlists:
+# Spotify restricts it to playlists of whoever created it and requires a Premium account.
+client_id = ""
+client_secret = ""
+
+[idle]
+# Automatic behaviour. 0 = disabled.
+# Pause when nobody is in the bot's channel, resume when someone comes back.
+pause_when_alone = true
+# Stop the music if the channel stays empty for this many minutes.
+stop_when_alone_minutes = 15
+# Go back to the starting channel after this many minutes without music.
+return_home_minutes = 10
+# "Away" status after this many minutes without music.
+away_minutes = 10
+
+[dashboard]
+# false disables the dashboard (file only).
+enabled = true
+# Dashboard password. Empty (recommended): an initial password is printed in the log on first
+# start, and can then be changed from the dashboard. A value set here is enforced and can no
+# longer be changed from the dashboard.
+password = ''
+# Listen address of the dashboard (file only).
+listen = "0.0.0.0:8080"
+# Networks allowed to open the dashboard (default: local networks and the Tailscale VPN range).
+allowed_networks = ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "::1/128", "fc00::/7", "fe80::/10"]
+# Session length, in hours.
+session_hours = 168
+# Reverse proxies (CIDR) whose X-Forwarded-For header is trusted to find the visitor's address.
+# See "Behind a reverse proxy" in the README.
+trusted_proxies = []
+
+[ui]
+# Dashboard appearance, the same for everyone. Can also be changed from the dashboard's
+# seasonal decoration setting (the choice made there takes precedence over this file).
+# Christmas theme: falling snow, string lights and festive colours.
+noel = false

@@ -1,0 +1,141 @@
+/* "Ajouter" card: inset field with an icon, help text, two buttons. */
+.card {
+  position: relative;
+}
+.form {
+  display: grid;
+  gap: var(--s-3);
+}
+.label {
+  font-weight: 600;
+  font-size: var(--fs-body);
+}
+.inputWrap {
+  position: relative;
+  margin: 2px;
+}
+.inputIcon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  color: var(--muted);
+  pointer-events: none;
+}
+.input.input {
+  width: 100%;
+  min-height: 44px;
+  padding-left: 44px;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3) var(--s-4);
+}
+.hint {
+  flex: 1 1 16rem;
+  margin: 0;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.hintInner {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.pop {
+  animation: arrive 0.24s steps(3, end) both;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+
+/* Source badges (bold colours, contrasting text). */
+.src.src {
+  font-size: var(--fs-small);
+}
+.youtube.youtube {
+  color: var(--c-parchemin-3);
+  background: var(--c-rouge-1);
+}
+.spotify.spotify {
+  color: var(--c-creme);
+  background: var(--c-herbe-0);
+}
+.apple.apple {
+  color: var(--c-creme);
+  background: var(--c-vin);
+}
+.soundcloud.soundcloud {
+  color: var(--c-brou);
+  background: var(--c-ocre);
+}
+
+/* Hourglass turning a quarter turn at each step while sending. */
+.wait {
+  animation: tourne 1.2s steps(4, end) infinite;
+}
+@keyframes tourne {
+  to {
+    transform: rotate(360deg);
+  }
+}
+:global(html[data-motion='reduced']) .wait {
+  animation: none;
+}
+
+/* Small note that jumps after a successful add. */
+.hop {
+  position: absolute;
+  right: 32px;
+  top: 16px;
+  color: var(--accent-ink);
+  pointer-events: none;
+  animation: envol 0.8s steps(6, end) both;
+}
+@keyframes envol {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  80% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-24px);
+  }
+}
+
+.more {
+  margin: var(--s-4) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+@media (max-width: 520px) {
+  .actions {
+    width: 100%;
+  }
+  .actions :global(.btn) {
+    flex: 1 1 auto;
+  }
+}

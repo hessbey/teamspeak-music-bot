@@ -1,0 +1,645 @@
+use super::*;
+
+fn playing(p: &mut Player, by: &str) {
+	let (_tx, rx) = mpsc::channel(1);
+	p.current = Some(Track {
+		id: 1,
+		info: TrackInfo {
+			title: "Titre".into(),
+			source: Source::Url("https://youtu.be/x".into()),
+			duration: Some(200),
+			link: None,
+			meta: None,
+		},
+		requested_by: by.into(),
+		notify: None,
+	});
+	p.stream = Some(Stream::new(1, 1, rx, tokio::spawn(async {})));
+}
+
+fn new_player() -> Player {
+	let (tx, _rx) = mpsc::unbounded_channel();
+	Player::new(AudioConfig::default(), ToolsConfig::default(), tx).unwrap()
+}
+
+fn info(title: &str, duration: Option<u64>) -> TrackInfo {
+	TrackInfo {
+		title: title.into(),
+		source: Source::Url(format!("https://youtu.be/{}", title)),
+		duration,
+		link: None,
+		meta: None,
+	}
+}
+
+fn queued(p: &mut Player, title: &str) -> u64 {
+	let id = p.new_id();
+	p.queue.push_back(Track { id, info: info(title, Some(180)), requested_by: "Arthur".into(), notify: None });
+	id
+}
+
+/// Excerpt already fully decoded (`frames` frames), decoder finished.
+fn excerpt(p: &mut Player, slot: u64, frames: usize) -> u64 {
+	let (tx, rx) = mpsc::channel(frames.max(1));
+	for _ in 0..frames {
+		tx.try_send(vec![10_000i16; FRAME_LEN].into_boxed_slice()).unwrap();
+	}
+	drop(tx);
+	let id = p.new_id();
+	p.excerpt_streams.insert(id);
+	p.excerpts.push(Excerpt { slot, stream: Stream::new(id, 0, rx, tokio::spawn(async {})), ready: true });
+	id
+}
+
+fn closed_rx() -> mpsc::Receiver<Frame> {
+	mpsc::channel(1).1
+}
+
+fn now_playing(p: &Player) -> Vec<&str> {
+	p.announcements
+		.iter()
+		.filter_map(|a| match a {
+			Announcement::NowPlaying(m) => Some(m.as_str()),
+			Announcement::Error { .. } => None,
+		})
+		.collect()
+}
+
+fn arg_after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+	args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(String::as_str)
+}
+
+fn index_of(args: &[String], flag: &str) -> usize {
+	args.iter().position(|a| a == flag).unwrap()
+}
+
+#[test]
+fn ffmpeg_without_cut() {
+	let tail = "-f s16le -acodec pcm_s16le -ar 48000 -ac 2 pipe:1";
+	assert_eq!(ffmpeg_args(false, None).join(" "), format!("-hide_banner -loglevel error -i pipe:0 -vn -sn -dn {}", tail));
+	assert_eq!(
+		ffmpeg_args(true, None).join(" "),
+		format!("-hide_banner -loglevel error -i pipe:0 -vn -sn -dn -af {} {}", LOUDNORM, tail)
+	);
+}
+
+#[test]
+fn ffmpeg_excerpt() {
+	let cut = Cut::Excerpt { start: 42, secs: 36 };
+	let a = ffmpeg_args(true, Some(&cut));
+	assert_eq!(arg_after(&a, "-i"), Some("pipe:0"));
+	assert_eq!(
+		arg_after(&a, "-af"),
+		Some(
+			"asetpts=PTS-STARTPTS,atrim=start=42:duration=36,asetpts=PTS-STARTPTS,\
+			 loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.5"
+		)
+	);
+	// Duration as an output option, before the format.
+	assert_eq!(arg_after(&a, "-t"), Some("36"));
+	assert!(index_of(&a, "-t") < index_of(&a, "-f"));
+	assert!(index_of(&a, "-t") > index_of(&a, "-i"));
+	assert!(!a.iter().any(|x| x == "-ss"));
+	// Without normalisation: fade-in right after the cut.
+	let a = ffmpeg_args(false, Some(&cut));
+	assert_eq!(
+		arg_after(&a, "-af"),
+		Some("asetpts=PTS-STARTPTS,atrim=start=42:duration=36,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.5")
+	);
+}
+
+#[test]
+fn ffmpeg_resume_and_seek() {
+	let a = ffmpeg_args(false, Some(&Cut::Resume { start: 95 }));
+	assert_eq!(arg_after(&a, "-af"), Some("asetpts=PTS-STARTPTS,atrim=start=95,asetpts=PTS-STARTPTS"));
+	assert!(!a.iter().any(|x| x == "-t" || x.contains("afade") || x.contains("duration")));
+	assert_eq!(arg_after(&a, "-i"), Some("pipe:0"));
+	let a = ffmpeg_args(true, Some(&Cut::Resume { start: 95 }));
+	assert_eq!(
+		arg_after(&a, "-af"),
+		Some("asetpts=PTS-STARTPTS,atrim=start=95,asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-1.5:LRA=11")
+	);
+
+	let cut = Cut::Seek { start: 754, direct_url: "https://rr1.example/audio?x=1".into() };
+	let a = ffmpeg_args(true, Some(&cut));
+	assert_eq!(arg_after(&a, "-ss"), Some("754"));
+	assert!(index_of(&a, "-ss") < index_of(&a, "-i"));
+	assert!(index_of(&a, "-reconnect") < index_of(&a, "-i"));
+	assert_eq!(arg_after(&a, "-i"), Some("https://rr1.example/audio?x=1"));
+	assert!(!a.iter().any(|x| x == "pipe:0" || x.contains("atrim")));
+	assert_eq!(arg_after(&a, "-af"), Some(LOUDNORM));
+	assert_eq!(a.last().map(String::as_str), Some("pipe:1"));
+}
+
+#[test]
+fn resume_choices() {
+	assert_eq!(resume_start(false, 125), 125);
+	assert_eq!(resume_start(false, 3), 3);
+	assert_eq!(resume_start(false, 2), 0);
+	assert_eq!(resume_start(true, 500), 0);
+	let search = Source::Search { query: "a - b".into(), duration: Some(200), isrc: None };
+	assert_eq!(resume_target(Some("https://youtu.be/lu"), &search).as_deref(), Some("https://youtu.be/lu"));
+	assert_eq!(resume_target(None, &search), None);
+	let url = Source::Url("https://soundcloud.com/a/b".into());
+	assert_eq!(resume_target(None, &url).as_deref(), Some("https://soundcloud.com/a/b"));
+	assert!(wants_seek(121, "https://www.youtube.com/watch?v=x"));
+	assert!(!wants_seek(120, "https://www.youtube.com/watch?v=x"));
+	assert!(!wants_seek(600, "https://soundcloud.com/a/b"));
+}
+
+#[tokio::test]
+async fn blind_stashes_and_resumes() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	queued(&mut p, "Deux");
+	queued(&mut p, "Trois");
+	p.loop_mode = LoopMode::Queue;
+	p.paused = true;
+	p.note_listeners(vec!["Arthur".into(), "Merlin".into()]);
+	// 125 s listened before the game.
+	p.stream.as_mut().unwrap().frames_played = 125 * 50;
+	p.note_listeners(vec!["Arthur".into(), "Merlin".into()]);
+
+	p.begin_blind();
+	assert!(p.is_blind() && p.is_active());
+	assert!(p.finished.is_empty(), "setting aside records nothing");
+	assert!(p.current.is_none() && p.stream.is_none() && p.queue.is_empty());
+	assert!(!p.paused && p.loop_mode == LoopMode::Off);
+	let stash = p.stash().unwrap();
+	assert_eq!((stash.resume_at, stash.queue.len(), stash.paused), (125, 2, true));
+	assert_eq!(stash.loop_mode, LoopMode::Queue);
+	assert_eq!(p.len(), 3);
+	assert!(!p.is_idle());
+	// Listener measurements during the game credit nothing.
+	p.note_listeners(vec!["Perceval".into()]);
+
+	p.end_blind();
+	assert!(!p.is_blind() && p.stash().is_none());
+	assert_eq!(p.queue.iter().map(|t| t.info.title.as_str()).collect::<Vec<_>>(), ["Deux", "Trois"]);
+	assert!(p.paused);
+	assert_eq!(p.loop_mode, LoopMode::Queue);
+	assert_eq!(p.current.as_ref().map(|t| t.id), Some(1));
+	let s = p.stream.as_ref().unwrap();
+	assert_eq!((s.frames_played, s.start_frames), (125 * 50, 125 * 50));
+	assert_eq!(p.position(), 125);
+	let np = now_playing(&p);
+	assert_eq!(np.len(), 1);
+	assert!(np[0].starts_with("[b]▶ Reprise :[/b] Titre") && np[0].ends_with("(à 2:05)"), "{}", np[0]);
+
+	// 10 more seconds after resuming: a single entry, with the right total.
+	p.paused = false;
+	p.stream.as_mut().unwrap().frames_played += 500;
+	p.note_listeners(vec!["Arthur".into()]);
+	assert!(p.skip("Merlin").is_some());
+	assert_eq!(p.finished.len(), 1);
+	let e = &p.finished[0];
+	assert_eq!((e.secs, e.end.as_str(), e.by.as_str()), (135, "passe", "Arthur"));
+	assert_eq!(e.heard.get("Arthur"), Some(&135));
+	assert_eq!(e.heard.get("Merlin"), Some(&125));
+	assert_eq!(e.heard.get("Perceval"), None);
+}
+
+#[tokio::test]
+async fn blind_resume_live_and_early() {
+	// Live stream: restarted at the present, no cut, time already listened kept.
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	p.current.as_mut().unwrap().info.duration = None;
+	p.stream.as_mut().unwrap().frames_played = 3000;
+	p.begin_blind();
+	assert!(p.stash().unwrap().live);
+	p.end_blind();
+	let s = p.stream.as_ref().unwrap();
+	assert_eq!((s.frames_played, s.start_frames), (3000, 3000));
+	assert!(!now_playing(&p)[0].contains("(à "));
+
+	// Interrupted after 2 s: restarted from the beginning.
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	p.stream.as_mut().unwrap().frames_played = 100;
+	p.note_listeners(vec!["Arthur".into()]);
+	p.begin_blind();
+	p.end_blind();
+	let s = p.stream.as_ref().unwrap();
+	assert_eq!((s.frames_played, s.start_frames, p.heard_frames), (0, 0, 0));
+	assert!(p.heard.is_empty());
+	assert!(!now_playing(&p)[0].contains("(à "));
+}
+
+#[tokio::test]
+async fn blind_reuses_resolved_url() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	p.current.as_mut().unwrap().info.source = Source::Search { query: "a - b".into(), duration: Some(200), isrc: None };
+	p.on_notice(Notice::Resolved { stream_id: 1, url: "https://www.youtube.com/watch?v=lu".into() });
+	p.stream.as_mut().unwrap().frames_played = 40 * 50;
+	p.begin_blind();
+	assert_eq!(p.stash().unwrap().resolved_url.as_deref(), Some("https://www.youtube.com/watch?v=lu"));
+	p.end_blind();
+	assert_eq!(p.stream.as_ref().unwrap().resolved_url.as_deref(), Some("https://www.youtube.com/watch?v=lu"));
+	// The track's original source is not changed (statistics, display).
+	assert!(matches!(p.current.as_ref().unwrap().info.source, Source::Search { .. }));
+}
+
+#[tokio::test]
+async fn failed_resume_is_a_failure() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	p.stream.as_mut().unwrap().frames_played = 60 * 50;
+	p.begin_blind();
+	p.end_blind();
+	// The resume produces no sound.
+	p.stream.as_mut().unwrap().rx = closed_rx();
+	p.tick();
+	assert_eq!(p.finished.len(), 1);
+	assert_eq!((p.finished[0].end.as_str(), p.finished[0].secs), ("echec", 60));
+}
+
+#[tokio::test]
+async fn blind_enqueue_and_mutators() {
+	let mut p = new_player();
+	p.begin_blind();
+	assert!(p.is_idle());
+	assert!(matches!(p.enqueue(info("Un", Some(100)), "Arthur", None, false), Enqueued::Stashed(1)));
+	assert!(matches!(p.enqueue(info("Deux", Some(100)), "Arthur", None, false), Enqueued::Stashed(2)));
+	assert!(matches!(p.enqueue(info("Zéro", Some(100)), "Arthur", None, true), Enqueued::Stashed(1)));
+	assert!(p.current.is_none() && p.stream.is_none() && p.preload.is_none() && p.queue.is_empty());
+	assert!(p.announcements.is_empty());
+	assert_eq!(p.len(), 3);
+
+	assert!(p.skip("Merlin").is_none());
+	assert_eq!(p.clear_queue(), 0);
+	p.shuffle();
+	assert!(p.remove(1).is_none());
+	let first = p.stash().unwrap().queue[0].id;
+	assert!(p.remove_id(first).is_none());
+	assert!(!p.move_id(first, 2));
+	p.drop_next(2);
+	p.set_loop(LoopMode::Track);
+	p.set_paused(true);
+	p.stop();
+	assert!(p.is_blind());
+	assert!(!p.paused && p.loop_mode == LoopMode::Off);
+	assert!(p.finished.is_empty());
+	let titles: Vec<&str> = p.stash().unwrap().queue.iter().map(|t| t.info.title.as_str()).collect();
+	assert_eq!(titles, ["Zéro", "Un", "Deux"]);
+
+	// End of the game with no interrupted track: the queue starts.
+	p.end_blind();
+	assert_eq!(p.current.as_ref().map(|t| t.info.title.as_str()), Some("Zéro"));
+	assert_eq!(p.queue.len(), 2);
+	assert_eq!(now_playing(&p).len(), 1);
+	assert!(now_playing(&p)[0].starts_with("[b]▶ Lecture :[/b]"));
+}
+
+#[tokio::test]
+async fn excerpt_plays_without_history() {
+	let mut p = new_player();
+	p.spawn_excerpt(ExcerptSpec {
+		slot: 1,
+		url: "https://youtu.be/x".into(),
+		info_json: None,
+		start: 30,
+		secs: 36,
+		ready_frames: 1750,
+		min_frames: 1600,
+	});
+	assert!(p.excerpts.is_empty(), "no excerpt outside a blind test");
+
+	p.begin_blind();
+	excerpt(&mut p, 7, 10);
+	assert!(!p.play_excerpt(99));
+	assert!(p.play_excerpt(7));
+	for i in 0..10 {
+		assert!(p.tick().is_some());
+		if i == 4 {
+			assert_eq!(p.excerpt_position_ms(), Some(100));
+		}
+	}
+	// No more sound: end of transmission and `Ended`.
+	assert!(p.tick().is_some());
+	assert!(!p.sending);
+	assert_eq!(p.take_excerpt_events(), [(7, ExcerptEvent::Ended)]);
+	assert!(p.tick().is_none());
+	assert_eq!(p.excerpt_position_ms(), None);
+	assert!(p.finished.is_empty() && p.announcements.is_empty());
+	p.end_blind();
+	assert!(p.finished.is_empty() && p.current.is_none());
+}
+
+#[tokio::test]
+async fn excerpt_notices() {
+	let mut p = new_player();
+	p.begin_blind();
+	let id = excerpt(&mut p, 3, 5);
+	p.excerpts[0].ready = false;
+	p.on_notice(Notice::ExcerptReady { stream_id: id });
+	p.on_notice(Notice::ExcerptReady { stream_id: id });
+	p.on_notice(Notice::DecoderDone { stream_id: id });
+	assert_eq!(p.take_excerpt_events(), [(3, ExcerptEvent::Ready)]);
+
+	// Failure: no announcement (it would reveal the title), excerpt removed.
+	let id = excerpt(&mut p, 4, 0);
+	p.on_notice(Notice::DecoderFailed {
+		stream_id: id,
+		title: "Get Lucky".into(),
+		reason: "x".into(),
+		notify: Some(Notify { clid: 5, uid: Some("u5".into()) }),
+	});
+	assert!(p.announcements.is_empty());
+	assert_eq!(p.take_excerpt_events(), [(4, ExcerptEvent::Failed)]);
+	assert!(!p.play_excerpt(4));
+
+	// Excerpt already removed: notice ignored, still no announcement.
+	let id = excerpt(&mut p, 5, 0);
+	p.drop_excerpt(5);
+	p.on_notice(Notice::DecoderFailed { stream_id: id, title: "Papaoutai".into(), reason: "x".into(), notify: None });
+	assert!(p.announcements.is_empty());
+	assert!(p.take_excerpt_events().is_empty());
+
+	// After the game too.
+	let id = excerpt(&mut p, 6, 0);
+	p.end_blind();
+	p.on_notice(Notice::DecoderFailed { stream_id: id, title: "Médicament".into(), reason: "x".into(), notify: None });
+	assert!(p.announcements.is_empty());
+}
+
+#[test]
+fn fade_gain_ramp() {
+	let gains: Vec<f32> = (0..FADE_FRAMES).rev().map(fade_gain).collect();
+	assert_eq!(gains.len(), 40);
+	assert!(gains.windows(2).all(|w| w[1] < w[0]));
+	assert!(gains[0] < 1.0 && gains[39] == 0.0);
+	let mut frame = [10_000i16, -8_000];
+	apply_gain(&mut frame, 0.5);
+	assert_eq!(frame, [5_000, -4_000]);
+}
+
+#[tokio::test]
+async fn excerpt_fade_out() {
+	let mut p = new_player();
+	p.begin_blind();
+	excerpt(&mut p, 2, 200);
+	assert!(p.play_excerpt(2));
+	for _ in 0..3 {
+		assert!(p.tick().is_some());
+	}
+	p.fade_out();
+	assert!(p.excerpts.is_empty() && p.active_excerpt.is_none());
+	// Removing the excerpt (end of the reveal) does not interrupt the ramp.
+	p.drop_excerpt(2);
+	let mut left = Vec::new();
+	for _ in 0..FADE_FRAMES {
+		assert!(p.tick().is_some());
+		left.push(p.fading.as_ref().unwrap().left);
+	}
+	assert!(left.windows(2).all(|w| w[1] < w[0]));
+	assert_eq!(left.last(), Some(&0));
+	// Ramp over: stream removed, end-of-transmission packet.
+	assert!(p.tick().is_some());
+	assert!(p.fading.is_none() && !p.sending);
+	assert!(p.tick().is_none());
+	assert!(p.take_excerpt_events().is_empty());
+}
+
+#[tokio::test]
+async fn fade_survives_end_of_game() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	p.paused = true;
+	p.begin_blind();
+	excerpt(&mut p, 1, 100);
+	p.play_excerpt(1);
+	p.tick();
+	p.fade_out();
+	p.end_blind();
+	// Earlier playback paused: the fade still finishes its ramp.
+	assert!(p.paused);
+	for _ in 0..FADE_FRAMES {
+		assert!(p.tick().is_some());
+	}
+	assert!(p.tick().is_some());
+	assert!(p.fading.is_none() && !p.sending);
+}
+
+#[tokio::test]
+async fn abandon_then_stop_records_once() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	queued(&mut p, "Deux");
+	p.note_listeners(vec!["Merlin".into()]);
+	p.stream.as_mut().unwrap().frames_played = 90 * 50;
+	p.begin_blind();
+	excerpt(&mut p, 1, 50);
+	p.play_excerpt(1);
+	p.tick();
+	p.abandon_blind();
+	assert!(!p.is_blind());
+	assert_eq!(p.current.as_ref().map(|t| t.id), Some(1));
+	assert!(p.announcements.is_empty(), "nothing is restarted");
+	p.stop();
+	assert_eq!(p.finished.len(), 1);
+	let e = &p.finished[0];
+	assert_eq!((e.end.as_str(), e.secs), ("arret", 90));
+	assert_eq!(e.heard.get("Merlin"), Some(&90));
+}
+
+#[tokio::test]
+async fn listening_time() {
+	let (tx, _rx) = mpsc::unbounded_channel();
+	let mut p = Player::new(AudioConfig::default(), ToolsConfig::default(), tx).unwrap();
+	playing(&mut p, "Arthur");
+	p.note_listeners(vec!["Arthur".into(), "Merlin".into()]);
+	// 10 s played, then Arthur leaves and Lancelot arrives (Merlin counted only once).
+	p.stream.as_mut().unwrap().frames_played = 500;
+	p.note_listeners(vec!["Merlin".into(), "Lancelot".into(), "Merlin".into()]);
+	// Paused: no frame played, nothing is counted.
+	p.note_listeners(vec!["Merlin".into(), "Lancelot".into(), "Perceval".into()]);
+	// 5 more seconds before !skip: credited to the last people present.
+	p.stream.as_mut().unwrap().frames_played = 750;
+	assert!(p.skip("Perceval").is_some());
+	let e = p.finished.pop().unwrap();
+	assert_eq!((e.secs, e.end.as_str(), e.by.as_str()), (15, "passe", "Arthur"));
+	assert_eq!(e.skipped_by.as_deref(), Some("Perceval"));
+	let heard: Vec<(&str, u64)> = e.heard.iter().map(|(n, s)| (n.as_str(), *s)).collect();
+	assert_eq!(heard, [("Lancelot", 15), ("Merlin", 15), ("Perceval", 5)]);
+
+	// Next track: counters reset, normal end without "skipped by".
+	playing(&mut p, "Merlin");
+	p.stream.as_mut().unwrap().frames_played = 100;
+	p.note_listeners(vec!["Merlin".into()]);
+	p.end_current(EndReason::Finished);
+	let e = p.finished.pop().unwrap();
+	assert_eq!(e.skipped_by, None);
+	assert_eq!(e.heard.get("Merlin"), Some(&2));
+	assert_eq!(e.heard.len(), 1);
+}
+
+#[tokio::test]
+async fn stop_and_dashboard_skip() {
+	let (tx, _rx) = mpsc::unbounded_channel();
+	let mut p = Player::new(AudioConfig::default(), ToolsConfig::default(), tx).unwrap();
+	// Stop: the remainder goes to the last people present, nobody "skipped" the track.
+	playing(&mut p, "Arthur");
+	p.note_listeners(vec!["Arthur".into()]);
+	p.stream.as_mut().unwrap().frames_played = 300;
+	p.stop();
+	let e = p.finished.pop().unwrap();
+	assert_eq!((e.end.as_str(), e.skipped_by.as_deref()), ("arret", None));
+	assert_eq!(e.heard.get("Arthur"), Some(&6));
+	// Nothing playing any more: no listening credited.
+	p.note_listeners(vec!["Arthur".into()]);
+	assert!(p.heard.is_empty());
+
+	// Arthur left before the next track.
+	p.note_listeners(Vec::new());
+	playing(&mut p, "Arthur");
+	p.stream.as_mut().unwrap().frames_played = 100;
+	assert!(p.skip(crate::stats::DASHBOARD_REQUESTER).is_some());
+	let e = p.finished.pop().unwrap();
+	assert_eq!(e.skipped_by.as_deref(), Some(crate::stats::DASHBOARD_REQUESTER));
+	assert!(e.heard.is_empty(), "nobody in the channel");
+}
+
+#[tokio::test]
+async fn heard_is_bounded() {
+	let (tx, _rx) = mpsc::unbounded_channel();
+	let mut p = Player::new(AudioConfig::default(), ToolsConfig::default(), tx).unwrap();
+	playing(&mut p, "Arthur");
+	p.stream.as_mut().unwrap().frames_played = 100;
+	p.note_listeners((0..100).map(|i| format!("p{:03}", i)).collect());
+	p.stream.as_mut().unwrap().frames_played = 200;
+	p.note_listeners(vec!["p099".into(), "p000".into()]);
+	p.end_current(EndReason::Finished);
+	let e = p.finished.pop().unwrap();
+	assert_eq!(e.heard.len(), MAX_HEARD);
+	assert_eq!(e.heard.get("p000"), Some(&4));
+	assert_eq!(e.heard.get("p099"), None);
+}
+
+#[tokio::test]
+async fn seek_moves_without_history() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	queued(&mut p, "Deux");
+	p.note_listeners(vec!["Arthur".into()]);
+	// 30 s listened, then seek to 1:20.
+	p.stream.as_mut().unwrap().frames_played = 30 * 50;
+	assert_eq!(p.seek(1, 80), Ok(80));
+	assert_eq!(p.position(), 80, "the new position is published at once");
+	assert!(p.seeking(), "the sound of the new position is not there yet");
+	let s = p.stream.as_ref().unwrap();
+	assert_eq!((s.frames_played, s.start_frames, s.sought), (80 * 50, 80 * 50, true));
+	assert!(p.finished.is_empty() && p.announcements.is_empty(), "neither history nor announcement");
+	assert_eq!(p.queue.len(), 1);
+	// 10 s after the seek, then back to 0:05 and 5 more seconds.
+	p.stream.as_mut().unwrap().frames_played += 500;
+	p.note_listeners(vec!["Arthur".into(), "Merlin".into()]);
+	assert_eq!(p.seek(1, 5), Ok(5));
+	p.stream.as_mut().unwrap().frames_played += 250;
+	p.note_listeners(vec!["Merlin".into()]);
+	assert!(p.skip("Merlin").is_some());
+	let e = p.finished.pop().unwrap();
+	assert_eq!((e.secs, e.end.as_str()), (45, "passe"), "time actually played");
+	assert_eq!(e.heard.get("Arthur"), Some(&40));
+	assert_eq!(e.heard.get("Merlin"), Some(&15));
+	// Next track: the seek gap starts again from zero.
+	assert_eq!(p.seek_skew, 0);
+}
+
+#[tokio::test]
+async fn seek_refusals_and_bounds() {
+	let mut p = new_player();
+	assert_eq!(p.seek(1, 10), Err(SeekError::Idle));
+	playing(&mut p, "Arthur");
+	assert_eq!(p.seek(2, 10), Err(SeekError::Changed), "the track changed between the click and the request");
+	// Capped at the duration minus one second (200 s).
+	assert_eq!(p.seek(1, 5000), Ok(199));
+	assert_eq!(p.seek(1, 0), Ok(0));
+	assert_eq!(p.position(), 0);
+	p.current.as_mut().unwrap().info.duration = None;
+	assert_eq!(p.seek(1, 10), Err(SeekError::Live));
+	p.current.as_mut().unwrap().info.duration = Some(0);
+	assert_eq!(p.seek(1, 10), Err(SeekError::Live));
+	p.current.as_mut().unwrap().info.duration = Some(200);
+	// Pause kept.
+	p.paused = true;
+	assert_eq!(p.seek(1, 50), Ok(50));
+	assert!(p.paused);
+	p.begin_blind();
+	assert_eq!(p.seek(1, 10), Err(SeekError::Blind));
+}
+
+#[tokio::test]
+async fn seek_during_seek() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	p.stream.as_mut().unwrap().frames_played = 20 * 50;
+	assert_eq!(p.seek(1, 100), Ok(100));
+	let first = p.stream.as_ref().unwrap().id;
+	// Second seek before the first one's first sound.
+	assert_eq!(p.seek(1, 60), Ok(60));
+	assert_ne!(p.stream.as_ref().unwrap().id, first);
+	assert_eq!(p.position(), 60);
+	// A failure reported by a replaced stream is not announced.
+	p.on_notice(Notice::DecoderFailed { stream_id: 1, title: "Titre".into(), reason: "x".into(), notify: None });
+	p.on_notice(Notice::DecoderFailed { stream_id: first, title: "Titre".into(), reason: "x".into(), notify: None });
+	assert!(p.announcements.is_empty());
+	// Nothing has been heard yet since the first seek: 20 s in total.
+	p.stop();
+	assert_eq!(p.finished.pop().unwrap().secs, 20);
+}
+
+#[tokio::test]
+async fn seeking_ends_with_first_sound() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	assert!(!p.seeking());
+	p.seek(1, 30).unwrap();
+	let (tx, rx) = mpsc::channel(4);
+	p.stream.as_mut().unwrap().rx = rx;
+	assert!(p.seeking());
+	// Paused: the sound is ready, the wait is over even though nothing is played.
+	p.paused = true;
+	tx.try_send(vec![0i16; FRAME_LEN].into_boxed_slice()).unwrap();
+	assert!(!p.seeking());
+	p.paused = false;
+	assert!(p.tick().is_some());
+	assert_eq!(p.stream.as_ref().unwrap().frames_played, 30 * 50 + 1);
+	assert!(!p.seeking());
+}
+
+#[tokio::test]
+async fn seek_survives_blind_test() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	p.stream.as_mut().unwrap().frames_played = 90 * 50;
+	// Back to the start after 90 s, 1 s played, then a blind test game.
+	p.seek(1, 0).unwrap();
+	p.stream.as_mut().unwrap().frames_played = 50;
+	p.begin_blind();
+	p.end_blind();
+	// Restarted from the beginning, the time already played stays counted.
+	p.stream.as_mut().unwrap().frames_played += 100;
+	p.stop();
+	assert_eq!(p.finished.pop().unwrap().secs, 93);
+}
+
+#[tokio::test]
+async fn failure_notifies_requester() {
+	let (tx, _rx) = mpsc::unbounded_channel();
+	let mut p = Player::new(AudioConfig::default(), ToolsConfig::default(), tx).unwrap();
+	playing(&mut p, "Arthur");
+	let who = Notify { clid: 7, uid: Some("u1".into()) };
+	p.on_notice(Notice::DecoderFailed {
+		stream_id: 1,
+		title: "Titre".into(),
+		reason: "indisponible".into(),
+		notify: Some(who.clone()),
+	});
+	// The failure message keeps the client and UID of the person who requested the track.
+	match p.announcements.pop() {
+		Some(Announcement::Error { notify: Some(n), .. }) => assert_eq!((n.clid, n.uid), (who.clid, who.uid)),
+		other => panic!("annonce inattendue : {:?}", other),
+	}
+}

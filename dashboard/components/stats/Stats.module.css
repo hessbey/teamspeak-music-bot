@@ -1,0 +1,435 @@
+/* ====================================================================
+   Statistics page, "pixel village" art style: wooden planks at night, parchment by day,
+   Jersey 10 digits, block bars, crisp cells, no curves or glow.
+   Data colours taken from the pixel palette (--c-* tokens).
+   ==================================================================== */
+
+.root {
+  /* Sources (fixed order): YouTube, Apple Music, Spotify, SoundCloud, Other. */
+  --src-1: var(--c-rouge-2);
+  --src-2: var(--c-azur);
+  --src-3: var(--c-herbe-2);
+  --src-4: var(--c-miel);
+  --src-5: var(--c-pierre-2);
+  --src-1-ink: var(--c-brou);
+  --src-2-ink: var(--c-brou);
+  --src-3-ink: var(--c-brou);
+  --src-4-ink: var(--c-brou);
+  --src-5-ink: var(--c-brou);
+  /* Single series (columns, bars) and active marker. */
+  --series: var(--c-miel);
+  --series-active: var(--c-parchemin-3);
+  --series-soft: var(--c-bois-4);
+  /* Day × hour map: five distinct levels. */
+  --heat-0: var(--c-bois-0);
+  --heat-1: var(--c-bois-4);
+  --heat-2: var(--c-bois-6);
+  --heat-3: var(--c-miel);
+  --heat-4: var(--c-paille);
+  /* Chart furniture. */
+  --grid: var(--card-seam);
+  --row-hover: var(--hover-wash);
+  /* States (always with an icon and a label). */
+  --st-good: var(--ok);
+  --st-warn: var(--c-paille);
+  --st-serious: var(--c-corail);
+  --st-bad: var(--danger);
+
+  position: relative;
+  display: grid;
+  gap: var(--s-5);
+}
+
+@media (prefers-color-scheme: light) {
+  .root {
+    --src-1: var(--c-rouge-1);
+    --src-2: var(--c-bleu);
+    --src-3: var(--c-herbe-0);
+    --src-4: var(--c-ocre);
+    --src-5: var(--c-pierre-1);
+    --src-1-ink: var(--c-creme);
+    --src-2-ink: var(--c-creme);
+    --src-3-ink: var(--c-creme);
+    --src-4-ink: var(--c-brou);
+    --src-5-ink: var(--c-creme);
+    --series: var(--c-bois-5);
+    --series-active: var(--c-rouge-1);
+    --series-soft: #c9a878;
+    --heat-0: var(--c-parchemin-0);
+    --heat-1: var(--c-miel);
+    --heat-2: var(--c-ocre);
+    --heat-3: var(--c-bois-5);
+    --heat-4: var(--c-brou);
+    --grid: var(--c-parchemin-0);
+    --st-warn: var(--c-rouille);
+    --st-serious: #a3221c;
+  }
+}
+
+/* ---------- Header and filters ---------- */
+.head { margin-bottom: 0; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-4); }
+
+/* Period selector: a row of pixel buttons, the current choice in banner red. */
+.period {
+  display: inline-flex; flex-wrap: wrap; gap: var(--s-3);
+  margin: 0; padding: 0; border: 0; min-width: 0;
+}
+.period legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.periodOpt { position: relative; display: block; cursor: pointer; }
+.periodOpt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.periodText {
+  display: flex; align-items: center; justify-content: center;
+  min-width: 56px; min-height: 36px; padding: 2px 12px 6px;
+  font: 600 var(--fs-btn)/1.2 var(--font-ui);
+  color: var(--btn-ink);
+  background: var(--btn-face);
+  white-space: nowrap;
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 var(--btn-hi),
+    inset 0 calc(-1 * var(--px)) 0 0 var(--btn-lo),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line);
+}
+.periodOpt:hover .periodText { background: var(--btn-hover); }
+/* Press: the button sinks by 2 px, like .btn. */
+.periodOpt:active input:not(:checked) + .periodText { transform: translateY(var(--px-fine)); box-shadow: inset 0 var(--px-fine) 0 0 var(--btn-lo), 0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line), calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line); }
+.periodOpt input:checked + .periodText {
+  color: var(--primary-ink);
+  background: var(--primary-face);
+  transform: translateY(var(--px-fine));
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 var(--primary-lo),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--c-encre),
+    0 var(--px-fine) 0 0 var(--c-encre),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--c-encre),
+    var(--px-fine) 0 0 0 var(--c-encre);
+}
+.periodOpt input:focus-visible + .periodText { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+/* Set right on the scenery: hard 2 px outline all around, readable on any background. */
+.since {
+  color: var(--text); font-size: var(--fs-small);
+  text-shadow:
+    2px 0 0 var(--title-shadow), -2px 0 0 var(--title-shadow), 0 2px 0 var(--title-shadow), 0 -2px 0 var(--title-shadow),
+    2px 2px 0 var(--title-shadow), -2px 2px 0 var(--title-shadow), 2px -2px 0 var(--title-shadow), -2px -2px 0 var(--title-shadow);
+}
+.refreshing { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--muted); font-size: var(--fs-small); }
+
+/* While reloading, the charts keep their previous rendering. */
+.body { display: grid; gap: var(--s-6); }
+.stale { opacity: 0.6; }
+
+/* Read error: red poster. */
+.errorBanner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3);
+  padding: 10px 16px 12px;
+  color: var(--text);
+  background: var(--danger-face);
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--danger),
+    0 var(--px-fine) 0 0 var(--danger),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--danger),
+    var(--px-fine) 0 0 0 var(--danger),
+    0 var(--px) 0 0 var(--drop);
+}
+.errorIcon { color: var(--danger); }
+.errorText { flex: 1 1 16rem; min-width: 0; }
+.errorText strong { color: var(--danger); }
+
+.capNote { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+
+/* ---------- Grid ---------- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--s-6) var(--s-5);
+  align-items: start;
+}
+.stretch { align-self: stretch; }
+.span12 { grid-column: span 12; }
+.span8 { grid-column: span 8; }
+.span7 { grid-column: span 7; }
+.span5 { grid-column: span 5; }
+.span4 { grid-column: span 4; }
+@media (max-width: 1060px) {
+  .span8, .span7, .span5, .span4 { grid-column: span 12; }
+}
+
+/* ---------- Animations (stepped) ---------- */
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes grow { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
+@keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+.rise { animation: rise 0.24s steps(3, end) both; }
+.still .rise, .still .grow, .still .barFill, .still .seg, .still .cellIn { animation: none !important; }
+
+/* ---------- Loading and empty log ---------- */
+.loadingBox {
+  display: flex; align-items: center; justify-content: center; gap: var(--s-3);
+  min-height: 160px;
+  color: var(--text);
+}
+.loadingIcon { color: var(--accent-ink); }
+.dots { animation: blink 1s steps(1) infinite; }
+html[data-motion="reduced"] .dots { animation: none; }
+.emptyCard { display: grid; justify-items: center; gap: var(--s-3); padding: var(--s-7) var(--s-5); text-align: center; }
+.emptyArt { color: var(--accent-ink); }
+.emptyTitle { font: 400 var(--fs-title-sm)/40px var(--font-gothic); color: var(--text); }
+.emptyText { max-width: 34rem; margin: 0 0 var(--s-3); color: var(--muted); }
+
+/* ---------- Key figure tiles ---------- */
+.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s-5); }
+.tile { display: flex; flex-direction: column; gap: var(--s-1); padding: 16px 20px 20px; }
+.tileTop { display: flex; align-items: center; gap: var(--s-2); color: var(--accent-ink); }
+.tileLabel { font: 400 var(--fs-label)/1.25 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--accent-ink); }
+.tileValue {
+  margin-top: var(--s-1);
+  font: 400 var(--fs-num)/56px var(--font-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+.tileUnit { margin: 0 8px 0 4px; font: 600 var(--fs-body)/1 var(--font-ui); color: var(--muted); }
+.tileSub { color: var(--muted); font-size: var(--fs-small); line-height: 1.35; }
+.spark { display: block; margin-top: auto; padding-top: var(--s-3); }
+.spark svg { display: block; }
+.sparkBar { fill: var(--series-soft); }
+.sparkLast { fill: var(--series); }
+.nowrap { white-space: nowrap; }
+
+@media (max-width: 1100px) {
+  .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .tile { grid-column: span 2; }
+  .tile:nth-child(4), .tile:nth-child(5) { grid-column: span 3; }
+}
+@media (max-width: 640px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5) var(--s-4); }
+  .tile, .tile:nth-child(4) { grid-column: span 1; }
+  .tile:nth-child(5) { grid-column: span 2; }
+  .tile { padding: 12px 14px 16px; }
+  .tileValue { font-size: var(--fs-num-sm); line-height: 40px; }
+}
+
+/* ---------- Chart card ---------- */
+.chartCard { display: flex; flex-direction: column; min-width: 0; }
+.cardHead { display: flex; align-items: flex-start; gap: var(--s-3); }
+.cardHead > :first-child { flex: 1; min-width: 0; }
+.toggle { flex: none; margin-top: -4px; }
+/* Title too long next to the "Tableau" button: it wraps onto two lines and the dotted line goes away
+   instead of leaving an isolated stub. */
+.cardHead > :global(.card-title)::after { min-width: 0; }
+.cardSub { margin: calc(-1 * var(--s-2)) 0 var(--s-4); color: var(--muted); font-size: var(--fs-small); }
+.chartBody { position: relative; min-width: 0; }
+.periodEmpty { display: grid; place-items: center; min-height: 160px; text-align: center; }
+.heatWrap { position: relative; }
+.more { margin-top: var(--s-4); }
+
+/* Tooltip: small slip with a 2 px outline. */
+.tip {
+  position: absolute; z-index: 5;
+  display: grid; gap: 2px;
+  padding: 6px 10px 8px;
+  max-width: 260px;
+  pointer-events: none;
+  color: var(--text);
+  background: var(--sunken-bg);
+  white-space: nowrap;
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line),
+    0 var(--px) 0 0 var(--drop);
+}
+.tipValue { font-weight: 700; font-size: var(--fs-body); }
+.tipLabel { color: var(--muted); font-size: var(--fs-small); }
+.tipRow { display: flex; align-items: center; gap: var(--s-2); }
+.tipKey { width: 12px; height: 12px; flex: none; }
+
+/* ---------- Pixel SVG ---------- */
+.svg { display: block; overflow: visible; shape-rendering: crispEdges; touch-action: pan-y; }
+.axisText { fill: var(--muted); font: 400 var(--fs-small) var(--font-ui); }
+.gridLine { fill: var(--grid); }
+.baseLine { fill: var(--line-soft); }
+.meanLine { stroke: var(--text); stroke-width: 2; stroke-dasharray: 6 4; }
+.peakLabel { fill: var(--text); font: 700 var(--fs-small) var(--font-ui); }
+.hit { fill: transparent; cursor: pointer; }
+.blockFill { fill: var(--series); }
+.blockActive { fill: var(--series-active); }
+.blockPartial { fill: var(--series-soft); }
+.grow { animation: grow 0.4s steps(5, end) both; }
+
+.chartKey { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); margin-top: var(--s-3); color: var(--muted); font-size: var(--fs-small); }
+.keyItem { display: inline-flex; align-items: center; gap: var(--s-2); }
+.keyMean { width: 20px; height: 2px; background: repeating-linear-gradient(90deg, var(--text) 0 6px, transparent 6px 10px); }
+.keyPartial {
+  width: 12px; height: 12px;
+  background: repeating-conic-gradient(var(--series-soft) 0 25%, transparent 0 50%) 0 0 / 4px 4px;
+  box-shadow: 0 0 0 var(--px-fine) var(--line-soft);
+}
+
+/* Day × hour map */
+.cell { stroke: none; }
+.cellIn { animation: rise 0.2s steps(2, end) both; }
+.cellActive { fill: none; stroke: var(--text); stroke-width: 2; }
+.scale { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-3); color: var(--muted); font-size: var(--fs-small); }
+.scaleCells { display: inline-flex; gap: 2px; }
+.scaleCell { width: 16px; height: 16px; }
+.scaleCell:first-child { box-shadow: inset 0 0 0 var(--px-fine) var(--line-soft); }
+
+/* ---------- Bar leaderboards ---------- */
+.rankList { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.rankRow {
+  display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: var(--s-3);
+  padding: 6px 8px;
+}
+.rankRow:hover, .rankRowActive { background: var(--row-hover); box-shadow: inset 4px 0 0 0 var(--accent); }
+.rankNum {
+  display: grid; place-items: center;
+  width: 32px; height: 32px;
+  font: 400 var(--fs-label)/1 var(--font-label);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 var(--px-fine) var(--line-soft);
+}
+.medal1 { color: var(--c-brou); background: var(--c-miel); box-shadow: inset 0 calc(-1 * var(--px)) 0 0 var(--c-ocre), 0 0 0 var(--px-fine) var(--line); }
+.medal2 { color: var(--c-brou); background: var(--c-pierre-3); box-shadow: inset 0 calc(-1 * var(--px)) 0 0 var(--c-pierre-2), 0 0 0 var(--px-fine) var(--line); }
+.medal3 { color: var(--c-creme); background: var(--c-bois-5); box-shadow: inset 0 calc(-1 * var(--px)) 0 0 var(--c-bois-3), 0 0 0 var(--px-fine) var(--line); }
+.rankMain { display: grid; gap: var(--s-1); min-width: 0; }
+.nameLine { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; }
+.rankName {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 600; color: var(--text);
+}
+a.rankName { text-decoration: none; }
+a.rankName:hover { text-decoration: underline; }
+.rankTime { flex: none; color: var(--muted); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.barLine { display: flex; align-items: center; gap: var(--s-3); }
+
+/* Block bar: inset track, filled in 8 px segments (6 solid, 2 empty). */
+.bar {
+  position: relative; flex: 1; min-width: 0;
+  height: 16px;
+  background: var(--sunken-bg);
+  box-shadow: inset 0 var(--px-fine) 0 0 var(--sunken-lo), 0 0 0 var(--px-fine) var(--line);
+}
+.barFill {
+  position: absolute; left: 2px; top: 4px; bottom: 2px;
+  width: calc((100% - 4px) * var(--ratio));
+  width: max(6px, round(down, calc((100% - 4px) * var(--ratio)), 8px));
+  background: repeating-linear-gradient(90deg, var(--fill, var(--series)) 0 6px, transparent 6px 8px);
+  animation: reveal 0.48s steps(6, end) both;
+}
+.barValue { flex: none; min-width: 40px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ---------- Sources ---------- */
+.segBar {
+  display: flex; gap: 2px;
+  height: 40px;
+  padding: 2px;
+  background: var(--line);
+  box-shadow: 0 var(--px) 0 0 var(--drop);
+}
+.seg {
+  display: flex; align-items: center; justify-content: center;
+  min-width: 4px;
+  overflow: hidden; white-space: nowrap;
+  font: 700 var(--fs-small)/1 var(--font-ui);
+  box-shadow: inset 0 calc(-1 * var(--px)) 0 0 rgba(0, 0, 0, 0.22);
+  animation: reveal 0.3s steps(4, end) both;
+  cursor: pointer;
+}
+.segActive { box-shadow: inset 0 0 0 3px var(--text); }
+.legend { display: grid; gap: 2px; margin: var(--s-4) 0 0; padding: 0; list-style: none; }
+.legendRow {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; align-items: center; gap: var(--s-3);
+  padding: 6px 8px;
+}
+.legendRowActive { background: var(--row-hover); box-shadow: inset 4px 0 0 0 var(--accent); }
+.swatch { width: 16px; height: 16px; box-shadow: 0 0 0 var(--px-fine) var(--line); }
+.legendName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.legendNum { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.legendTime { min-width: 64px; color: var(--muted); font-size: var(--fs-small); text-align: right; }
+
+/* ---------- Gazette (summary in sentences) ---------- */
+.chronicle p { margin: 0 0 var(--s-3); break-inside: avoid; }
+/* On a large screen, the gazette is written in two columns separated by a dotted line. */
+@media (min-width: 900px) {
+  .chronicle { column-count: 2; column-gap: var(--s-7); column-rule: 2px dashed var(--line-soft); }
+}
+/* Nicknames (up to 30 characters without spaces) wrap rather than widening the page. */
+.chronicle strong { color: var(--accent-ink); overflow-wrap: anywhere; }
+.quoted { color: var(--accent-ink); font-weight: 600; overflow-wrap: anywhere; }
+.chronicle .seal { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+
+/* ---------- Tables ---------- */
+.tableScroll { max-width: 100%; max-height: 420px; overflow: auto; }
+.tableFlow { max-width: 100%; overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.table th {
+  position: sticky; top: 0; z-index: 1;
+  padding: 8px 10px;
+  text-align: left; white-space: nowrap;
+  font: 400 var(--fs-label)/1.25 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase;
+  color: var(--accent-ink);
+  background: var(--card-bg);
+  box-shadow: inset 0 -2px 0 0 var(--line-soft);
+}
+.table tbody th { position: static; font: 600 var(--fs-small)/1.3 var(--font-ui); letter-spacing: normal; text-transform: none; color: var(--text); background: transparent; box-shadow: none; }
+.table td { padding: 8px 10px; border-bottom: 2px dashed var(--grid); vertical-align: middle; }
+.table tbody tr:hover td, .table tbody tr:hover th { background: var(--row-hover); }
+.num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nameCol { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.partialTag { color: var(--muted); }
+@media (max-width: 640px) {
+  .wideOnly { display: none; }
+}
+
+/* Latest plays: switching to cards depends on the card's width, not the window's. */
+.recentFlow { container: ecoutes / inline-size; }
+.recent td { font-size: var(--fs-small); }
+.recentTitle { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.recentTitle a { color: var(--text); text-decoration: none; }
+.recentTitle a:hover { text-decoration: underline; }
+.when { color: var(--muted); white-space: nowrap; }
+.cellBy, .cellSrc, .cellEnd, .cellSecs { white-space: nowrap; }
+.srcTag { display: inline-flex; align-items: center; gap: var(--s-2); }
+.srcDot { width: 12px; height: 12px; flex: none; box-shadow: 0 0 0 var(--px-fine) var(--line); }
+.status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.stGood { color: var(--st-good); }
+.stWarn { color: var(--st-warn); }
+.stSerious { color: var(--st-serious); }
+.stBad { color: var(--st-bad); }
+.stNeutral { color: var(--muted); }
+.skipper { color: var(--muted); font-weight: 400; }
+
+/* When the card is too narrow for the six columns (the table needs about 820 px), each play
+   becomes a small three-line card: title; when, who, duration; source and outcome. */
+@container ecoutes (max-width: 879px) {
+  .recent thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .recent, .recent tbody, .recent tr, .recent td { display: block; }
+  .recent tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "titre titre titre" "quand qui duree" "source source issue";
+    align-items: center;
+    gap: 4px var(--s-3);
+    padding: 10px 4px;
+    border-bottom: 2px dashed var(--grid);
+  }
+  .recent td { padding: 0; border: 0; }
+  .recentTitle { grid-area: titre; max-width: none; white-space: normal; overflow-wrap: anywhere; }
+  .when { grid-area: quand; }
+  .cellBy { grid-area: qui; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .cellBy .srcTag { display: inline; }
+  .cellBy .srcTag > :global(.px-icon) { vertical-align: -3px; margin-right: var(--s-1); }
+  .cellSecs { grid-area: duree; }
+  .cellSrc { grid-area: source; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .cellEnd { grid-area: issue; text-align: right; }
+}
+
+/* ---------- Reset ---------- */
+.danger { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-4); }
+.dangerText { flex: 1 1 22rem; margin: 0; color: var(--muted); }

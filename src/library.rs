@@ -1,0 +1,982 @@
+//! Library of imported playlists (YouTube, Spotify, Apple Music, SoundCloud…), saved to
+//! `library.json` next to the other data files.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+
+use crate::access::MSG_ADMIN_ONLY;
+use crate::resolve::{Resolved, Source, TrackInfo};
+
+/// Maximum number of playlists in the library.
+pub const MAX_PLAYLISTS: usize = 200;
+/// Maximum number of tracks per playlist.
+pub const MAX_TRACKS: usize = 5000;
+/// Maximum number of links a member may import at once (administrators: 20 from the dashboard,
+/// no limit in the chat).
+pub const MAX_MEMBER_LINKS: usize = 5;
+
+/// Playlists a member may have added (and not deleted yet).
+pub const MAX_MEMBER_PLAYLISTS: usize = 20;
+/// Library slots kept for administrators: members cannot fill them.
+pub const ADMIN_RESERVED: usize = 20;
+
+/// Refusal of a second simultaneous import by the same member.
+pub const MSG_IMPORT_BUSY: &str = "Tu as déjà un import en cours : attends qu'il se termine.";
+/// Refusal of an import while another one runs: another member's, or the administrators' slot.
+pub const MSG_IMPORT_RUNNING: &str = "Un import est déjà en cours, patiente quelques secondes.";
+
+/// Person who added a playlist: they may then edit it, like the administrators.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddedBy {
+	/// TeamSpeak unique identifier.
+	pub uid: String,
+	/// Nickname at the time of adding (for display).
+	pub name: String,
+}
+
+/// Who adds or edits a playlist, with their rights.
+#[derive(Debug, Clone)]
+pub struct Editor {
+	/// TeamSpeak unique identifier; `None` for the password login.
+	pub uid: Option<String>,
+	pub name: String,
+	/// Bot administrator, or password login.
+	pub admin: bool,
+}
+
+impl Editor {
+	/// Dashboard password login.
+	pub fn owner() -> Self {
+		Self { uid: None, name: crate::stats::DASHBOARD_REQUESTER.to_string(), admin: true }
+	}
+
+	pub fn may_edit(&self, added_by: Option<&AddedBy>) -> bool {
+		may_edit(self.admin, self.uid.as_deref(), added_by)
+	}
+
+	/// Author recorded on a new playlist (none for the password login).
+	fn added_by(&self) -> Option<AddedBy> {
+		let uid = self.uid.as_deref().map(str::trim).filter(|u| !u.is_empty())?;
+		let name: String = self.name.chars().filter(|c| !c.is_control()).collect();
+		Some(AddedBy { uid: uid.to_string(), name: crate::text::truncate(name.trim(), 100) })
+	}
+}
+
+/// The session with identifier `uid` added this playlist.
+pub fn is_adder(uid: Option<&str>, added_by: Option<&AddedBy>) -> bool {
+	matches!((uid.map(str::trim), added_by), (Some(u), Some(a)) if !u.is_empty() && a.uid == u)
+}
+
+/// Editing a playlist (rename, delete, update from its link): administrators and the password
+/// login, or the person who added it. A playlist without a known author (added before the bot
+/// recorded authors, or with the password) stays with the administrators.
+pub fn may_edit(admin: bool, uid: Option<&str>, added_by: Option<&AddedBy>) -> bool {
+	admin || is_adder(uid, added_by)
+}
+
+/// Reason for refusing to edit a playlist.
+pub fn edit_refusal(added_by: Option<&AddedBy>) -> String {
+	match added_by {
+		Some(a) => format!("Réservé aux administrateurs du bot et à {}, qui a ajouté cette playlist.", a.name),
+		None => MSG_ADMIN_ONLY.to_string(),
+	}
+}
+
+/// Refused re-import of a link already in the library.
+fn update_refusal(p: &Playlist) -> String {
+	match &p.added_by {
+		Some(a) => format!(
+			"déjà dans la bibliothèque (« {} ») : seuls les administrateurs du bot et {}, qui l'a ajoutée, peuvent la mettre à jour.",
+			p.name, a.name
+		),
+		None => {
+			format!("déjà dans la bibliothèque (« {} ») : seuls les administrateurs du bot peuvent la mettre à jour.", p.name)
+		}
+	}
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Playlist {
+	pub id: String,
+	pub name: String,
+	/// Original link (empty for a playlist created from the queue).
+	pub source_url: String,
+	/// `youtube`, `spotify`, `apple`, `soundcloud`, `file` (saved from the queue) or `autre`
+	/// (other).
+	pub source: String,
+	pub imported_at: u64,
+	pub updated_at: u64,
+	pub tracks: Vec<TrackInfo>,
+	/// Person who added it (missing on playlists added before the bot recorded it, and on those
+	/// added with the password).
+	#[serde(default)]
+	pub added_by: Option<AddedBy>,
+}
+
+/// Author as sent to the browser: their nickname only, the UID never leaves the server.
+#[derive(Serialize)]
+struct PublicAdder<'a> {
+	name: &'a str,
+}
+
+fn public_adder<S: serde::Serializer>(a: &Option<AddedBy>, s: S) -> Result<S::Ok, S::Error> {
+	a.as_ref().map(|a| PublicAdder { name: &a.name }).serialize(s)
+}
+
+/// Summary shown in lists (without the tracks).
+#[derive(Debug, Clone, Serialize)]
+pub struct Summary {
+	pub id: String,
+	pub name: String,
+	pub source_url: String,
+	pub source: String,
+	pub imported_at: u64,
+	pub updated_at: u64,
+	pub count: usize,
+	pub duration: u64,
+	/// Tracks imported with their metadata (track name, artists or channel).
+	pub with_meta: usize,
+	/// Sent without the UID (nickname only).
+	#[serde(serialize_with = "public_adder")]
+	pub added_by: Option<AddedBy>,
+	/// The viewing session added it (see `seen_by`).
+	pub mine: bool,
+}
+
+impl Summary {
+	/// Summary as seen by the session with identifier `uid`: tells whether it added the playlist.
+	pub fn seen_by(mut self, uid: Option<&str>) -> Self {
+		self.mine = is_adder(uid, self.added_by.as_ref());
+		self
+	}
+}
+
+impl Playlist {
+	pub fn summary(&self) -> Summary {
+		Summary {
+			id: self.id.clone(),
+			name: self.name.clone(),
+			source_url: self.source_url.clone(),
+			source: self.source.clone(),
+			imported_at: self.imported_at,
+			updated_at: self.updated_at,
+			count: self.tracks.len(),
+			duration: self.tracks.iter().filter_map(|t| t.duration).sum(),
+			with_meta: self.tracks.iter().filter(|t| t.meta.is_some()).count(),
+			added_by: self.added_by.clone(),
+			mine: false,
+		}
+	}
+
+	/// Full playlist as sent to the session with identifier `uid`: the author without their UID,
+	/// and whether this session added it.
+	pub fn public_view(&self, uid: Option<&str>) -> serde_json::Value {
+		let mut v = serde_json::to_value(self).unwrap_or_default();
+		if let Some(o) = v.as_object_mut() {
+			o.insert("added_by".into(), serde_json::json!(self.added_by.as_ref().map(|a| PublicAdder { name: &a.name })));
+			o.insert("mine".into(), is_adder(uid, self.added_by.as_ref()).into());
+		}
+		v
+	}
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Data {
+	playlists: Vec<Playlist>,
+}
+
+/// New playlist refused: library full; for a member, also the last slots (kept for the
+/// administrators) and more than `MAX_MEMBER_PLAYLISTS` playlists in their name.
+fn add_refusal(data: &Data, by: &Editor) -> Option<String> {
+	let n = data.playlists.len();
+	if n >= MAX_PLAYLISTS {
+		return Some(format!("la bibliothèque est pleine ({} playlists).", MAX_PLAYLISTS));
+	}
+	if by.admin {
+		return None;
+	}
+	if n >= MAX_PLAYLISTS - ADMIN_RESERVED {
+		return Some(
+			"la bibliothèque est presque pleine : seuls les administrateurs du bot peuvent encore ajouter des playlists.".into(),
+		);
+	}
+	let mine = data.playlists.iter().filter(|p| is_adder(by.uid.as_deref(), p.added_by.as_ref())).count();
+	if mine >= MAX_MEMBER_PLAYLISTS {
+		return Some(format!(
+			"tu as déjà ajouté {} playlists : supprimes-en une avant d'en ajouter une autre.",
+			MAX_MEMBER_PLAYLISTS
+		));
+	}
+	None
+}
+
+pub struct Library {
+	path: PathBuf,
+	data: Mutex<Data>,
+	/// Member whose import or update from a link is running (only one at a time).
+	importing: Mutex<Option<String>>,
+}
+
+/// A member's running import: the slot is freed at the end, even on error.
+pub struct ImportTicket {
+	lib: Arc<Library>,
+}
+
+impl Drop for ImportTicket {
+	fn drop(&mut self) {
+		*self.lib.importing.lock().unwrap() = None;
+	}
+}
+
+/// Member imports (dashboard and chat alike): one at a time, since each one runs yt-dlp or
+/// queries the sites. Administrators are not subject to it and keep their own slot on the
+/// dashboard. `Err`: reason for the refusal.
+pub fn import_guard(lib: &Arc<Library>, by: &Editor) -> Result<Option<ImportTicket>, &'static str> {
+	if by.admin {
+		return Ok(None);
+	}
+	let key = match by.uid.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+		Some(u) => format!("uid:{}", u),
+		None => format!("nom:{}", by.name),
+	};
+	let mut running = lib.importing.lock().unwrap();
+	match running.as_deref() {
+		Some(k) if k == key => Err(MSG_IMPORT_BUSY),
+		Some(_) => Err(MSG_IMPORT_RUNNING),
+		None => {
+			*running = Some(key);
+			Ok(Some(ImportTicket { lib: lib.clone() }))
+		}
+	}
+}
+
+/// Number of links in a single import: limited for members.
+pub fn check_link_count(by: &Editor, n: usize) -> Result<(), String> {
+	if !by.admin && n > MAX_MEMBER_LINKS {
+		return Err(format!("{} liens maximum à la fois.", MAX_MEMBER_LINKS));
+	}
+	Ok(())
+}
+
+pub fn now() -> u64 {
+	std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Origin of a link (for display and statistics).
+pub fn source_of(url: &str) -> &'static str {
+	let l = url.to_ascii_lowercase();
+	if l.contains("youtube.com/") || l.contains("youtu.be/") {
+		"youtube"
+	} else if l.contains("spotify.com/") || l.starts_with("spotify:") || l.contains("spotify.link/") {
+		"spotify"
+	} else if l.contains("music.apple.com/") || l.contains("itunes.apple.com/") {
+		"apple"
+	} else if l.contains("soundcloud.com/") {
+		"soundcloud"
+	} else {
+		"autre"
+	}
+}
+
+/// Origin of a track: its link, otherwise (search) YouTube.
+pub fn source_of_track(t: &TrackInfo) -> &'static str {
+	match (&t.link, &t.source) {
+		(Some(l), _) => source_of(l),
+		(None, Source::Url(u)) => source_of(u),
+		(None, Source::Search { .. }) => "youtube",
+	}
+}
+
+/// Refuses an update that would make a playlist shrink sharply (partial result from a struggling
+/// site): better to keep the old list than to lose tracks without noticing.
+fn check_not_shrunk(old: usize, new: usize) -> Result<(), String> {
+	if old > 5 && new < old / 2 {
+		return Err(format!(
+			"la source n'a renvoyé que {} titre(s) sur {} : mise à jour annulée par précaution (réessaie plus tard, \
+			 ou supprime puis réimporte la playlist si elle a vraiment rétréci).",
+			new, old
+		));
+	}
+	Ok(())
+}
+
+/// Refuses to replace a playlist with a partially read list (struggling site) shorter than the
+/// one already saved: retrying later will fetch it in full.
+fn check_complete(old: usize, new: usize, in_part: bool) -> Result<(), String> {
+	if in_part && new < old {
+		return Err(format!(
+			"la source n'a pu être lue qu'en partie ({} titre(s) sur les {} enregistrés) : mise à jour annulée, \
+			 l'ancienne liste est gardée. Réessaie plus tard.",
+			new, old
+		));
+	}
+	Ok(())
+}
+
+/// Note added to the result of an incomplete import or update.
+pub fn incomplete_note(truncated: bool, partial: bool) -> String {
+	if partial {
+		" Liste incomplète : seule une partie des titres a pu être lue.".into()
+	} else if truncated {
+		format!(" Limite de {} titres atteinte : la suite de la liste n'a pas été importée.", MAX_TRACKS)
+	} else {
+		String::new()
+	}
+}
+
+/// Canonical form of a playlist link, to recognise the same content shared several times
+/// (`si=` share parameters, address variants, video played within a playlist…).
+pub fn canonical_url(url: &str) -> String {
+	let url = url.trim();
+	if let Some(l) = crate::spotify::parse_link(url) {
+		return l.url();
+	}
+	let lower = url.to_ascii_lowercase();
+	let is_youtube = lower.contains("youtube.com/") || lower.contains("youtu.be/");
+	if is_youtube {
+		// list=ID → playlist page (except automatic "RD…" mixes, which belong to a single
+		// video).
+		if let Some(list) =
+			url.split(['?', '&']).find_map(|kv| kv.strip_prefix("list=")).map(|v| v.split(['#', '&']).next().unwrap_or(v)).filter(
+				|v| !v.is_empty() && !v.starts_with("RD") && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+			) {
+			return format!("https://www.youtube.com/playlist?list={}", list);
+		}
+	}
+	if crate::apple::parse_link(url).is_some() {
+		// Without the share parameters, except "i=" (a specific track of an album).
+		let (base, query) = url.split_once('?').unwrap_or((url, ""));
+		let keep: Vec<&str> = query.split('&').filter(|kv| kv.starts_with("i=")).collect();
+		return if keep.is_empty() { base.to_string() } else { format!("{}?{}", base, keep.join("&")) };
+	}
+	url.split('#').next().unwrap_or(url).to_string()
+}
+
+fn clean_name(name: &str) -> String {
+	let n: String = name.chars().filter(|c| !c.is_control()).collect();
+	let n = n.trim();
+	let n = if n.is_empty() { "Playlist sans nom" } else { n };
+	crate::text::truncate(n, 100)
+}
+
+impl Library {
+	pub fn load(path: &Path) -> Self {
+		let data = match std::fs::read_to_string(path) {
+			Ok(t) => serde_json::from_str(&t).unwrap_or_else(|e| {
+				tracing::warn!("{} unreadable ({}): starting with an empty library", path.display(), e);
+				let _ = std::fs::copy(path, path.with_extension("json.bak"));
+				Data::default()
+			}),
+			Err(_) => Data::default(),
+		};
+		let mut data = data;
+		for p in &mut data.playlists {
+			if !p.source_url.is_empty() {
+				p.source_url = canonical_url(&p.source_url);
+			}
+		}
+		Self { path: path.to_path_buf(), data: Mutex::new(data), importing: Mutex::new(None) }
+	}
+
+	fn save(&self, data: &Data) {
+		let tmp = self.path.with_extension("tmp");
+		let res = serde_json::to_vec(data)
+			.map_err(|e| e.to_string())
+			.and_then(|b| crate::settings::write_private(&tmp, &b).map_err(|e| e.to_string()))
+			.and_then(|_| std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string()));
+		if let Err(e) = res {
+			tracing::warn!("Could not save {}: {}", self.path.display(), e);
+		}
+	}
+
+	pub fn list(&self) -> Vec<Summary> {
+		self.data.lock().unwrap().playlists.iter().map(Playlist::summary).collect()
+	}
+
+	pub fn get(&self, id: &str) -> Option<Playlist> {
+		self.data.lock().unwrap().playlists.iter().find(|p| p.id == id).cloned()
+	}
+
+	/// Finds a playlist by its number (1 = first) or its name (exact, then partial).
+	pub fn find(&self, query: &str) -> Option<Playlist> {
+		let data = self.data.lock().unwrap();
+		let q = query.trim().to_lowercase();
+		// A number first means a position in the list, otherwise a name ("2024"…).
+		if let Some(p) = q.parse::<usize>().ok().and_then(|n| n.checked_sub(1)).and_then(|i| data.playlists.get(i)) {
+			return Some(p.clone());
+		}
+		data.playlists
+			.iter()
+			.find(|p| p.name.to_lowercase() == q)
+			.or_else(|| data.playlists.iter().find(|p| p.name.to_lowercase().contains(&q)))
+			.cloned()
+	}
+
+	/// Reason for refusing to add a new playlist for `by`, or `None`.
+	pub fn add_refusal(&self, by: &Editor) -> Option<String> {
+		add_refusal(&self.data.lock().unwrap(), by)
+	}
+
+	/// Playlist imported from this link (canonical form).
+	pub fn by_url(&self, url: &str) -> Option<Playlist> {
+		if url.is_empty() {
+			return None;
+		}
+		self.data.lock().unwrap().playlists.iter().find(|p| p.source_url == url).cloned()
+	}
+
+	/// Saves a playlist imported by `by`. If this link was already imported, the playlist is
+	/// updated, provided `by` may edit it. Returns the summary and `true` if it was just created.
+	pub fn import(&self, url: &str, name: Option<&str>, res: Resolved, by: &Editor) -> Result<(Summary, bool), String> {
+		if res.tracks.is_empty() {
+			return Err("aucun titre trouvé.".into());
+		}
+		let in_part = res.read_in_part(MAX_TRACKS);
+		let mut tracks = res.tracks;
+		tracks.truncate(MAX_TRACKS);
+		let name = clean_name(name.filter(|n| !n.trim().is_empty()).or(res.collection.as_deref()).unwrap_or_else(|| {
+			if tracks.len() == 1 {
+				&tracks[0].title
+			} else {
+				"Playlist importée"
+			}
+		}));
+		let mut data = self.data.lock().unwrap();
+		let t = now();
+		if let Some(p) = data.playlists.iter_mut().find(|p| !url.is_empty() && p.source_url == url) {
+			if !by.may_edit(p.added_by.as_ref()) {
+				return Err(update_refusal(p));
+			}
+			check_complete(p.tracks.len(), tracks.len(), in_part)?;
+			check_not_shrunk(p.tracks.len(), tracks.len())?;
+			p.tracks = tracks;
+			p.updated_at = t;
+			let s = p.summary().seen_by(by.uid.as_deref());
+			self.save(&data);
+			return Ok((s, false));
+		}
+		if let Some(e) = add_refusal(&data, by) {
+			return Err(e);
+		}
+		let p = Playlist {
+			id: crate::auth::random_token()[..12].to_string(),
+			name,
+			source_url: url.to_string(),
+			source: if url.is_empty() { "file".into() } else { source_of(url).into() },
+			imported_at: t,
+			updated_at: t,
+			tracks,
+			added_by: by.added_by(),
+		};
+		let s = p.summary().seen_by(by.uid.as_deref());
+		data.playlists.push(p);
+		self.save(&data);
+		Ok((s, true))
+	}
+
+	/// Replaces the tracks of a playlist (resync).
+	pub fn replace_tracks(&self, id: &str, res: Resolved) -> Result<Summary, String> {
+		if res.tracks.is_empty() {
+			return Err("la source ne contient plus aucun titre lisible.".into());
+		}
+		let mut data = self.data.lock().unwrap();
+		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or("playlist introuvable.")?;
+		check_complete(p.tracks.len(), res.tracks.len(), res.read_in_part(MAX_TRACKS))?;
+		check_not_shrunk(p.tracks.len(), res.tracks.len())?;
+		p.tracks = res.tracks;
+		p.tracks.truncate(MAX_TRACKS);
+		p.updated_at = now();
+		let s = p.summary();
+		self.save(&data);
+		Ok(s)
+	}
+
+	pub fn rename(&self, id: &str, name: &str) -> Result<Summary, String> {
+		let mut data = self.data.lock().unwrap();
+		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or("playlist introuvable.")?;
+		p.name = clean_name(name);
+		p.updated_at = now();
+		let s = p.summary();
+		self.save(&data);
+		Ok(s)
+	}
+
+	pub fn delete(&self, id: &str) -> Result<String, String> {
+		let mut data = self.data.lock().unwrap();
+		let pos = data.playlists.iter().position(|p| p.id == id).ok_or("playlist introuvable.")?;
+		let p = data.playlists.remove(pos);
+		self.save(&data);
+		Ok(p.name)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn track(t: &str) -> TrackInfo {
+		TrackInfo {
+			title: t.into(),
+			source: Source::Url(format!("https://youtu.be/{}", t)),
+			duration: Some(100),
+			link: None,
+			meta: None,
+		}
+	}
+
+	#[test]
+	fn import_update_rename_delete() {
+		let dir = std::env::temp_dir().join(format!("lib-test-{}", crate::auth::random_token()));
+		std::fs::create_dir_all(&dir).unwrap();
+		let path = dir.join("library.json");
+		let lib = Library::load(&path);
+		let res = Resolved { tracks: vec![track("a"), track("b")], collection: Some("Ma playlist".into()), truncated: false };
+		let (s, created) = lib.import("https://www.youtube.com/playlist?list=X", None, res, &Editor::owner()).unwrap();
+		assert!(created);
+		assert_eq!(s.name, "Ma playlist");
+		assert_eq!(s.source, "youtube");
+		assert_eq!(s.count, 2);
+		assert_eq!(s.duration, 200);
+		assert_eq!(s.with_meta, 0);
+		// Re-importing the same link: update, no duplicate.
+		let res = Resolved { tracks: vec![track("c")], collection: Some("Ma playlist".into()), truncated: false };
+		let (s2, created) = lib.import("https://www.youtube.com/playlist?list=X", None, res, &Editor::owner()).unwrap();
+		assert!(!created);
+		assert_eq!(s2.id, s.id);
+		assert_eq!(lib.list().len(), 1);
+		// Persistence.
+		let lib2 = Library::load(&path);
+		assert_eq!(lib2.get(&s.id).unwrap().tracks.len(), 1);
+		assert_eq!(lib2.find("1").unwrap().id, s.id);
+		assert_eq!(lib2.find("ma play").unwrap().id, s.id);
+		lib2.rename(&s.id, "  Nouveau nom \u{7} ").unwrap();
+		assert_eq!(lib2.get(&s.id).unwrap().name, "Nouveau nom");
+		assert_eq!(lib2.delete(&s.id).unwrap(), "Nouveau nom");
+		assert!(lib2.list().is_empty());
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn canonical_links() {
+		assert_eq!(
+			canonical_url("https://open.spotify.com/intl-fr/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc"),
+			"https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+		);
+		assert_eq!(
+			canonical_url("https://www.youtube.com/watch?v=abc&list=PLxyz_12-3&index=4&si=q"),
+			"https://www.youtube.com/playlist?list=PLxyz_12-3"
+		);
+		assert_eq!(canonical_url("https://music.youtube.com/playlist?list=PLabc"), "https://www.youtube.com/playlist?list=PLabc");
+		assert_eq!(
+			canonical_url("https://www.youtube.com/watch?v=abc&list=RDabc"),
+			"https://www.youtube.com/watch?v=abc&list=RDabc"
+		);
+		assert_eq!(
+			canonical_url("https://music.apple.com/fr/playlist/x/pl.123?l=en&ls=1"),
+			"https://music.apple.com/fr/playlist/x/pl.123"
+		);
+		assert_eq!(canonical_url("https://music.apple.com/fr/album/x/1?i=2&ls=1"), "https://music.apple.com/fr/album/x/1?i=2");
+	}
+
+	#[test]
+	fn summary_counts_meta() {
+		let mut with = track("m");
+		with.meta = Some(crate::resolve::TrackMeta { track: Some("T".into()), artists: vec!["A".into()], channel: None });
+		let p = Playlist {
+			id: "x".into(),
+			name: "P".into(),
+			source_url: String::new(),
+			source: "file".into(),
+			imported_at: 0,
+			updated_at: 0,
+			tracks: vec![track("a"), with, track("b")],
+			added_by: None,
+		};
+		assert_eq!(p.summary().with_meta, 1);
+		// Files saved before metadata was added are still readable.
+		let old: TrackInfo =
+			serde_json::from_str(r#"{"title":"A - T","source":{"Url":"https://youtu.be/a"},"duration":10,"link":null}"#).unwrap();
+		assert_eq!(old.meta, None);
+		assert!(!serde_json::to_string(&old).unwrap().contains("meta"));
+	}
+
+	#[test]
+	fn shrink_guard() {
+		assert!(check_not_shrunk(100, 100).is_ok());
+		assert!(check_not_shrunk(100, 60).is_ok());
+		assert!(check_not_shrunk(100, 1).is_err());
+		assert!(check_not_shrunk(4, 1).is_ok());
+	}
+
+	fn member(uid: &str, name: &str) -> Editor {
+		Editor { uid: Some(uid.into()), name: name.into(), admin: false }
+	}
+
+	fn temp_path() -> (PathBuf, PathBuf) {
+		let dir = std::env::temp_dir().join(format!("lib-test-{}", crate::auth::random_token()));
+		std::fs::create_dir_all(&dir).unwrap();
+		let path = dir.join("library.json");
+		(dir, path)
+	}
+
+	fn resolved(titles: &[&str]) -> Resolved {
+		Resolved { tracks: titles.iter().map(|t| track(t)).collect(), collection: Some("Taverne".into()), truncated: false }
+	}
+
+	#[test]
+	fn edit_rights() {
+		let arthur = AddedBy { uid: "u1".into(), name: "Arthur".into() };
+		// Administrators and the password login: always, known author or not.
+		assert!(may_edit(true, None, None));
+		assert!(may_edit(true, Some("u2"), Some(&arthur)));
+		// The person who added it (spaces around the identifier ignored).
+		assert!(may_edit(false, Some("u1"), Some(&arthur)));
+		assert!(may_edit(false, Some(" u1 "), Some(&arthur)));
+		// Someone else, or a playlist without a known author: refused.
+		assert!(!may_edit(false, Some("u2"), Some(&arthur)));
+		assert!(!may_edit(false, Some("U1"), Some(&arthur)), "exact comparison");
+		assert!(!may_edit(false, Some("u1"), None));
+		assert!(!may_edit(false, None, Some(&arthur)));
+		assert!(!may_edit(false, Some(""), Some(&AddedBy { uid: String::new(), name: "x".into() })));
+		assert_eq!(edit_refusal(Some(&arthur)), "Réservé aux administrateurs du bot et à Arthur, qui a ajouté cette playlist.");
+		assert_eq!(edit_refusal(None), MSG_ADMIN_ONLY);
+	}
+
+	#[test]
+	fn adder_recorded_and_respected() {
+		let (dir, path) = temp_path();
+		let lib = Library::load(&path);
+		let url = "https://www.youtube.com/playlist?list=PLa";
+		let arthur = member("u1", "Arthur\u{7}");
+		let (s, created) = lib.import(url, None, resolved(&["a", "b"]), &arthur).unwrap();
+		assert!(created);
+		assert_eq!(s.added_by, Some(AddedBy { uid: "u1".into(), name: "Arthur".into() }));
+		// Another member cannot update it by re-importing its link…
+		let e = lib.import(url, None, resolved(&["c"]), &member("u2", "Perceval")).unwrap_err();
+		assert!(e.starts_with("déjà dans la bibliothèque (« Taverne ») : seuls les administrateurs du bot et Arthur"), "{}", e);
+		assert_eq!(lib.get(&s.id).unwrap().tracks.len(), 2);
+		// … but its author and an administrator can (the author stays the same).
+		lib.import(url, None, resolved(&["a", "b", "c"]), &arthur).unwrap();
+		let admin = Editor { uid: Some("u9".into()), name: "Merlin".into(), admin: true };
+		let (s2, created) = lib.import(url, None, resolved(&["a", "b", "c", "d"]), &admin).unwrap();
+		assert!(!created);
+		assert_eq!((s2.count, s2.added_by.unwrap().uid.as_str()), (4, "u1"));
+		// Queue saved by a member: they are its author; with the password: no author.
+		let (q, _) = lib.import("", Some("Ma file"), resolved(&["x"]), &member("u2", "Perceval")).unwrap();
+		assert_eq!(q.added_by.unwrap().name, "Perceval");
+		let (o, _) = lib.import("", Some("File du soir"), resolved(&["y"]), &Editor::owner()).unwrap();
+		assert_eq!(o.added_by, None);
+		// Kept after reload, rename and track update.
+		let lib2 = Library::load(&path);
+		lib2.rename(&s.id, "Autre nom").unwrap();
+		lib2.replace_tracks(&s.id, resolved(&["a", "b", "c", "d", "e"])).unwrap();
+		assert_eq!(Library::load(&path).get(&s.id).unwrap().added_by.unwrap().uid, "u1");
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn partial_read_keeps_longer_list() {
+		let (dir, path) = temp_path();
+		let lib = Library::load(&path);
+		let url = "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe";
+		let titles: Vec<String> = (0..150).map(|i| format!("t{}", i)).collect();
+		let all: Vec<&str> = titles.iter().map(String::as_str).collect();
+		let (s, _) = lib.import(url, None, resolved(&all), &Editor::owner()).unwrap();
+		assert_eq!(s.count, 150);
+		// Source read in part (100 tracks): neither the resync nor a new import replaces the 150
+		// saved tracks.
+		let part = || Resolved { truncated: true, ..resolved(&all[..100]) };
+		let e = lib.replace_tracks(&s.id, part()).unwrap_err();
+		assert!(e.starts_with("la source n'a pu être lue qu'en partie (100 titre(s) sur les 150 enregistrés)"), "{}", e);
+		assert!(lib.import(url, None, part(), &Editor::owner()).is_err());
+		assert_eq!(lib.get(&s.id).unwrap().tracks.len(), 150);
+		// Read in part but longer than before: kept.
+		let mut more: Vec<&str> = all.clone();
+		more.push("t150");
+		let mut longer = resolved(&more);
+		longer.truncated = true;
+		assert_eq!(lib.replace_tracks(&s.id, longer).unwrap().count, 151);
+		// Complete but shorter list: replaced (the playlist really changed).
+		assert_eq!(lib.replace_tracks(&s.id, resolved(&all[..100])).unwrap().count, 100);
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn incomplete_notes() {
+		assert_eq!(incomplete_note(false, false), "");
+		assert!(incomplete_note(true, true).contains("seule une partie"));
+		assert!(incomplete_note(true, false).contains("Limite de 5000 titres"));
+		let mut r = resolved(&["a", "b"]);
+		assert!(!r.read_in_part(MAX_TRACKS));
+		r.truncated = true;
+		assert!(r.read_in_part(MAX_TRACKS));
+		assert!(!r.read_in_part(2));
+	}
+
+	#[test]
+	fn legacy_library_loads() {
+		let (dir, path) = temp_path();
+		// File written before the bot recorded who adds playlists.
+		let old = r#"{"playlists":[{"id":"0123456789ab","name":"Ancienne","source_url":"https://www.youtube.com/playlist?list=PLold","source":"youtube","imported_at":1,"updated_at":2,"tracks":[{"title":"A - T","source":{"Url":"https://youtu.be/a"},"duration":10,"link":null}]}]}"#;
+		std::fs::write(&path, old).unwrap();
+		let lib = Library::load(&path);
+		let p = lib.get("0123456789ab").unwrap();
+		assert_eq!((p.name.as_str(), p.tracks.len(), p.added_by), ("Ancienne", 1, None));
+		assert!(!path.with_extension("json.bak").exists(), "file read without error");
+		// Reserved for administrators: a member cannot update it.
+		let e = lib.import(&p.source_url, None, resolved(&["b"]), &member("u1", "Arthur")).unwrap_err();
+		assert!(e.ends_with("seuls les administrateurs du bot peuvent la mettre à jour."), "{}", e);
+		// Another write keeps all the content.
+		lib.rename(&p.id, "Toujours là").unwrap();
+		let again = Library::load(&path).get(&p.id).unwrap();
+		assert_eq!((again.name.as_str(), again.tracks.len(), again.added_by), ("Toujours là", 1, None));
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn one_import_per_member() {
+		let (dir, path) = temp_path();
+		let lib = Arc::new(Library::load(&path));
+		let arthur = member("u1", "Arthur");
+		let ticket = import_guard(&lib, &arthur).unwrap();
+		assert!(ticket.is_some());
+		assert_eq!(import_guard(&lib, &arthur).err(), Some(MSG_IMPORT_BUSY));
+		// A single member import at a time, whoever the member is; administrators are not held
+		// back.
+		assert_eq!(import_guard(&lib, &member("u2", "Perceval")).err(), Some(MSG_IMPORT_RUNNING));
+		let admin = Editor { uid: Some("u1".into()), name: "Arthur".into(), admin: true };
+		assert!(import_guard(&lib, &admin).unwrap().is_none());
+		assert!(import_guard(&lib, &Editor::owner()).unwrap().is_none());
+		// Import finished: the slot is freed.
+		drop(ticket);
+		let other = import_guard(&lib, &member("u2", "Perceval")).unwrap();
+		assert!(other.is_some());
+		drop(other);
+		assert!(import_guard(&lib, &arthur).is_ok());
+		// Number of links: 5 for a member, no limit here for an administrator.
+		assert!(check_link_count(&arthur, MAX_MEMBER_LINKS).is_ok());
+		assert_eq!(check_link_count(&arthur, MAX_MEMBER_LINKS + 1).unwrap_err(), "5 liens maximum à la fois.");
+		assert!(check_link_count(&admin, 50).is_ok());
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn member_quota() {
+		let (dir, path) = temp_path();
+		let lib = Library::load(&path);
+		let arthur = member("u1", "Arthur");
+		let perceval = member("u2", "Perceval");
+		let add = |by: &Editor, i: usize| lib.import("", Some(&format!("File {}", i)), resolved(&["a"]), by);
+		let url = "https://www.youtube.com/playlist?list=PLq";
+		lib.import(url, None, resolved(&["a"]), &arthur).unwrap();
+		for i in 1..MAX_MEMBER_PLAYLISTS {
+			add(&arthur, i).unwrap();
+		}
+		// No more room in their name: refused, but other members and the administrators can
+		// still add playlists.
+		let e = add(&arthur, 99).unwrap_err();
+		assert_eq!(e, "tu as déjà ajouté 20 playlists : supprimes-en une avant d'en ajouter une autre.");
+		assert_eq!(lib.add_refusal(&arthur), Some(e));
+		assert!(lib.add_refusal(&perceval).is_none());
+		add(&perceval, 0).unwrap();
+		// Their playlists can still be updated from their link.
+		let (s, created) = lib.import(url, None, resolved(&["a", "b"]), &arthur).unwrap();
+		assert_eq!((created, s.count), (false, 2));
+		// Once one of them is deleted, the slot is freed.
+		let first = lib.list().into_iter().find(|s| s.name == "File 1").unwrap();
+		lib.delete(&first.id).unwrap();
+		add(&arthur, 100).unwrap();
+		// The last slots go to the administrators.
+		let owner = Editor::owner();
+		while lib.list().len() < MAX_PLAYLISTS - ADMIN_RESERVED {
+			let n = lib.list().len();
+			add(&owner, 1000 + n).unwrap();
+		}
+		let e = add(&perceval, 1).unwrap_err();
+		assert!(e.starts_with("la bibliothèque est presque pleine"), "{}", e);
+		add(&owner, 5000).unwrap();
+		let admin = Editor { uid: Some("u9".into()), name: "Merlin".into(), admin: true };
+		add(&admin, 5001).unwrap();
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	/// The UID of the person who added a playlist is never sent to the browser.
+	#[test]
+	fn adder_uid_never_sent() {
+		let (dir, path) = temp_path();
+		let lib = Library::load(&path);
+		let (s, _) = lib.import("", Some("Ma file"), resolved(&["a"]), &member("secret-uid=", "Arthur")).unwrap();
+		assert!(s.mine, "seen by its author");
+		let json = serde_json::to_value(&s).unwrap();
+		assert_eq!(json["added_by"], serde_json::json!({ "name": "Arthur" }));
+		assert_eq!(json["mine"], true);
+		let other = serde_json::to_string(&s.clone().seen_by(Some("u2"))).unwrap();
+		assert!(!other.contains("secret-uid") && other.contains("\"mine\":false"), "{}", other);
+		let p = lib.get(&s.id).unwrap();
+		let view = p.public_view(Some("u2"));
+		assert_eq!((view["added_by"].clone(), view["mine"].clone()), (serde_json::json!({ "name": "Arthur" }), false.into()));
+		assert!(!view.to_string().contains("secret-uid"));
+		assert_eq!(p.public_view(Some("secret-uid="))["mine"], true);
+		assert_eq!(p.public_view(None)["mine"], false);
+		// The file itself keeps the UID.
+		assert!(std::fs::read_to_string(&path).unwrap().contains("secret-uid="));
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	/// A failure reason quoting a name chosen by a member does not inject BBCode into the chat.
+	#[test]
+	fn import_message_escapes_errors() {
+		let r = ImportResult {
+			url: "https://youtu.be/x".into(),
+			ok: false,
+			created: false,
+			truncated: false,
+			partial: false,
+			playlist: None,
+			error: Some("déjà dans la bibliothèque (« [url=https://evil.example]Clique[/url] »)".into()),
+		};
+		let m = import_message(&[r]);
+		assert!(!m.contains("[url") && m.contains("(url=https://evil.example)Clique(/url)"), "{}", m);
+		assert!(m.starts_with("[color=red]Échec[/color] "));
+	}
+
+	#[test]
+	fn sources() {
+		assert_eq!(source_of("https://music.apple.com/fr/playlist/x/pl.1"), "apple");
+		assert_eq!(source_of("https://open.spotify.com/playlist/x"), "spotify");
+		assert_eq!(source_of("https://soundcloud.com/a/sets/b"), "soundcloud");
+		assert_eq!(source_of("https://example.com/a.mp3"), "autre");
+	}
+}
+
+// ---------- Import (dashboard and chat) ----------
+
+#[derive(Debug, Serialize)]
+pub struct ImportResult {
+	pub url: String,
+	pub ok: bool,
+	pub created: bool,
+	/// The imported list is incomplete (track limit reached, or source read in part).
+	pub truncated: bool,
+	/// Incomplete without reaching the limit: the source could only be read in part (retrying
+	/// later may help, unlike the limit).
+	pub partial: bool,
+	pub playlist: Option<Summary>,
+	pub error: Option<String>,
+}
+
+impl ImportResult {
+	fn failed(url: String, error: String) -> Self {
+		ImportResult { url, ok: false, created: false, truncated: false, partial: false, playlist: None, error: Some(error) }
+	}
+}
+
+/// Configuration used for imports: much longer playlists are accepted than for a plain
+/// `!play`.
+fn import_config(cfg: &crate::config::Config) -> crate::config::Config {
+	let mut c = cfg.clone();
+	c.bot.max_playlist = MAX_TRACKS;
+	// A YouTube block must give an error, not a bogus SoundCloud playlist.
+	c.tools.soundcloud_fallback = false;
+	c
+}
+
+/// Imports one or more links for `by` (one at a time, so as not to overload the sites).
+pub async fn import_urls(
+	urls: &[String],
+	name: Option<String>,
+	cfg: &crate::config::Config,
+	http: &reqwest::Client,
+	lib: &Library,
+	by: &Editor,
+) -> Vec<ImportResult> {
+	let cfg = import_config(cfg);
+	let single = urls.len() == 1;
+	let mut out = Vec::new();
+	for raw in urls {
+		let url = crate::text::clean_input(raw);
+		if url.is_empty() {
+			continue;
+		}
+		if !crate::resolve::is_url(&url) && !url.to_ascii_lowercase().starts_with("spotify:") {
+			out.push(ImportResult::failed(url, "ce n'est pas un lien.".into()));
+			continue;
+		}
+		let url = canonical_url(&url);
+		// Link already imported by someone else, or no room left for a new playlist: refused
+		// without querying the site.
+		let refusal = match lib.by_url(&url) {
+			Some(p) => (!by.may_edit(p.added_by.as_ref())).then(|| update_refusal(&p)),
+			None => lib.add_refusal(by),
+		};
+		if let Some(e) = refusal {
+			out.push(ImportResult::failed(url, e));
+			continue;
+		}
+		let res = match crate::resolve::resolve(&url, &cfg, http).await {
+			Ok(r) => r,
+			Err(e) => {
+				out.push(ImportResult::failed(url, e));
+				continue;
+			}
+		};
+		let truncated = res.truncated;
+		let partial = res.read_in_part(MAX_TRACKS);
+		let name = if single { name.clone() } else { None };
+		match lib.import(&url, name.as_deref(), res, by) {
+			Ok((s, created)) => {
+				out.push(ImportResult { url, ok: true, created, truncated, partial, playlist: Some(s), error: None })
+			}
+			Err(e) => out.push(ImportResult::failed(url, e)),
+		}
+	}
+	out
+}
+
+/// Playlist reloaded from its original link.
+pub struct Synced {
+	pub playlist: Summary,
+	/// Incomplete list (track limit reached, or source read in part).
+	pub truncated: bool,
+	/// Source read in part only.
+	pub partial: bool,
+}
+
+/// Reloads a playlist from its original link. A partially read list does not replace a longer
+/// list already saved.
+pub async fn sync(id: &str, cfg: &crate::config::Config, http: &reqwest::Client, lib: &Library) -> Result<Synced, String> {
+	let p = lib.get(id).ok_or("playlist introuvable.")?;
+	if p.source_url.is_empty() {
+		return Err("cette playlist n'a pas de lien d'origine (créée depuis la file d'attente).".into());
+	}
+	let res = crate::resolve::resolve(&p.source_url, &import_config(cfg), http).await?;
+	let (truncated, partial) = (res.truncated, res.read_in_part(MAX_TRACKS));
+	Ok(Synced { playlist: lib.replace_tracks(id, res)?, truncated, partial })
+}
+
+/// Import result message for the chat.
+pub fn import_message(results: &[ImportResult]) -> String {
+	use crate::text::escape;
+	let mut lines = Vec::new();
+	for r in results {
+		match (&r.playlist, &r.error) {
+			(Some(p), _) => lines.push(format!(
+				"[b]{}[/b] « {} » : {} titre(s).{}",
+				if r.created { "Importée" } else { "Mise à jour" },
+				escape(&p.name),
+				p.count,
+				incomplete_note(r.truncated, r.partial)
+			)),
+			// The reason may quote a playlist name or a nickname: it is escaped too.
+			(None, Some(e)) => lines.push(format!("[color=red]Échec[/color] {} : {}", escape(&r.url), escape(e))),
+			_ => {}
+		}
+	}
+	if lines.is_empty() {
+		"Aucun lien à importer.".into()
+	} else {
+		lines.join("\n")
+	}
+}

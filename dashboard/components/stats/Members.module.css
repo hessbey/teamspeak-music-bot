@@ -1,0 +1,260 @@
+/* ====================================================================
+   "Les membres": honorary titles (nailed posters), sortable leaderboard, per-member card.
+   ==================================================================== */
+
+.section { display: grid; gap: var(--s-5); min-width: 0; }
+.head { display: grid; gap: var(--s-1); }
+.title {
+  display: flex; align-items: center; gap: var(--s-3);
+  margin: 0;
+  font: 400 var(--fs-title-sm)/40px var(--font-gothic);
+  color: var(--title-ink);
+}
+.sub { margin: 0; color: var(--text); font-size: var(--fs-small); }
+/* Set right on the scenery (houses, castle, fir trees): a hard 2 px outline all around cuts out
+   the letters whatever the background, where a simple drop shadow lets them blend into the drawing. */
+.title, .sub {
+  text-shadow:
+    2px 0 0 var(--title-shadow), -2px 0 0 var(--title-shadow), 0 2px 0 var(--title-shadow), 0 -2px 0 var(--title-shadow),
+    2px 2px 0 var(--title-shadow), -2px 2px 0 var(--title-shadow), 2px -2px 0 var(--title-shadow), -2px -2px 0 var(--title-shadow);
+}
+.note { margin: 0; }
+.nowrap { white-space: nowrap; }
+
+/* ---------- Badge (initial on a palette background) ---------- */
+.crest {
+  display: inline-grid; place-items: center; flex: none;
+  width: 32px; height: 32px;
+  padding-bottom: 4px;
+  font: 700 var(--fs-body)/1 var(--font-ui);
+  color: var(--c-parchemin-3);
+  box-shadow: inset 0 calc(-1 * var(--px)) 0 0 rgba(0, 0, 0, 0.3), 0 0 0 var(--px-fine) var(--line);
+}
+.crestBig {
+  width: 64px; height: 64px;
+  padding-bottom: 4px;
+  font: 400 var(--fs-num)/56px var(--font-num);
+  box-shadow: inset 0 calc(-1 * var(--px)) 0 0 rgba(0, 0, 0, 0.3), 0 0 0 var(--px) var(--line), 0 8px 0 0 var(--drop);
+}
+
+/* ---------- Honorary titles: parchment posters, red banner ---------- */
+.honors {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+  gap: var(--s-6) var(--s-5);
+  margin: 0; padding: 0; list-style: none;
+}
+.plaque {
+  --text: var(--c-brou);
+  --muted: #6b4a2e;
+  --accent-ink: var(--c-rouille);
+  --line-soft: #a8825a;
+  --btn-face: var(--c-parchemin-1);
+  --btn-hi: var(--c-parchemin-3);
+  --btn-lo: #b88a52;
+  --btn-ink: var(--c-brou);
+  --btn-hover: #f0dbae;
+  --focus-ring: var(--c-bleu);
+  position: relative;
+  display: flex; flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: var(--c-parchemin-2);
+  box-shadow:
+    inset 0 calc(-1 * var(--px)) 0 0 var(--c-parchemin-0),
+    0 calc(-1 * var(--px)) 0 0 var(--c-encre),
+    0 var(--px) 0 0 var(--c-encre),
+    calc(-1 * var(--px)) 0 0 0 var(--c-encre),
+    var(--px) 0 0 0 var(--c-encre),
+    0 calc(3 * var(--px)) 0 0 var(--drop);
+}
+/* Two nails at the top of the banner. */
+.plaque::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(var(--c-pierre-3) 0 0) 8px 8px / 4px 4px no-repeat,
+    linear-gradient(var(--c-pierre-3) 0 0) right 8px top 8px / 4px 4px no-repeat;
+}
+.plaqueTitle {
+  display: flex; align-items: center; gap: var(--s-2);
+  margin: 0; padding: 8px 20px 10px;
+  font: 400 var(--fs-label)/1.25 var(--font-label);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--c-parchemin-3);
+  background: var(--c-rouge-1);
+  box-shadow: inset 0 calc(-1 * var(--px)) 0 0 var(--c-rouge-0);
+}
+.plaqueBody { display: flex; flex-direction: column; gap: var(--s-2); flex: 1; padding: 14px 16px 16px; }
+.plaqueWho { display: flex; align-items: flex-start; gap: var(--s-3); min-width: 0; }
+.plaqueName {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 700 var(--fs-h2)/1.25 var(--font-ui);
+}
+.exaequo { font-size: var(--fs-small); font-weight: 600; color: var(--muted); white-space: nowrap; }
+.plaqueValue { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); margin: 0; }
+.plaqueBig { font: 400 var(--fs-num-sm)/40px var(--font-num); color: var(--c-rouille); white-space: nowrap; }
+.plaqueUnit { font-weight: 600; font-size: var(--fs-small); color: var(--muted); }
+.plaquePhrase { margin: 0; font-size: var(--fs-small); }
+.plaqueRunner { margin: 0; font-size: var(--fs-small); color: var(--muted); }
+.plaqueBtn { align-self: flex-start; margin-top: auto; }
+.plaqueBody > .plaqueBtn { margin-top: var(--s-2); }
+
+/* ---------- Leaderboard and card ---------- */
+.board {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: var(--s-6) var(--s-5);
+  align-items: start;
+}
+@media (max-width: 959px) {
+  .board { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1060px) {
+  .honors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.boardFull { grid-template-columns: minmax(0, 1fr); }
+.rankCard { min-width: 0; }
+.ficheCard { position: sticky; top: calc(var(--header-h) + 16px); min-width: 0; }
+
+/* Sort: row of small pixel buttons (real radio buttons). */
+.sort { margin: 0 0 var(--s-4); padding: 0; border: 0; min-width: 0; }
+.sortLegend { padding: 0; margin-bottom: var(--s-2); font-size: var(--fs-small); color: var(--muted); }
+.sortOpts { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-3); }
+.sortOpt { position: relative; display: block; cursor: pointer; }
+.sortOpt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.sortOpt input:disabled { cursor: not-allowed; }
+.sortText {
+  display: flex; align-items: center;
+  min-height: 32px; padding: 2px 10px 6px;
+  font: 600 var(--fs-small)/1.2 var(--font-ui);
+  color: var(--btn-ink);
+  background: var(--btn-face);
+  white-space: nowrap;
+  box-shadow:
+    inset 0 calc(-1 * var(--px)) 0 0 var(--btn-lo),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line);
+}
+.sortOpt:hover input:not(:disabled) + .sortText { background: var(--btn-hover); }
+.sortOpt:active input:not(:checked):not(:disabled) + .sortText { transform: translateY(var(--px-fine)); box-shadow: inset 0 var(--px-fine) 0 0 var(--btn-lo), 0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line), calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line); }
+.sortOpt input:checked + .sortText {
+  color: var(--on-accent);
+  background: var(--accent);
+  transform: translateY(var(--px-fine));
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line);
+}
+.sortOpt input:disabled + .sortText { box-shadow: inset 0 0 0 var(--px-fine) var(--line-soft); background: transparent; color: var(--muted); }
+.sortOpt:has(input:disabled) { cursor: not-allowed; }
+.sortOpt input:focus-visible + .sortText { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+
+.list { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.item { min-width: 0; }
+.row {
+  display: grid;
+  grid-template-columns: 32px 32px minmax(0, 1fr) auto;
+  align-items: center; gap: var(--s-3);
+  width: 100%;
+  margin: 0; padding: 6px 8px;
+  border: 0;
+  font: inherit; color: var(--text); text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+.row:hover { background: var(--hover-wash); }
+.row:active .rowMain, .row:active .rowValue { transform: translateY(var(--px-fine)); }
+.rowOn { background: var(--hover-wash); box-shadow: inset 4px 0 0 0 var(--accent); }
+.row[aria-pressed="true"] .rowName, .row[aria-expanded="true"] .rowName { color: var(--accent-ink); }
+.rank {
+  display: grid; place-items: center;
+  width: 32px; height: 32px;
+  font: 400 var(--fs-label)/1 var(--font-label);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 var(--px-fine) var(--line-soft);
+}
+.rank1 { color: var(--c-brou); background: var(--c-miel); box-shadow: inset 0 calc(-1 * var(--px)) 0 0 var(--c-ocre), 0 0 0 var(--px-fine) var(--line); }
+.rank2 { color: var(--c-brou); background: var(--c-pierre-3); box-shadow: inset 0 calc(-1 * var(--px)) 0 0 var(--c-pierre-2), 0 0 0 var(--px-fine) var(--line); }
+.rank3 { color: var(--c-creme); background: var(--c-bois-5); box-shadow: inset 0 calc(-1 * var(--px)) 0 0 var(--c-bois-3), 0 0 0 var(--px-fine) var(--line); }
+.rowMain { display: grid; gap: 6px; min-width: 0; }
+.rowName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.rowValue { min-width: 72px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inlineFiche {
+  margin: var(--s-2) 4px var(--s-4);
+  padding: 16px;
+  background: var(--sunken-bg);
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--sunken-lo),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line);
+}
+.inlineFiche .fact { background: var(--card-bg); box-shadow: inset 0 var(--px-fine) 0 0 var(--card-hi); }
+.foot { margin: var(--s-4) 0 0; color: var(--muted); font-size: var(--fs-small); }
+
+/* Sortable table */
+.tableWrap { max-height: 520px; }
+.table th { vertical-align: bottom; }
+.thBtn {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin: 0; padding: 0; border: 0;
+  font: inherit; text-transform: inherit;
+  color: var(--accent-ink);
+  background: none;
+  cursor: pointer;
+}
+.thBtn:hover:not(:disabled) { color: var(--text); }
+.thBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+.thBtnOn { color: var(--text); }
+.favCell { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Card ---------- */
+.fiche { display: grid; gap: var(--s-4); min-width: 0; }
+.ficheHead { display: flex; align-items: center; gap: var(--s-4); min-width: 0; }
+.ficheWho { min-width: 0; }
+.ficheName {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: 400 var(--fs-title-sm)/40px var(--font-gothic);
+  color: var(--text);
+}
+.ficheRank { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.ficheHonors { display: flex; flex-wrap: wrap; gap: var(--s-3); margin: 0; padding: 2px; list-style: none; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3) var(--s-4); margin: 0; }
+.fact { min-width: 0; padding: 8px 12px 10px; background: var(--sunken-bg); box-shadow: inset 0 var(--px-fine) 0 0 var(--sunken-lo); }
+.factWide { grid-column: 1 / -1; }
+.fact dt { font: 400 var(--fs-label)/1.25 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--accent-ink); }
+.fact dd { margin: 0; }
+.factBig, .factNum { display: block; font: 400 var(--fs-num-sm)/40px var(--font-num); font-variant-numeric: tabular-nums; color: var(--text); }
+.factSub { display: block; color: var(--muted); font-size: var(--fs-small); }
+.details { display: grid; gap: var(--s-2); margin: 0; }
+.detail { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: var(--s-1) var(--s-3); align-items: baseline; padding-bottom: var(--s-2); border-bottom: 2px dashed var(--line-soft); }
+.detail:last-child { border-bottom: 0; padding-bottom: 0; }
+.detail dt { display: flex; align-items: center; gap: var(--s-2); color: var(--muted); font-size: var(--fs-small); }
+.detail dd { margin: 0; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.detail dd .factSub { display: inline; font-weight: 400; }
+.favTitle { font-weight: 700; }
+a.favTitle { color: var(--accent-ink); }
+
+/* ---------- Empty ---------- */
+.emptyCard { display: flex; align-items: center; gap: var(--s-4); color: var(--accent-ink); }
+.emptyText { margin: 0; color: var(--text); }
+
+@media (max-width: 600px) {
+  /* More compact posters: the short sentence disappears, the rest fits in a few lines. */
+  .honors { grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
+  .plaquePhrase { display: none; }
+  .plaqueBody { padding: 12px 14px 14px; }
+  .detail { grid-template-columns: minmax(0, 1fr); }
+  .row { grid-template-columns: 32px 32px minmax(0, 1fr) auto; gap: var(--s-2); padding: 6px 4px; }
+  .rowValue { min-width: 56px; }
+  .emptyCard { flex-direction: column; text-align: center; }
+}

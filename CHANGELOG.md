@@ -1,0 +1,52 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.8.0] - 2026-11-30
+
+First public release.
+
+### Added
+
+- TeamSpeak 3 and TeamSpeak 6 support, including servers with TeamSpeak 5/6 license chains and
+  keys with leading zero bytes (patched `tsproto` and `tsproto-types` crates).
+- Playback from YouTube, YouTube Music, SoundCloud and any site supported by yt-dlp; Spotify and
+  Apple Music tracks, albums and playlists played through their YouTube Music or YouTube
+  equivalent.
+- Full Spotify playlists and albums without an account or credentials; optional Spotify
+  application credentials for ISRC-based matching.
+- Queue with gapless transitions, volume, shuffle, repeat, optional loudness normalisation and
+  seeking.
+- Chat commands in the channel chat or by private message, with French aliases, per-user rate
+  limits, an administrator list and a rule that music commands require being in the bot's
+  channel.
+- Web dashboard (Next.js static export embedded in the binary) in a medieval pixel-art style with
+  an optional pixelated 3D scene: playback, queue with drag and drop, channels, playlists,
+  statistics and every setting.
+- Dashboard login with a 6-digit code sent through TeamSpeak, alongside the administrator
+  password; three roles (member, bot administrator, administrator password) with a permission
+  matrix shared with the chat commands.
+- Synchronised karaoke lyrics from LRCLIB; clicking a line seeks to it.
+- Playlist library: import from YouTube, Spotify and Apple Music, refresh, rename, delete;
+  members can add playlists within per-member limits.
+- Listening statistics: top tracks, activity by day and hour, member leaderboard with listening
+  time that ignores people who are away, muted or who muted the bot for themselves.
+- Blind test: games on library playlists with a lobby, typed answers matched against title,
+  artist and featured artists, speed-based scoring and an all-time hall of fame.
+- Automation: pause when the channel is empty, stop after a delay, return to the home channel,
+  away status.
+- Christmas theme for the whole dashboard, switched by administrators for everyone.
+- Configuration from the dashboard, `config.toml` or environment variables, with settings
+  safeguards and locked fields.
+- Security: Argon2id password hashing, login lockouts, network allow list, trusted reverse
+  proxies, strict Content Security Policy and security headers.
+- Docker image and Docker Compose file, systemd unit for installations without Docker, and an
+  end-to-end test scenario against a TeamSpeak 6 server.
+
+[Unreleased]: https://github.com/hessbey/ts-music/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/hessbey/ts-music/releases/tag/v1.8.0

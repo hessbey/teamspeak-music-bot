@@ -1,0 +1,69 @@
+name: Bug report
+description: Something does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please do not report security problems here: see SECURITY.md.
+        Remove passwords, server addresses and TeamSpeak identifiers from anything you paste.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Send `!play ...` in the bot's channel
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Bot version
+      description: Shown by `ts-music-bot --version`, or at the top of the log on startup.
+      placeholder: "1.8.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: teamspeak
+    attributes:
+      label: TeamSpeak server
+      options:
+        - TeamSpeak 3
+        - TeamSpeak 6
+        - Not related to TeamSpeak
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installation
+      options:
+        - Docker Compose
+        - Docker (other)
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host
+      description: Machine and operating system, e.g. "Synology NAS", "Raspberry Pi 5, Debian 12", "VPS, Ubuntu 24.04".
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant lines of `docker compose logs musicbot` (or of the terminal).
+      render: text
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else?
+      description: Screenshots of the dashboard, browser, reverse proxy, links involved...

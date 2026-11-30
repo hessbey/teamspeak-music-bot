@@ -1,0 +1,308 @@
+//! Sign-in routes: dashboard password, TeamSpeak code login and logout.
+
+use super::*;
+
+#[derive(Deserialize)]
+pub(super) struct LoginBody {
+	pub(super) password: String,
+}
+
+pub(super) async fn login(
+	State(st): State<St>,
+	ConnectInfo(addr): ConnectInfo<SocketAddr>,
+	headers: HeaderMap,
+	Json(body): Json<LoginBody>,
+) -> Response {
+	let ip = visitor_ip(&st, addr.ip(), &headers);
+	let key = limit_key(ip);
+	if let Err(left) = reserve_attempt(&st.failures, key) {
+		return lockout_response(left);
+	}
+
+	if !password_matches(&st, &body.password).await {
+		record_failure(&st.failures, key, "wrong password").await;
+		return json_err(StatusCode::UNAUTHORIZED, "Mot de passe incorrect.");
+	}
+
+	clear_failures(&st.failures, key);
+	match start_session(&st, &headers, SessionKind::Password) {
+		Ok(res) => {
+			tracing::info!("Dashboard: login from {}", ip);
+			res
+		}
+		Err(e) => web_err(e),
+	}
+}
+
+/// Opens a session (caps included) and answers "Connecté." with its cookie.
+fn start_session(st: &AppState, headers: &HeaderMap, kind: SessionKind) -> Result<Response, WebError> {
+	let token = auth::random_token();
+	let ttl = Duration::from_secs(st.cfg.read().unwrap().dashboard.session_hours * 3600);
+	st.sessions.lock().open(token.clone(), kind, ttl, Instant::now())?;
+	let cookie =
+		format!("{}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{}", COOKIE, token, ttl.as_secs(), secure_flag(headers));
+	let mut res = json_ok("Connecté.");
+	res.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap());
+	Ok(res)
+}
+
+pub(super) async fn logout(State(st): State<St>, headers: HeaderMap) -> Response {
+	if let Some(tok) = session_token(&headers) {
+		st.sessions.lock().remove(&tok);
+	}
+	let mut res = json_ok("Déconnecté.");
+	let cookie = format!("{}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{}", COOKIE, secure_flag(&headers));
+	res.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap());
+	res
+}
+
+/// Delay imposed after a wrong code (once the failure has been counted).
+const BAD_CODE_DELAY: Duration = Duration::from_millis(600);
+
+/// Request refused by a limit: 429 with the delay before retrying.
+pub(super) fn refused(r: Refusal) -> Response {
+	json_err_retry(StatusCode::TOO_MANY_REQUESTS, r.code, r.message, r.retry_in)
+}
+
+pub(super) fn invalid(msg: &str) -> Response {
+	json_err_code(StatusCode::BAD_REQUEST, "invalid", msg)
+}
+
+fn command_prefix(st: &AppState) -> String {
+	st.cfg.read().unwrap().bot.command_prefix.clone()
+}
+
+/// TeamSpeak nickname received from the browser: 1 to 64 characters.
+fn valid_name(name: &str) -> Option<&str> {
+	let name = name.trim();
+	(1..=64).contains(&name.chars().count()).then_some(name)
+}
+
+#[derive(Serialize)]
+struct LoginInfo {
+	ts_login: bool,
+	reason: Option<&'static str>,
+	bot_name: String,
+	/// Christmas theme: the login screen shows it too (purely cosmetic setting).
+	#[serde(rename = "noel")]
+	christmas: bool,
+}
+
+/// Is TeamSpeak login possible right now? (login page)
+pub(super) async fn login_info(State(st): State<St>) -> Response {
+	let (connected, bot_name) = {
+		let snap = st.snapshot.read().unwrap();
+		(snap.connected, snap.bot_name.clone())
+	};
+	let (configured, nickname, christmas) = {
+		let cfg = st.cfg.read().unwrap();
+		(cfg.is_configured(), cfg.server.nickname.clone(), cfg.ui.christmas)
+	};
+	let reason = if !configured {
+		Some("Le serveur TeamSpeak n'est pas encore configuré.")
+	} else if !connected {
+		Some("Le bot n'est pas connecté à TeamSpeak.")
+	} else {
+		None
+	};
+	let bot_name = if bot_name.is_empty() { nickname } else { bot_name };
+	Json(LoginInfo { ts_login: reason.is_none(), reason, bot_name, christmas }).into_response()
+}
+
+#[derive(Deserialize)]
+pub(super) struct NamesQuery {
+	#[serde(default)]
+	pub(super) q: String,
+}
+
+/// Autocompletion of connected nicknames (nicknames only: no UID, no channel).
+pub(super) async fn login_names(
+	State(st): State<St>,
+	ConnectInfo(addr): ConnectInfo<SocketAddr>,
+	headers: HeaderMap,
+	query: Result<Query<NamesQuery>, QueryRejection>,
+) -> Response {
+	let key = limit_key(visitor_ip(&st, addr.ip(), &headers));
+	let now = Instant::now();
+	if !st.login.lock().allow_names(key, now) {
+		return json_err_retry(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Trop de requêtes : réessaie dans un instant.", 1);
+	}
+	let q = query.map(|Query(q)| q.q).unwrap_or_default();
+	let configured = st.cfg.read().unwrap().is_configured();
+	let view = presence_view(&st);
+	let available = configured && view.reliable(now);
+	let names = if available { login::search_names(&view.clients, &q) } else { Vec::new() };
+	Json(serde_json::json!({ "available": available, "names": names })).into_response()
+}
+
+#[derive(Deserialize)]
+pub(super) struct CodeBody {
+	pub(super) name: String,
+}
+
+/// Sends a login code as a private message to the person with this nickname.
+pub(super) async fn login_code(
+	State(st): State<St>,
+	ConnectInfo(addr): ConnectInfo<SocketAddr>,
+	headers: HeaderMap,
+	body: Result<Json<CodeBody>, JsonRejection>,
+) -> Response {
+	let ip = visitor_ip(&st, addr.ip(), &headers);
+	let key = limit_key(ip);
+	let Ok(Json(body)) = body else { return invalid("Indique ton pseudo TeamSpeak.") };
+	let Some(name) = valid_name(&body.name) else { return invalid("Indique ton pseudo TeamSpeak (64 caractères au plus).") };
+	let now = Instant::now();
+	// Per-address limits first; the request counts even if the nickname is not found.
+	let begun = st.login.lock().begin_request(key, now);
+	if let Err(r) = begun {
+		return refused(r);
+	}
+	let view = presence_view(&st);
+	if !view.reliable(now) {
+		return json_err_code(
+			StatusCode::SERVICE_UNAVAILABLE,
+			"bot_offline",
+			"Le bot n'est pas connecté à TeamSpeak : connecte-toi avec le mot de passe administrateur.",
+		);
+	}
+	let Some(client) = login::find_client(&view.clients, name).cloned() else {
+		return json_err_code(StatusCode::NOT_FOUND, "not_found", "Personne ne porte ce pseudo sur le serveur TeamSpeak.");
+	};
+	let prefix = command_prefix(&st);
+	let issued = st.login.lock().issue_web(&client.uid, &client.name, key, now, &prefix);
+	let issued = match issued {
+		Ok(i) => i,
+		Err(r) => return refused(r),
+	};
+	let text = format!(
+		"[b]Code de connexion au tableau de bord : {}[/b]\n\
+		 Valable 5 minutes, pour une seule connexion. Demandé depuis l'adresse {}.\n\
+		 Ne le communique à personne. Si tu n'as rien demandé, ignore ce message.",
+		issued.code,
+		crate::text::escape(&ip.to_string())
+	);
+	let cmd = WebCmd::SendPrivate { clid: client.clid, uid: client.uid.clone(), text };
+	if let Err(e) = send_to_bot(&st, cmd, Requester::dashboard()).await {
+		st.login.lock().cancel(&issued.id);
+		return web_err(e);
+	}
+	tracing::info!("Dashboard: login code sent to '{}' (requested from {})", client.name, ip);
+	Json(serde_json::json!({
+		"ok": true,
+		"challenge": issued.id,
+		"name": client.name,
+		"expires_in": login::CODE_TTL.as_secs(),
+		"resend_in": login::RESEND_AFTER.as_secs(),
+		"message": format!("Code envoyé en message privé à « {} » dans TeamSpeak.", client.name),
+	}))
+	.into_response()
+}
+
+#[derive(Deserialize)]
+pub(super) struct VerifyBody {
+	#[serde(default)]
+	pub(super) challenge: Option<String>,
+	#[serde(default)]
+	pub(super) name: Option<String>,
+	pub(super) code: String,
+}
+
+/// Privately notifies the person concerned (lock triggered, `!connexion` code cancelled).
+fn send_alert(st: &AppState, alert: login::Alert, ip: IpAddr) {
+	let p = command_prefix(st);
+	let (uid, text) = match alert {
+		login::Alert::UidLocked { uid, lock } => {
+			tracing::warn!(
+				"Dashboard: code login locked for {} for one person (too many wrong codes, last address: {})",
+				login::lock_text(lock),
+				ip
+			);
+			let text = format!(
+				"[color=orange]Quelqu'un a tapé plusieurs codes faux pour se connecter au tableau de bord à ta place[/color] \
+				 (dernière adresse : {}). La connexion par code depuis le site est bloquée {} pour toi ; tape {}connexion \
+				 pour recevoir un code directement.",
+				crate::text::escape(&ip.to_string()),
+				login::lock_text(lock),
+				p
+			);
+			(uid, text)
+		}
+		login::Alert::TsCancelled { uid } => {
+			let text =
+				format!("Ton code {p}connexion a été annulé après 3 essais faux. Tape {p}connexion pour en recevoir un autre.");
+			(uid, text)
+		}
+	};
+	let _ = st.bot.send(Internal::TellUid { uid, text });
+}
+
+/// Validates a code (web challenge by its identifier, or `!connexion` challenge by nickname) and
+/// opens a TeamSpeak session.
+pub(super) async fn login_verify(
+	State(st): State<St>,
+	ConnectInfo(addr): ConnectInfo<SocketAddr>,
+	headers: HeaderMap,
+	body: Result<Json<VerifyBody>, JsonRejection>,
+) -> Response {
+	// Held until the end, including the delay after a wrong code.
+	let Ok(_slot) = st.code_slots.acquire().await else { return web_err(WebError::bot_unreachable()) };
+	let ip = visitor_ip(&st, addr.ip(), &headers);
+	let key = limit_key(ip);
+	let Ok(Json(body)) = body else { return invalid("Requête invalide.") };
+	let Some(code) = login::parse_code(&body.code) else { return invalid("Le code comporte 6 chiffres.") };
+	// Nickname → UID using a copy of the clients, taken before the verification.
+	enum Wanted {
+		Id(String),
+		Uid(Option<String>),
+	}
+	let wanted = match (body.challenge.as_deref(), body.name.as_deref()) {
+		(Some(id), _) if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) => Wanted::Id(id.to_ascii_lowercase()),
+		(None, Some(name)) => match valid_name(name) {
+			Some(name) => Wanted::Uid(login::find_client(&presence_view(&st).clients, name).map(|c| c.uid.clone())),
+			None => return invalid("Indique ton pseudo TeamSpeak (64 caractères au plus)."),
+		},
+		_ => return invalid("Requête invalide."),
+	};
+	let target = match &wanted {
+		Wanted::Id(id) => Target::Id(id),
+		Wanted::Uid(uid) => Target::Uid(uid.as_deref()),
+	};
+	let verdict = st.login.lock().verify(target, &code, key, Instant::now());
+	match verdict {
+		Verdict::LockedOut(left) => refused(login::locked_out(left)),
+		Verdict::Busy => refused(login::busy()),
+		Verdict::UidLocked(left) => refused(login::uid_locked(left, &command_prefix(&st))),
+		Verdict::Expired => json_err_code(StatusCode::GONE, "expired", "Code expiré : demande un nouveau code."),
+		Verdict::Wrong { left, failures, alert } => {
+			tracing::warn!("Dashboard: wrong TeamSpeak code from {} ({} attempt(s))", key, failures);
+			if let Some(a) = alert {
+				send_alert(&st, a, ip);
+			}
+			tokio::time::sleep(BAD_CODE_DELAY).await;
+			let msg = match left {
+				0 => "Code incorrect : demande un nouveau code.".to_string(),
+				1 => "Code incorrect (1 essai restant).".to_string(),
+				n => format!("Code incorrect ({} essais restants).", n),
+			};
+			json_err_code(StatusCode::BAD_REQUEST, "bad_code", msg)
+		}
+		Verdict::Right { uid, name } => {
+			let now = Instant::now();
+			let current = match access::presence(&uid, &presence_view(&st), now) {
+				access::Presence::Present { name, .. } => name,
+				_ => {
+					tracing::info!("Dashboard: '{}' is no longer on the TeamSpeak server, login refused", name);
+					return json_err_code(StatusCode::FORBIDDEN, "ts_absent", "Tu n'es plus connecté au serveur TeamSpeak.");
+				}
+			};
+			st.login.lock().clear_failures(key);
+			match start_session(&st, &headers, SessionKind::Ts { uid, name: current.clone() }) {
+				Ok(res) => {
+					tracing::info!("Dashboard: TeamSpeak login of '{}' from {}", current, ip);
+					res
+				}
+				Err(e) => web_err(e),
+			}
+		}
+	}
+}

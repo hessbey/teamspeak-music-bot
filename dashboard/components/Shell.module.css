@@ -1,0 +1,195 @@
+/* Shared frame: wooden beam as header (tavern sign), posters, strip of grass as footer. */
+
+.header {
+  /* Local tokens: the beam stays dark, by day and by night. */
+  --text: var(--head-ink);
+  --muted: var(--head-muted);
+  --line-soft: #9a7458;
+  --hover-wash: rgba(255, 244, 214, 0.14);
+  --focus-ring: var(--c-soleil);
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: var(--s-4);
+  /* Drawn height of the beam on a single line. Not var(--header-h): that variable receives the
+     measured height of the header, which could then never shrink again. */
+  min-height: 64px;
+  padding: 8px 16px 12px;
+  color: var(--text);
+  background:
+    repeating-linear-gradient(90deg, transparent 0 188px, rgba(0, 0, 0, 0.16) 188px 192px),
+    var(--head-bg);
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--head-hi),
+    inset 0 calc(-1 * var(--px)) 0 0 rgba(0, 0, 0, 0.22),
+    0 var(--px) 0 0 var(--line),
+    0 calc(2 * var(--px)) 0 0 var(--drop);
+}
+@media (prefers-color-scheme: light) {
+  .header { --line-soft: #c49a6a; --line: #3a2210; }
+}
+
+/* Brand shield: 16 × 18 drawn pixels, shown at scale 2. */
+.crest, .loadingCrest {
+  display: block; flex: none;
+  width: 32px; height: 36px;
+  background: no-repeat center / 100% 100% url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 18' shape-rendering='crispEdges'%3E%3Cpath fill='%232b1a10' d='M0 0h16v1h-16zM0 1h1v1h-1zM15 1h1v1h-1zM0 2h1v1h-1zM15 2h1v1h-1zM0 3h1v1h-1zM15 3h1v1h-1zM0 4h1v1h-1zM15 4h1v1h-1zM0 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM15 8h1v1h-1zM0 9h1v1h-1zM15 9h1v1h-1zM0 10h1v1h-1zM15 10h1v1h-1zM1 11h1v1h-1zM14 11h1v1h-1zM1 12h1v1h-1zM14 12h1v1h-1zM2 13h1v1h-1zM13 13h1v1h-1zM3 14h1v1h-1zM12 14h1v1h-1zM4 15h1v1h-1zM11 15h1v1h-1zM5 16h1v1h-1zM10 16h1v1h-1zM6 17h4v1h-4z'/%3E%3Cpath fill='%23f2b84b' d='M1 1h14v1h-14zM1 2h1v1h-1zM14 2h1v1h-1zM1 3h1v1h-1zM14 3h1v1h-1zM1 4h1v1h-1zM14 4h1v1h-1zM1 5h1v1h-1zM14 5h1v1h-1zM1 6h1v1h-1zM14 6h1v1h-1zM1 7h1v1h-1zM14 7h1v1h-1zM1 8h1v1h-1zM14 8h1v1h-1zM1 9h1v1h-1zM14 9h1v1h-1zM1 10h1v1h-1zM14 10h1v1h-1zM2 11h1v1h-1zM13 11h1v1h-1zM2 12h1v1h-1zM13 12h1v1h-1zM3 13h1v1h-1zM12 13h1v1h-1zM4 14h1v1h-1zM11 14h1v1h-1zM5 15h1v1h-1zM10 15h1v1h-1zM6 16h4v1h-4z'/%3E%3Cpath fill='%23b8402f' d='M5 2h9v1h-9zM3 3h5v1h-5zM12 3h2v1h-2zM3 4h5v1h-5zM13 4h1v1h-1zM2 5h6v1h-6zM9 5h2v1h-2zM13 5h1v1h-1zM2 6h6v1h-6zM9 6h3v1h-3zM13 6h1v1h-1zM2 7h6v1h-6zM9 7h5v1h-5zM2 8h6v1h-6zM9 8h5v1h-5zM2 9h3v1h-3zM9 9h5v1h-5zM2 10h2v1h-2zM9 10h5v1h-5zM3 11h1v1h-1zM8 11h5v1h-5zM3 12h2v1h-2zM7 12h6v1h-6zM4 13h8v1h-8zM5 14h6v1h-6zM6 15h4v1h-4z'/%3E%3Cpath fill='%23e0634a' d='M2 2h3v1h-3zM2 3h1v1h-1zM2 4h1v1h-1z'/%3E%3Cpath fill='%23f7dc8a' d='M8 3h4v1h-4zM8 4h5v1h-5zM8 5h1v1h-1zM11 5h2v1h-2zM8 6h1v1h-1zM12 6h1v1h-1zM8 7h1v1h-1zM8 8h1v1h-1zM5 9h4v1h-4zM4 10h5v1h-5zM4 11h4v1h-4zM5 12h2v1h-2z'/%3E%3C/svg%3E");
+  image-rendering: pixelated;
+}
+.brand {
+  display: flex; align-items: center; gap: var(--s-3);
+  min-width: 0;
+  color: var(--c-paille);
+  text-decoration: none;
+}
+.brand:hover { color: var(--c-paille); }
+.brandName {
+  /* Jersey 10 ×2: one font pixel = 2 px; 40 px line height for a whole-pixel baseline. */
+  font: 400 var(--fs-brand)/40px var(--font-gothic);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  /* Hard shadow of one font pixel (2 px). */
+  text-shadow: 0 2px 0 var(--c-encre);
+}
+
+.nav { display: flex; gap: var(--s-2); margin: 0 auto; }
+.navLink {
+  display: flex; align-items: center; gap: var(--s-2);
+  padding: 6px 12px 8px;
+  color: var(--text);
+  font: 600 var(--fs-btn)/1 var(--font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.navLink:hover { color: var(--text); background: var(--hover-wash); }
+.navShort { display: none; }
+.navLink:active { transform: translateY(var(--px-fine)); }
+/* Current page: parchment plate nailed to the beam. */
+.active, .active:hover {
+  color: var(--c-brou);
+  background: var(--c-paille);
+  box-shadow:
+    inset 0 calc(-1 * var(--px)) 0 0 var(--c-parchemin-0),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--c-encre),
+    0 var(--px-fine) 0 0 var(--c-encre),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--c-encre),
+    var(--px-fine) 0 0 0 var(--c-encre);
+}
+
+.tools { display: flex; align-items: center; gap: var(--s-3); margin-left: auto; }
+.status { display: flex; align-items: center; gap: var(--s-2); max-width: 220px; color: var(--muted); font-size: var(--fs-small); }
+.statusText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Lantern: a 12 px outlined square, lit green when the bot is connected. */
+.lamp {
+  flex: none; width: 12px; height: 12px;
+  background: var(--c-pierre-1);
+  box-shadow: 0 0 0 var(--px-fine) var(--c-encre), inset 4px 4px 0 0 rgba(255, 255, 255, 0.35);
+}
+/* Badge of the signed-in person: icon, truncated nickname, role chip. */
+.me {
+  display: flex; align-items: center; gap: var(--s-2); min-width: 0;
+  margin: 0; padding: 4px 8px 6px; border: 0;
+  color: var(--text); font: inherit; font-size: var(--fs-small);
+  background: transparent; cursor: pointer;
+}
+.me:hover, .meOpen { background: var(--hover-wash); }
+/* Badge popover: below the header, against the right edge. */
+.mePanel {
+  position: fixed; z-index: 30;
+  top: calc(var(--header-h, 64px) + 12px); right: 16px;
+  width: min(380px, calc(100vw - 32px));
+  max-height: calc(100vh - var(--header-h, 64px) - 32px); overflow-y: auto;
+  display: grid; gap: var(--s-3);
+}
+.mePanel:focus { outline: none; }
+.mePanelName { margin: 0; font: 700 var(--fs-h3)/1.3 var(--font-ui); overflow-wrap: anywhere; }
+.me > :global(.px-icon) { flex: none; }
+.meText { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.meName { min-width: 0; max-width: 160px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Header on a single line but cramped (five tabs): the server name moves into the lantern's
+   tooltip, then the badge shrinks to its icon, then the tabs tighten and the bot name gives way
+   to its shield (the link keeps its accessible name). */
+@media (max-width: 1500px) and (min-width: 900.02px) {
+  .statusText { display: none; }
+  .meName { max-width: 120px; }
+}
+@media (max-width: 1320px) and (min-width: 900.02px) {
+  .meText { display: none; }
+}
+@media (max-width: 1160px) and (min-width: 900.02px) {
+  .nav { gap: var(--s-1); }
+  .navLink { padding-left: 8px; padding-right: 8px; }
+  .brandName { display: none; }
+}
+@media (max-width: 960px) and (min-width: 900.02px) {
+  .header, .tools { gap: var(--s-3); }
+  .navLink { gap: var(--s-1); padding-left: 6px; padding-right: 6px; }
+}
+.meRole { flex: none; }
+.on { background: var(--c-herbe-2); }
+.off { background: var(--c-rouge-2); }
+
+.banners { position: relative; z-index: 2; display: grid; gap: var(--s-4); max-width: 1240px; margin: var(--s-5) auto 0; padding: 0 16px; }
+.banners:empty { display: none; }
+
+.footer { position: relative; z-index: 1; display: grid; justify-items: center; gap: var(--s-3); padding: 0 0 var(--s-5); color: var(--muted); }
+.ground { width: 100%; max-width: 1240px; }
+.version { font: 400 var(--fs-label)/1 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--text); text-shadow: 0 2px 0 var(--title-shadow); }
+
+.loading {
+  position: relative; z-index: 1; min-height: 100vh;
+  display: grid; place-content: center; justify-items: center; gap: var(--s-4);
+  font: 400 var(--fs-label)/1.25 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase;
+  color: var(--title-ink);
+  text-shadow: 0 2px 0 var(--title-shadow);
+}
+.loadingCrest { width: 64px; height: 72px; }
+
+@media (max-width: 900px) {
+  .header { flex-wrap: wrap; gap: var(--s-3); padding-bottom: 8px; }
+  .nav { order: 3; width: 100%; margin: 0 0 4px; gap: var(--s-1); }
+  .navLink { flex: 1; justify-content: center; padding: 6px 4px 8px; }
+  .statusText { display: none; }
+}
+@media (max-width: 560px) {
+  .navLink { flex-direction: column; gap: var(--s-1); font-size: 16px; }
+  .tools { gap: var(--s-2); }
+  /* "Sortir" button reduced to its icon: the label is still read by screen readers. */
+  .logoutText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Badge reduced to its icon: the name stays in the tooltip and for screen readers. */
+  .meText { display: none; }
+}
+/* Phone: short labels ("Stats") so that the five tabs fit across the width. The full label is
+   still read by screen readers. */
+@media (max-width: 440px) {
+  .nav { gap: 0; }
+  .navLink { padding-left: 2px; padding-right: 2px; }
+  .navFull { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .navShort { display: inline; }
+}
+
+
+/* Christmas theme: string of lights hung from the bottom of the beam, inside the header (which grows
+   accordingly: nothing hangs over the page or the sticky bars, and anchors follow --header-h).
+   Arched wire, red, gold, green and blue bulbs always lit (2 px per drawing pixel); with full
+   animations, the colours move from one bulb to the next. Never captures the mouse. */
+:global(html[data-saison='noel']) .header { padding-bottom: 30px; }
+:global(html[data-saison='noel']) .header::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0;
+  bottom: var(--px);
+  height: 22px;
+  pointer-events: none;
+  background: var(--guirlande-a) repeat-x 0 0 / 192px 22px;
+}
+@media (max-width: 900px) {
+  :global(html[data-saison='noel']) .header { padding-bottom: 26px; }
+}
+:global(html[data-saison='noel']) .header {
+  --guirlande-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 11' shape-rendering='crispEdges'%3E%3Cpath fill='%23a8723f' d='M0 1h2v1h-2zM22 1h4v1h-4zM46 1h4v1h-4zM70 1h4v1h-4zM94 1h2v1h-2zM2 2h3v1h-3zM19 2h3v1h-3zM26 2h3v1h-3zM43 2h3v1h-3zM50 2h3v1h-3zM67 2h3v1h-3zM74 2h3v1h-3zM91 2h3v1h-3zM5 3h4v1h-4zM15 3h4v1h-4zM29 3h4v1h-4zM39 3h4v1h-4zM53 3h4v1h-4zM63 3h4v1h-4zM77 3h4v1h-4zM87 3h4v1h-4zM9 4h6v1h-6zM33 4h6v1h-6zM57 4h6v1h-6zM81 4h6v1h-6z'/%3E%3Cpath fill='%239a93a0' d='M11 5h2v1h-2zM35 5h2v1h-2zM59 5h2v1h-2zM83 5h2v1h-2z'/%3E%3Cpath fill='%23e0634a' d='M11 6h2v1h-2zM11 7h3v1h-3zM10 8h3v1h-3zM11 9h1v1h-1z'/%3E%3Cpath fill='%23b8402f' d='M13 8h1v1h-1zM12 9h1v1h-1z'/%3E%3Cpath fill='%23fffaf0' d='M10 7h1v1h-1zM34 7h1v1h-1zM58 7h1v1h-1zM82 7h1v1h-1z'/%3E%3Cpath fill='%23f2b84b' d='M35 6h2v1h-2zM35 7h3v1h-3zM34 8h3v1h-3zM35 9h1v1h-1z'/%3E%3Cpath fill='%23d08c45' d='M37 8h1v1h-1zM36 9h1v1h-1z'/%3E%3Cpath fill='%238fd36a' d='M59 6h2v1h-2zM59 7h3v1h-3zM58 8h3v1h-3zM59 9h1v1h-1z'/%3E%3Cpath fill='%234f9a3a' d='M61 8h1v1h-1zM60 9h1v1h-1z'/%3E%3Cpath fill='%23a6d8f2' d='M83 6h2v1h-2zM83 7h3v1h-3zM82 8h3v1h-3zM83 9h1v1h-1z'/%3E%3Cpath fill='%234a8fd0' d='M85 8h1v1h-1zM84 9h1v1h-1z'/%3E%3C/svg%3E");
+  --guirlande-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 11' shape-rendering='crispEdges'%3E%3Cpath fill='%23a8723f' d='M0 1h2v1h-2zM22 1h4v1h-4zM46 1h4v1h-4zM70 1h4v1h-4zM94 1h2v1h-2zM2 2h3v1h-3zM19 2h3v1h-3zM26 2h3v1h-3zM43 2h3v1h-3zM50 2h3v1h-3zM67 2h3v1h-3zM74 2h3v1h-3zM91 2h3v1h-3zM5 3h4v1h-4zM15 3h4v1h-4zM29 3h4v1h-4zM39 3h4v1h-4zM53 3h4v1h-4zM63 3h4v1h-4zM77 3h4v1h-4zM87 3h4v1h-4zM9 4h6v1h-6zM33 4h6v1h-6zM57 4h6v1h-6zM81 4h6v1h-6z'/%3E%3Cpath fill='%239a93a0' d='M11 5h2v1h-2zM35 5h2v1h-2zM59 5h2v1h-2zM83 5h2v1h-2z'/%3E%3Cpath fill='%23a6d8f2' d='M11 6h2v1h-2zM11 7h3v1h-3zM10 8h3v1h-3zM11 9h1v1h-1z'/%3E%3Cpath fill='%234a8fd0' d='M13 8h1v1h-1zM12 9h1v1h-1z'/%3E%3Cpath fill='%23fffaf0' d='M10 7h1v1h-1zM34 7h1v1h-1zM58 7h1v1h-1zM82 7h1v1h-1z'/%3E%3Cpath fill='%23e0634a' d='M35 6h2v1h-2zM35 7h3v1h-3zM34 8h3v1h-3zM35 9h1v1h-1z'/%3E%3Cpath fill='%23b8402f' d='M37 8h1v1h-1zM36 9h1v1h-1z'/%3E%3Cpath fill='%23f2b84b' d='M59 6h2v1h-2zM59 7h3v1h-3zM58 8h3v1h-3zM59 9h1v1h-1z'/%3E%3Cpath fill='%23d08c45' d='M61 8h1v1h-1zM60 9h1v1h-1z'/%3E%3Cpath fill='%238fd36a' d='M83 6h2v1h-2zM83 7h3v1h-3zM82 8h3v1h-3zM83 9h1v1h-1z'/%3E%3Cpath fill='%234f9a3a' d='M85 8h1v1h-1zM84 9h1v1h-1z'/%3E%3C/svg%3E");
+}
+:global(html[data-saison='noel'][data-motion='full']) .header::after { animation: scintille 1.6s steps(1) infinite; }
+@keyframes scintille {
+  0%, 49% { background-image: var(--guirlande-a); }
+  50%, 100% { background-image: var(--guirlande-b); }
+}

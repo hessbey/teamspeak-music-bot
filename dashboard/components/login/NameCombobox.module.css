@@ -1,0 +1,35 @@
+/* Nickname field and list of connected people: a nailed parchment slip under the field. */
+
+.field { text-align: left; }
+.label { font-size: var(--fs-body); }
+.box { position: relative; }
+
+.list {
+  /* On the parchment, hover is a brown veil (the day theme's). */
+  --hover-wash: rgba(122, 74, 42, 0.14);
+  position: absolute; left: 0; right: 0; top: calc(100% + var(--s-2));
+  z-index: 5;
+  max-height: 336px; overflow-y: auto;
+  margin: 0; padding: var(--s-1) 0;
+  list-style: none;
+  color: var(--text);
+  text-align: left;
+}
+.option {
+  display: flex; align-items: center; gap: var(--s-2);
+  min-height: 40px;
+  padding: 4px 12px 6px;
+  cursor: pointer;
+}
+.option:hover { background: var(--hover-wash); }
+/* Suggestion highlighted with the keyboard: veil and accent bar on the left. */
+.active {
+  background: var(--hover-wash);
+  box-shadow: inset var(--px) 0 0 0 var(--accent-ink);
+}
+.option :global(.px-icon) { flex: none; color: var(--muted); }
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name b { font-weight: 700; color: var(--accent-ink); }
+
+.hint { min-height: 1.45em; margin: 0; }
+.hint:empty { min-height: 0; }

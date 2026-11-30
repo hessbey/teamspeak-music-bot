@@ -1,0 +1,263 @@
+{
+ "data": {
+  "playlistV2": {
+   "__typename": "Playlist",
+   "name": "All Out 80s",
+   "uri": "spotify:playlist:37i9dQZF1DX4UtSsGT1Sbe",
+   "ownerV2": {
+    "data": {
+     "__typename": "User",
+     "name": "Spotify",
+     "socialHandle": null,
+     "uri": "spotify:user:spotify",
+     "username": "spotify"
+    }
+   },
+   "content": {
+    "__typename": "PlaylistItemsPage",
+    "items": [
+     {
+      "addedAt": {
+       "isoString": "2026-11-26T03:37:12.933Z"
+      },
+      "addedBy": null,
+      "itemV2": {
+       "__typename": "TrackResponseWrapper",
+       "data": {
+        "__typename": "Track",
+        "albumOfTrack": {
+         "artists": {
+          "items": [
+           {
+            "profile": {
+             "name": "Luther Vandross"
+            },
+            "uri": "spotify:artist:19y5MFBH7gohEdGwKM7QsP"
+           }
+          ]
+         },
+         "date": {
+          "isoString": "1981-07-23T00:00:00Z",
+          "precision": "DAY"
+         },
+         "name": "Never Too Much",
+         "uri": "spotify:album:1B4oPgG5ljWTRxsKcTHAYn"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Luther Vandross"
+           },
+           "uri": "spotify:artist:19y5MFBH7gohEdGwKM7QsP"
+          }
+         ]
+        },
+        "trackDuration": {
+         "totalMilliseconds": 230269
+        },
+        "name": "Never Too Much",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "uri": "spotify:track:3nFJbZCHP4d9vduKjJLdBL"
+       }
+      },
+      "uid": "34613634623361376462383863636439"
+     },
+     {
+      "addedAt": {
+       "isoString": "2026-11-26T03:37:12.933Z"
+      },
+      "addedBy": null,
+      "itemV2": {
+       "__typename": "TrackResponseWrapper",
+       "data": {
+        "__typename": "Track",
+        "albumOfTrack": {
+         "artists": {
+          "items": [
+           {
+            "profile": {
+             "name": "Luther Vandross"
+            },
+            "uri": "spotify:artist:19y5MFBH7gohEdGwKM7QsP"
+           }
+          ]
+         },
+         "date": {
+          "isoString": "1981-07-23T00:00:00Z",
+          "precision": "DAY"
+         },
+         "name": "Never Too Much",
+         "uri": "spotify:album:1B4oPgG5ljWTRxsKcTHAYn"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Luther Vandross"
+           },
+           "uri": "spotify:artist:19y5MFBH7gohEdGwKM7QsP"
+          }
+         ]
+        },
+        "trackDuration": {
+         "totalMilliseconds": 230269
+        },
+        "name": "Titre indisponible",
+        "playability": {
+         "playable": false,
+         "reason": "NOT_AVAILABLE"
+        },
+        "uri": "spotify:track:0000000000000000000000"
+       }
+      },
+      "uid": "34613634623361376462383863636439"
+     },
+     {
+      "addedAt": null,
+      "addedBy": null,
+      "itemV2": {
+       "__typename": "EpisodeOrChapterResponseWrapper",
+       "data": {
+        "__typename": "Episode",
+        "uri": "spotify:episode:1111111111111111111111",
+        "name": "Un épisode"
+       }
+      }
+     },
+     {
+      "addedAt": {
+       "isoString": "2026-11-26T03:37:12.933Z"
+      },
+      "addedBy": null,
+      "itemV2": {
+       "__typename": "TrackResponseWrapper",
+       "data": {
+        "__typename": "Track",
+        "albumOfTrack": {
+         "artists": {
+          "items": [
+           {
+            "profile": {
+             "name": "The Human League"
+            },
+            "uri": "spotify:artist:1aX2dmV8XoHYCOQRxjPESG"
+           }
+          ]
+         },
+         "date": {
+          "isoString": "1981-01-01T00:00:00Z",
+          "precision": "YEAR"
+         },
+         "name": "Dare!",
+         "uri": "spotify:album:3ls7tE9D2SIvjTmRuEtsQY"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "The Human League"
+           },
+           "uri": "spotify:artist:1aX2dmV8XoHYCOQRxjPESG"
+          }
+         ]
+        },
+        "trackDuration": {
+         "totalMilliseconds": 236920
+        },
+        "name": "Don't You Want Me",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "uri": "spotify:track:3L7RtEcu1Hw3OXrpnthngx"
+       }
+      },
+      "uid": "38303531643861373561363134356164"
+     },
+     {
+      "addedAt": null,
+      "addedBy": null,
+      "itemV2": {
+       "__typename": "LocalTrackResponseWrapper",
+       "data": {
+        "__typename": "LocalTrack",
+        "uri": "spotify:local:Artiste:Album:Titre:180",
+        "name": "Titre local"
+       }
+      }
+     },
+     {
+      "addedAt": null,
+      "addedBy": null,
+      "itemV2": {
+       "__typename": "TrackResponseWrapper",
+       "data": {
+        "__typename": "NotFound",
+        "message": "not found"
+       }
+      }
+     },
+     {
+      "addedAt": {
+       "isoString": "2026-11-26T03:37:12.933Z"
+      },
+      "addedBy": null,
+      "itemV2": {
+       "__typename": "TrackResponseWrapper",
+       "data": {
+        "__typename": "Track",
+        "albumOfTrack": {
+         "artists": {
+          "items": [
+           {
+            "profile": {
+             "name": "The Romantics"
+            },
+            "uri": "spotify:artist:3daM7asS0gCFvyLemNx2EE"
+           }
+          ]
+         },
+         "date": {
+          "isoString": "1983-02-14T00:00:00Z",
+          "precision": "DAY"
+         },
+         "name": "In Heat (2023 Remaster)",
+         "uri": "spotify:album:0LMfbsue7HETT4P8Mqxbvg"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "The Romantics"
+           },
+           "uri": "spotify:artist:3daM7asS0gCFvyLemNx2EE"
+          }
+         ]
+        },
+        "trackDuration": {
+         "totalMilliseconds": 236624
+        },
+        "name": "Talking In Your Sleep (2023 Remaster)",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "uri": "spotify:track:7fRvtXvJMpGfTLdF0M09a1"
+       }
+      },
+      "uid": "39613531643463613266343163626666"
+     }
+    ],
+    "pagingInfo": {
+     "offset": 100,
+     "limit": 100
+    },
+    "totalCount": 150
+   }
+  }
+ }
+}

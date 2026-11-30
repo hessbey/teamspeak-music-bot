@@ -1,0 +1,57 @@
+/* Play mode: rows with a pixel checkbox (back of the cards) or side-by-side tiles (tracks dialog).
+   A chosen option gets the flat accent colour. 2 px outline with empty corners: 8 px between two options. */
+.wrap { display: grid; gap: var(--s-2); min-width: 0; }
+.modes { display: grid; gap: var(--s-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+
+.mode {
+  display: flex; align-items: center; gap: var(--s-2);
+  min-width: 0; min-height: 44px;
+  padding: 4px 10px;
+  color: var(--text);
+  cursor: pointer;
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line-soft),
+    0 var(--px-fine) 0 0 var(--line-soft),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line-soft),
+    var(--px-fine) 0 0 0 var(--line-soft);
+}
+.mode:hover { background: var(--hover-wash); }
+.mode.on {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow:
+    inset 0 calc(-1 * var(--px)) 0 0 var(--accent-deep),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line);
+}
+/* Options frozen while sending: focusable, but no hover or click effect. */
+.modes[aria-disabled="true"] .mode, .shuffle:has(input[aria-disabled="true"]) { opacity: 0.6; cursor: not-allowed; }
+.modes[aria-disabled="true"] .mode:not(.on):hover, .shuffle:not(.on):has(input[aria-disabled="true"]):hover { background: none; }
+
+/* Play mode refused ("Remplacer la file" for non-administrators): visible, not selectable. */
+.mode:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
+.mode:not(.on):has(input:disabled):hover { background: none; }
+.radio { flex: none; margin: 0; }
+.icon { flex: none; }
+.text { display: grid; min-width: 0; }
+.label { font: 600 var(--fs-btn)/1.2 var(--font-ui); }
+.hint { font-size: var(--fs-small); line-height: 1.3; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.on .hint { color: var(--on-accent); }
+
+/* ----- Inline (tracks dialog) ----- */
+.inline { grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: var(--s-3); }
+.inline .modes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); }
+.inline .mode { padding: 4px 8px; }
+.inline .label { font-size: var(--fs-small); }
+/* Inline on a large screen, the checkbox is enough: the icon makes room for the label. */
+@media (min-width: 641px) { .inline .modes .icon { display: none; } }
+
+@media (max-width: 640px) {
+  .inline { grid-template-columns: minmax(0, 1fr); }
+  .inline .modes { gap: var(--s-2); }
+  .inline .modes .mode { flex-direction: column; justify-content: center; gap: var(--s-1); padding: 6px 4px; text-align: center; }
+  .inline .modes .text { justify-items: center; }
+  .inline .shuffle { justify-content: center; }
+}

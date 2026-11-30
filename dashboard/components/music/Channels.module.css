@@ -1,0 +1,213 @@
+/* "Canaux" card: tree drawn with pixel lines, channels as inset boxes, present users as tokens. */
+.lead {
+  margin: 0 0 var(--s-4);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+.lead strong {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.tree {
+  /* Tree geometry: gap between channels, indent per level, length of the horizontal line,
+       height of the middle of a channel's first line (4 px grid). */
+  --gap: 12px;
+  --indent: 24px;
+  --stub: 16px;
+  --mid: 28px;
+  --tree-line: var(--line-soft);
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  display: grid;
+  gap: var(--gap);
+}
+.chan {
+  position: relative;
+  margin-left: calc(var(--depth, 0) * var(--indent));
+  padding: 8px 8px 8px 10px;
+  background: var(--sunken-bg);
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 var(--sunken-lo),
+    0 0 0 var(--px-fine) var(--line-soft);
+}
+/* Tree lines: elbow towards the channel (└), extended (├) when a sibling follows, and the
+   ancestors' lines running along the sub-channels. Solid 2 px lines, square corners. */
+.sub::before,
+.cont::after,
+.rail {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  border-left: var(--px-fine) solid var(--tree-line);
+}
+.sub::before {
+  left: calc(-1 * var(--stub) - 2px);
+  top: calc(-1 * var(--gap) - 2px);
+  height: calc(var(--gap) + var(--mid) + 2px);
+  width: calc(var(--stub) - 2px);
+  border-bottom: var(--px-fine) solid var(--tree-line);
+}
+.cont::after {
+  left: calc(-1 * var(--stub) - 2px);
+  top: var(--mid);
+  bottom: -2px;
+}
+.rail {
+  left: calc(-1 * var(--stub) - 2px - var(--lvl, 1) * var(--indent));
+  top: calc(-1 * var(--gap) - 2px);
+  bottom: -2px;
+}
+/* Bot's channel: raised box, accent outline. */
+.here {
+  background: var(--btn-face);
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 var(--btn-hi),
+    inset 0 calc(-1 * var(--px-fine)) 0 0 var(--btn-lo),
+    0 calc(-1 * var(--px)) 0 0 var(--accent),
+    0 var(--px) 0 0 var(--accent),
+    calc(-1 * var(--px)) 0 0 0 var(--accent),
+    var(--px) 0 0 0 var(--accent);
+}
+
+.row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  min-height: 40px;
+}
+.icon {
+  display: flex;
+  flex: none;
+  color: var(--accent-ink);
+}
+.name {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+}
+.nameText {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* Long name: the whole line for it; badges and "Venir ici" move below. */
+.nameLong {
+  flex: 1 1 calc(100% - 40px);
+}
+/* The line and the icon point at the first line of the name. */
+.longChan {
+  --mid: calc(8px + 0.5lh);
+}
+.longChan .icon {
+  align-self: flex-start;
+  margin-top: calc((1lh - 24px) / 2);
+}
+.nameLong + .tags {
+  margin-left: calc(24px + var(--s-3));
+}
+.tags {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.countTag {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  font: 600 var(--fs-small) / 1 var(--font-ui);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 var(--px-fine) var(--line-soft);
+  font-variant-numeric: tabular-nums;
+}
+.join.join {
+  flex: none;
+  margin-left: auto;
+  color: var(--accent-ink);
+}
+.wait {
+  animation: tourne 1.2s steps(4, end) infinite;
+}
+@keyframes tourne {
+  to {
+    transform: rotate(360deg);
+  }
+}
+:global(html[data-motion='reduced']) .wait {
+  animation: none;
+}
+
+.users {
+  position: relative;
+  z-index: 1;
+  list-style: none;
+  margin: var(--s-2) 0 2px 36px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-3);
+}
+.user {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: 100%;
+  padding: 2px 8px 2px 2px;
+  background: var(--chip-bg);
+  color: var(--chip-ink);
+  font-size: var(--fs-small);
+  box-shadow: 0 0 0 var(--px-fine) var(--line);
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  font: 400 var(--fs-label) / 1 var(--font-label);
+  color: var(--c-parchemin-3);
+}
+.userBot {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.userBot .avatar {
+  background: var(--c-brou);
+  color: var(--c-paille);
+}
+.userName {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+@media (max-width: 520px) {
+  .tree {
+    --indent: 16px;
+    --stub: 12px;
+  }
+  .join.join {
+    min-height: 40px;
+  }
+  .users {
+    margin-left: 4px;
+  }
+}

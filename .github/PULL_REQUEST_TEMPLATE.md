@@ -1,0 +1,15 @@
+## Summary
+
+<!-- What does this change and why? Link the related issue, e.g. "Closes #12". -->
+
+## How was it tested?
+
+<!-- Commands run, manual checks in TeamSpeak or on the dashboard, end-to-end scenario. -->
+
+## Checklist
+
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass
+- [ ] Dashboard changes: `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` pass in `dashboard/`
+- [ ] Texts shown to users (chat replies, dashboard) stay in French; code, comments and logs are in English
+- [ ] README.md and README.fr.md updated if documented behaviour changed
+- [ ] CHANGELOG.md updated under "Unreleased" for user-visible changes

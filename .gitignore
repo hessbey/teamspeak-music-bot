@@ -1,0 +1,21 @@
+# Rust build output
+/target
+
+# Bot data and local configuration (may contain passwords and identities)
+/data
+config.toml
+settings.json
+identity.json
+dashboard-initial-password.txt
+cookies.txt
+.env
+
+# Dashboard build output and dependencies (also listed in dashboard/.gitignore)
+dashboard/node_modules/
+dashboard/.next/
+dashboard/out/
+*.tsbuildinfo
+
+# Misc
+*.log
+*.tmp

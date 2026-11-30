@@ -1,0 +1,12 @@
+/* Snow for the Christmas theme: fixed canvas over the whole window, just above the landscape (same
+   level, placed after it) and below the pages (.page, z-index 1): the flakes pass behind the cards
+   and texts, never over them. Never captures the mouse. */
+.neige {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+}

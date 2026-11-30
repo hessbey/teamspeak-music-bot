@@ -1,0 +1,8 @@
+/* Nickname step: field with autocompletion, button to send the code and fallback link. */
+
+.form { display: grid; gap: var(--s-3); text-align: left; }
+.submit { width: 100%; min-height: 48px; font-size: 21.5px; }
+.error { min-height: 1.45em; margin: 0; }
+.error:empty { min-height: 0; }
+.alt { margin: 0; text-align: center; font-size: var(--fs-small); }
+.alt :global(.link-btn) { font-size: var(--fs-small); }

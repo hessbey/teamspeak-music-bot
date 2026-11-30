@@ -1,0 +1,18 @@
+/* Colours of each source, taken from the art style palette (scenery: identical by day and by night).
+   --src: shield enamel · --src-hi: highlight · --src-deep: shadow ·
+   --src-band: background of the strips (cream text on top, contrast ≥ 6:1). */
+.youtube { --src: var(--c-rouge-1); --src-hi: var(--c-rouge-2); --src-deep: var(--c-rouge-0); --src-band: var(--c-rouge-0); }
+.spotify { --src: var(--c-herbe-1); --src-hi: var(--c-herbe-2); --src-deep: var(--c-herbe-0); --src-band: var(--c-herbe-0); }
+.apple { --src: var(--c-rouge-2); --src-hi: var(--c-corail); --src-deep: var(--c-vin); --src-band: var(--c-vin); }
+.soundcloud { --src: var(--c-ocre); --src-hi: var(--c-miel); --src-deep: var(--c-rouille); --src-band: var(--c-rouille); }
+.file { --src: var(--c-bleu); --src-hi: var(--c-azur); --src-deep: var(--c-marine); --src-band: var(--c-marine); }
+.autre { --src: var(--c-pierre-1); --src-hi: var(--c-pierre-2); --src-deep: var(--c-pierre-0); --src-band: var(--c-pierre-0); }
+
+/* Shield */
+.wrap { display: inline-block; flex: none; line-height: 0; }
+.crest { display: block; overflow: visible; }
+.field { fill: var(--src); }
+.hi { fill: var(--src-hi); }
+.deep { fill: var(--src-deep); }
+.charge { fill: var(--c-creme); }
+.rim { fill: var(--c-encre); }

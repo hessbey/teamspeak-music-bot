@@ -1,0 +1,467 @@
+/* Blind test page: wooden planks at night, parchment by day; nailed parchment plates for the
+   items to guess, big Jersey 10 digits for the time, stepped animations. Frames overflow
+   (4 px outline, 12 px shadow): at least 24 px between two cards. */
+
+.root {
+  /* Table furniture (same as the Statistics page). */
+  --grid: var(--card-seam);
+  --row-hover: var(--hover-wash);
+  position: relative;
+  display: grid;
+  gap: var(--s-5);
+}
+.root > :global(.page-head) { margin-bottom: 0; }
+
+.loading {
+  display: grid; justify-items: center; gap: var(--s-3);
+  padding: var(--s-7) var(--s-5);
+  color: var(--muted);
+  text-align: center;
+}
+.loading > :global(.px-icon) { color: var(--accent-ink); }
+.pollError { margin: 0; }
+
+/* ---------- Shared layout: game column, leaderboard column ---------- */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: var(--s-6) var(--s-5);
+  align-items: start;
+}
+.main, .side { display: grid; gap: var(--s-6); min-width: 0; }
+@media (max-width: 940px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+.message {
+  margin: 0;
+  color: var(--warn-text);
+  font-weight: 600;
+}
+.messageCard {
+  padding: 10px 16px 12px;
+  background: var(--warn-bg);
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--warn-line),
+    0 var(--px-fine) 0 0 var(--warn-line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--warn-line),
+    var(--px-fine) 0 0 0 var(--warn-line);
+}
+
+/* ---------- Countdown ---------- */
+.countdown { display: grid; gap: var(--s-2); justify-items: end; min-width: 0; }
+.digits {
+  display: block;
+  color: var(--title-ink);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 var(--px) 0 var(--title-shadow);
+}
+.countdownBig .digits { font-size: calc(224px / 3); line-height: 80px; min-width: 2ch; text-align: right; }
+.countdownSmall .digits { font-size: var(--fs-num-sm); line-height: 40px; text-shadow: 0 2px 0 var(--title-shadow); }
+.countdownBig .bar { width: 220px; }
+.countdownSmall .bar { width: 140px; height: 12px; }
+.hurry { color: var(--danger); animation: battement 0.5s steps(1) infinite; }
+@keyframes battement { 50% { transform: translateY(calc(-1 * var(--px))); } }
+
+/* Draining bar: crisp fill, in steps of two notches per second. */
+.bar {
+  position: relative;
+  display: block;
+  height: 16px;
+  max-width: 100%;
+  background: var(--track-bg);
+  box-shadow:
+    inset 0 4px 0 0 rgba(0, 0, 0, 0.22),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line);
+  overflow: hidden;
+}
+.bar::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 8px, var(--track-bg) 8px 12px);
+}
+.barFill {
+  display: block; height: 100%;
+  width: var(--w, 100%);
+  background: var(--accent);
+  transition: width 0.4s steps(2, end);
+}
+.barHurry { background: var(--c-rouge-2); }
+.barWait {
+  width: 100%;
+  background: repeating-linear-gradient(90deg, var(--accent) 0 12px, transparent 12px 24px) 0 0 / 24px 100%;
+  animation: defile 0.8s steps(4) infinite;
+}
+@keyframes defile { to { background-position: 24px 0; } }
+
+:global(html[data-motion='reduced']) .hurry,
+:global(html[data-motion='reduced']) .barWait { animation: none; }
+
+/* ---------- Round header ---------- */
+.head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-3) var(--s-5);
+}
+.headText { min-width: 0; }
+.roundTitle {
+  margin: 0;
+  font: 400 var(--fs-label)/1.25 var(--font-label);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--accent-ink);
+}
+.phase {
+  margin: var(--s-1) 0 0;
+  font: 400 var(--fs-title)/56px var(--font-gothic);
+  color: var(--title-ink);
+  text-shadow: 0 3px 0 var(--title-shadow);
+}
+.phaseLive { color: var(--accent-ink); }
+.headLive .phase { animation: px-pop 0.24s steps(3, end) both; }
+.headClock { justify-self: end; }
+.headControls { grid-column: 1 / -1; }
+@media (max-width: 600px) {
+  .phase { font-size: var(--fs-title-sm); line-height: 40px; text-shadow: 0 2px 0 var(--title-shadow); }
+  .countdownBig .digits { font-size: var(--fs-num); line-height: 56px; }
+  .countdownBig .bar { width: 140px; }
+}
+
+.controls { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
+.wait { font-variant-numeric: tabular-nums; }
+
+/* ---------- Plates for the items to guess ---------- */
+.play { display: grid; gap: var(--s-5); }
+.play > :global(.card-title) { margin-bottom: 0; }
+.slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--s-5) var(--s-4);
+  margin: 0; padding: 4px 4px 12px; list-style: none;
+}
+/* Back of the plate: dark plank (by day and by night), nails in the corners. */
+.plate {
+  --nail: var(--c-pierre-2);
+  position: relative;
+  display: grid; align-content: start; gap: var(--s-1);
+  min-height: 112px;
+  padding: 14px 18px 14px;
+  color: var(--c-parchemin-2);
+  background:
+    linear-gradient(var(--nail) 0 0) 8px 8px / 4px 4px no-repeat,
+    linear-gradient(var(--nail) 0 0) right 8px top 8px / 4px 4px no-repeat,
+    linear-gradient(var(--nail) 0 0) 8px calc(100% - 8px) / 4px 4px no-repeat,
+    linear-gradient(var(--nail) 0 0) right 8px bottom 8px / 4px 4px no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 22px, rgba(0, 0, 0, 0.18) 22px 24px),
+    var(--c-bois-3);
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--c-bois-4),
+    inset 0 calc(-1 * var(--px)) 0 0 var(--c-bois-1),
+    0 calc(-1 * var(--px)) 0 0 var(--c-encre),
+    0 var(--px) 0 0 var(--c-encre),
+    calc(-1 * var(--px)) 0 0 0 var(--c-encre),
+    var(--px) 0 0 0 var(--c-encre),
+    0 calc(2 * var(--px)) 0 0 var(--drop);
+}
+.plateKind {
+  font: 400 var(--fs-label)/1.25 var(--font-label);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--c-paille);
+}
+.plateHidden {
+  font: 400 var(--fs-num-sm)/40px var(--font-num);
+  letter-spacing: 4px;
+  color: var(--c-bois-6);
+}
+/* Front: parchment, flipped in three steps. */
+.plateShown {
+  --nail: #8a6a4a;
+  color: var(--c-brou);
+  background:
+    linear-gradient(var(--nail) 0 0) 8px 8px / 4px 4px no-repeat,
+    linear-gradient(var(--nail) 0 0) right 8px top 8px / 4px 4px no-repeat,
+    linear-gradient(var(--nail) 0 0) 8px calc(100% - 8px) / 4px 4px no-repeat,
+    linear-gradient(var(--nail) 0 0) right 8px bottom 8px / 4px 4px no-repeat,
+    var(--c-parchemin-2);
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--c-parchemin-3),
+    inset 0 calc(-1 * var(--px)) 0 0 var(--c-parchemin-0),
+    0 calc(-1 * var(--px)) 0 0 var(--c-encre),
+    0 var(--px) 0 0 var(--c-encre),
+    calc(-1 * var(--px)) 0 0 0 var(--c-encre),
+    var(--px) 0 0 0 var(--c-encre),
+    0 calc(2 * var(--px)) 0 0 var(--drop);
+  transform-origin: 50% 50%;
+  animation: retourne 0.24s steps(3, end) both;
+}
+@keyframes retourne { from { transform: scaleY(0); } to { transform: none; } }
+.plateShown .plateKind { color: var(--c-rouille); }
+.plateText {
+  font: 700 var(--fs-h2)/1.2 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+/* Found by me: accent border. */
+.plateMine {
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--c-parchemin-3),
+    inset 0 calc(-1 * var(--px)) 0 0 var(--c-parchemin-0),
+    inset 0 0 0 calc(2 * var(--px)) var(--c-herbe-1),
+    0 calc(-1 * var(--px)) 0 0 var(--c-encre),
+    0 var(--px) 0 0 var(--c-encre),
+    calc(-1 * var(--px)) 0 0 0 var(--c-encre),
+    var(--px) 0 0 0 var(--c-encre),
+    0 calc(2 * var(--px)) 0 0 var(--drop);
+}
+.plateMissed { opacity: 0.62; }
+.plateFoot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-1) var(--s-3);
+  margin-top: auto;
+  font-size: var(--fs-small);
+}
+.plateFinders { color: var(--c-sable); }
+.plateShown .plateFinders { color: #6b4a2e; }
+.platePoints { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--c-herbe-0); font-weight: 700; }
+/* Phone: shorter plates, two per row, so that the answer field stays on screen. */
+@media (max-width: 600px) {
+  .slots { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: var(--s-4) var(--s-3); }
+  .plate { min-height: 0; padding: 10px 14px 12px; }
+  .plateHidden { line-height: 32px; }
+  .plateText { font-size: var(--fs-h3); }
+}
+
+/* ---------- Answer field ---------- */
+.guess { position: relative; display: grid; gap: var(--s-2); }
+.guessLabel { font-weight: 600; }
+.guessRow { display: flex; gap: var(--s-3); align-items: stretch; margin: 2px; }
+.guessInput.guessInput { flex: 1; min-width: 0; min-height: 48px; font-size: var(--fs-h3); }
+.guessMsg { min-height: 1.45em; margin: 0; color: var(--accent-ink); font-weight: 600; }
+.guessHint { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+/* Notifications for found items: slips rising above the field. */
+.notices {
+  position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 3;
+  display: grid; justify-items: end; gap: var(--s-2);
+  margin: 0; padding: 0; list-style: none;
+  pointer-events: none;
+}
+.notice {
+  padding: 4px 12px 6px;
+  font: 700 var(--fs-h3)/1.2 var(--font-ui);
+  color: var(--c-brou);
+  background: var(--c-paille);
+  box-shadow:
+    inset 0 calc(-1 * var(--px)) 0 0 var(--c-miel),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--c-encre),
+    0 var(--px-fine) 0 0 var(--c-encre),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--c-encre),
+    var(--px-fine) 0 0 0 var(--c-encre),
+    0 var(--px) 0 0 var(--drop);
+  animation: px-pop 0.24s steps(3, end) both;
+}
+.spectator { margin: 0; color: var(--muted); }
+/* Single column: the answer field moves above the plates, right under the round header, instead
+   of being pushed below the fold when the plates appear. */
+@media (max-width: 940px) {
+  .play > :global(.card-title) { order: -2; }
+  .play > .guess, .play > .spectator { order: -1; }
+}
+
+/* ---------- Answer reveal ---------- */
+.reveal { display: grid; gap: var(--s-2); }
+.revealKicker { margin: 0; font: 400 var(--fs-label)/1.25 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--accent-ink); }
+.revealHead { margin: 0; font: 400 var(--fs-title-sm)/40px var(--font-gothic); overflow-wrap: anywhere; }
+.revealFeat { margin: 0; font-size: var(--fs-h3); font-weight: 600; color: var(--muted); }
+.revealMeta { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); margin: var(--s-1) 0 0; font-size: var(--fs-small); }
+.revealSkip { margin: 0; font-weight: 600; }
+.revealNone { margin: var(--s-2) 0 0; color: var(--muted); }
+.reveal .tableFlow { margin-top: var(--s-3); }
+.reveal { animation: px-pop 0.24s steps(3, end) both; }
+
+/* Previous answer, reduced, during the next countdown. */
+.prev {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-4);
+  padding: 10px 16px 12px;
+  font-size: var(--fs-small);
+}
+.prevRound { font: 400 var(--fs-label)/1.25 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--accent-ink); }
+.prevText { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.prevText strong { font-size: var(--fs-body); }
+.prevFeat { color: var(--muted); }
+.prevBest { color: var(--muted); white-space: nowrap; }
+
+/* ---------- Tables ---------- */
+.tableFlow { max-width: 100%; overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.table th {
+  padding: 8px 10px;
+  text-align: left; white-space: nowrap;
+  font: 400 var(--fs-label)/1.25 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase;
+  color: var(--accent-ink);
+  box-shadow: inset 0 -2px 0 0 var(--line-soft);
+}
+.table tbody th { padding: 8px 10px; border-bottom: 2px dashed var(--line-soft); font: 600 var(--fs-small)/1.3 var(--font-ui); letter-spacing: normal; text-transform: none; color: var(--text); box-shadow: none; overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 640px) {
+  .wideOnly { display: none; }
+}
+.table td { padding: 8px 10px; border-bottom: 2px dashed var(--line-soft); vertical-align: middle; }
+.table tbody tr:hover td, .table tbody tr:hover th { background: var(--row-hover); }
+.num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rowMe td, .rowMe th { background: var(--hover-wash); }
+.rowMe th { color: var(--accent-ink); }
+.crown { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--accent-ink); font-weight: 700; }
+
+/* ---------- Live leaderboard ---------- */
+.boardList { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.boardRow {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--s-3);
+  padding: 6px 10px 8px;
+  background: var(--sunken-bg);
+  box-shadow: inset 0 var(--px-fine) 0 0 var(--sunken-lo);
+}
+.boardMe {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: inset 0 calc(-1 * var(--px)) 0 0 var(--accent-deep);
+}
+.boardMe .boardRank, .boardMe .boardDelta { color: var(--on-accent); }
+.boardIdle { color: var(--muted); }
+/* My row when I am inactive: greyed out like the others (sand on honey would be unreadable),
+   recognisable by its accent border. */
+.boardMe.boardIdle {
+  background: var(--sunken-bg);
+  color: var(--muted);
+  box-shadow: inset 0 var(--px-fine) 0 0 var(--sunken-lo), inset 0 0 0 var(--px) var(--accent);
+}
+.boardRank { font: 400 var(--fs-num-sm)/40px var(--font-num); text-align: center; color: var(--accent-ink); }
+.boardName { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-weight: 600; }
+.boardNameText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boardFound { display: inline-flex; gap: 2px; }
+.boardKind { color: var(--ok); }
+.boardMe .boardKind, .boardMe .boardLauncher { color: var(--on-accent); }
+.boardMe.boardIdle .boardRank, .boardMe.boardIdle .boardLauncher { color: var(--accent-ink); }
+.boardMe.boardIdle .boardDelta, .boardMe.boardIdle .boardKind { color: var(--ok); }
+.boardLauncher { flex: none; color: var(--accent-ink); }
+.boardDelta { min-width: 3.5ch; text-align: right; font-weight: 700; color: var(--ok); font-variant-numeric: tabular-nums; }
+.boardDeltaOn { animation: px-pop 0.24s steps(3, end) both; }
+.boardScore { min-width: 4ch; text-align: right; font: 400 var(--fs-num-sm)/40px var(--font-num); font-variant-numeric: tabular-nums; }
+.boardNote { margin: var(--s-3) 0 0; color: var(--muted); font-size: var(--fs-small); }
+
+/* ---------- Event feed ---------- */
+.feedList { display: grid; gap: var(--s-2); max-height: 320px; margin: 0; padding: 0; overflow: auto; list-style: none; font-size: var(--fs-small); }
+.feedItem { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); overflow-wrap: anywhere; }
+.feedTime { color: var(--muted); font-variant-numeric: tabular-nums; }
+.feedNew { animation: px-pop 0.24s steps(3, end) both; }
+
+/* ---------- Lobby ---------- */
+.lobby { display: grid; gap: var(--s-4); }
+.lobby > :global(.card-title) { margin-bottom: 0; }
+.lobbyTop { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--s-4) var(--s-6); }
+.lobbyStart { display: grid; gap: var(--s-1); }
+.lobbyStart .countdown { justify-items: start; }
+.lobbyStart .digits { text-align: left; }
+.lobbyLead { margin: 0; font: 400 var(--fs-label)/1.25 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+.lobbyWait { margin: 0; font: 400 var(--fs-title-sm)/40px var(--font-gothic); color: var(--title-ink); }
+.lobbyNote { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.lobbyFacts { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.lobbyFacts strong { color: var(--accent-ink); }
+.lobbyPlaylists { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.lobbyMe { margin: 0; }
+
+/* ---------- Sign-up ---------- */
+.join { display: grid; gap: var(--s-3); }
+.join > :global(.card-title) { margin-bottom: 0; }
+.joinText { margin: 0; }
+.joinForm { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-3) var(--s-4); }
+.joinForm > :global(.field) { flex: 1 1 14rem; }
+.joinActions { display: flex; gap: var(--s-3); }
+.formError { margin: 0; font-weight: 600; }
+.formHint { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.formHint:empty, .formError:empty { display: none; }
+
+/* ---------- Launch ---------- */
+.launchGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: var(--s-6) var(--s-5);
+  align-items: start;
+}
+@media (max-width: 940px) {
+  .launchGrid { grid-template-columns: minmax(0, 1fr); }
+}
+.launchForm { display: grid; gap: var(--s-5); }
+.pickSet { display: grid; gap: var(--s-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.legend { padding: 0; margin-bottom: var(--s-3); font-weight: 600; font-size: var(--fs-body); }
+.emptyLib { margin: 0; }
+.pickList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--s-2) var(--s-3);
+  max-height: 360px; overflow: auto;
+  margin: 0; padding: 4px; list-style: none;
+}
+.pick {
+  display: flex; align-items: center; gap: var(--s-3);
+  min-height: 48px;
+  padding: 6px 10px;
+  background: var(--sunken-bg);
+  box-shadow: inset 0 var(--px-fine) 0 0 var(--sunken-lo), 0 0 0 var(--px-fine) var(--line-soft);
+  cursor: pointer;
+}
+.pick:hover { background: var(--hover-wash); }
+.pick :global(.px-check) { flex: none; margin: 0; }
+.pickOn { box-shadow: inset 0 var(--px-fine) 0 0 var(--sunken-lo), 0 0 0 var(--px-fine) var(--accent-ink); }
+.pick:has(:disabled) { cursor: not-allowed; opacity: 0.6; }
+.pickCrest { flex: none; display: inline-flex; }
+.pickName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pickCount { flex: none; color: var(--muted); font-size: var(--fs-small); }
+.pickTotal { margin: 0; font-size: var(--fs-small); }
+.pickTotal strong { color: var(--accent-ink); font-size: var(--fs-body); }
+.tip {
+  margin: 0; padding: 8px 12px 10px;
+  font-size: var(--fs-small);
+  background: var(--sunken-bg);
+  box-shadow: inset 4px 0 0 0 var(--accent);
+}
+.settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s-2) var(--s-4); }
+/* Label, field and help aligned from one column to the next, even when a label wraps onto two lines. */
+.setting { grid-row: span 3; grid-template-rows: subgrid; align-items: end; }
+.setting > span:first-child { font-weight: 600; }
+.settingHelp { align-self: start; }
+.numWrap { display: flex; align-items: center; gap: var(--s-2); margin: 2px; }
+.numInput.numInput { width: 100%; min-width: 0; font-family: var(--font-num); font-size: 28px; line-height: 1; padding: 6px 10px; }
+.unit { color: var(--muted); }
+.settingHelp { color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
+.nameField { max-width: 420px; }
+.launchActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-4); }
+.rules { display: grid; gap: var(--s-2); }
+.rulesList { display: grid; gap: var(--s-3); margin: 0; padding: 0 0 0 20px; }
+.rulesList li::marker { color: var(--accent-ink); }
+
+/* ---------- End of game ---------- */
+.final { display: grid; gap: var(--s-6); }
+.finalHead { display: grid; justify-items: start; gap: var(--s-3); }
+.finalTitle { margin: 0; font: 400 var(--fs-title)/56px var(--font-gothic); }
+.finalSub { margin: 0; }
+.finalAbort { margin: 0; font-weight: 600; color: var(--c-rouge-0); }
+.finalPodium { min-width: 0; }
+.finalGrid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--s-6) var(--s-5); align-items: start; }
+@media (max-width: 940px) {
+  .finalGrid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .finalTitle { font-size: var(--fs-title-sm); line-height: 40px; }
+}
+.finalCard { min-width: 0; }
+.recap { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
+.recapItem { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--s-3); align-items: baseline; }
+.recapNum { font: 400 var(--fs-num-sm)/40px var(--font-num); color: var(--accent-ink); text-align: center; }
+.recapText { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.recapFeat { color: var(--muted); font-size: var(--fs-small); font-weight: 600; }
+.recapBest { color: var(--muted); font-size: var(--fs-small); }

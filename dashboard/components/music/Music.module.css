@@ -1,0 +1,87 @@
+/* Layout of the Musique page: "En cours" as a banner, then two columns. Frames overflow
+   (4 px outline, 12 px shadow): 24 px between cards. */
+.root {
+  position: relative;
+}
+.headText {
+  min-width: 0;
+}
+.headText :global(.page-sub) strong {
+  font-weight: 700;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: var(--s-6) var(--s-5);
+  align-items: start;
+}
+.now {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.colMain,
+.colSide {
+  display: grid;
+  gap: var(--s-6);
+  min-width: 0;
+}
+.now,
+.queue,
+.add,
+.channels {
+  min-width: 0;
+}
+
+/* Stepped entrance of the cards (first render, full animations). */
+.intro .step {
+  animation: arrive 0.24s steps(3, end) both;
+}
+.intro .add {
+  animation-delay: 0.08s;
+}
+.intro .queue {
+  animation-delay: 0.16s;
+}
+.intro .channels {
+  animation-delay: 0.12s;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.loading {
+  min-height: 50vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--s-3);
+  font-size: var(--fs-h3);
+  color: var(--title-ink);
+  text-shadow: 0 2px 0 var(--title-shadow);
+}
+.loadingNote {
+  color: var(--accent-ink);
+  animation: sautille 0.8s steps(1) infinite;
+}
+@keyframes sautille {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+:global(html[data-motion='reduced']) .loadingNote {
+  animation: none;
+}
+
+@media (max-width: 940px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,150 @@
+/* Turntable of the "En cours" card: 320 × 240 px (40 × 30 drawing scaled ×8), 240 × 180 on a
+   phone (×6). The 3D scene fills the same box. */
+.stage {
+  position: relative;
+  width: 320px;
+  height: 240px;
+  margin: 0 auto;
+}
+.view {
+  position: absolute;
+  inset: 0;
+}
+.dessin {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 3D scene loading: hourglass turning a quarter turn at each step. */
+.chargement {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--muted);
+}
+.sablier {
+  animation: tourne 1.2s steps(4, end) infinite;
+}
+@keyframes tourne {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* 3D scene entrance: three steps (full animations only). */
+.scene {
+  width: 100%;
+  height: 100%;
+}
+:global(html[data-motion='full']) .scene {
+  animation: arrive 0.24s steps(3, end) both;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+:global(html[data-motion='reduced']) .sablier {
+  animation: none;
+}
+
+/* Drawing colours: fixed palette (scenery that keeps its colours by day and by night). */
+.cEncre { fill: var(--c-encre); }
+.cOmbre { fill: var(--drop); }
+.cBois6 { fill: var(--c-bois-6); }
+.cBois5 { fill: var(--c-bois-5); }
+.cBois3 { fill: var(--c-bois-3); }
+.cBois2 { fill: var(--c-bois-2); }
+.cPierre0 { fill: var(--c-pierre-0); }
+.cPierre1 { fill: var(--c-pierre-1); }
+.cPierre2 { fill: var(--c-pierre-2); }
+.cPierre3 { fill: var(--c-pierre-3); }
+.cNuit0 { fill: var(--c-nuit-0); }
+.cNuit3 { fill: var(--c-nuit-3); }
+.cNuit4 { fill: var(--c-nuit-4); }
+.cRouge0 { fill: var(--c-rouge-0); }
+.cRouge1 { fill: var(--c-rouge-1); }
+.cRouge2 { fill: var(--c-rouge-2); }
+.cPaille { fill: var(--c-paille); }
+.cMiel { fill: var(--c-miel); }
+.cHerbe2 { fill: var(--c-herbe-2); }
+.cHerbe0 { fill: var(--c-herbe-0); }
+.cSapin { fill: var(--c-sapin); }
+.cCreme { fill: var(--c-creme); }
+.cCiel { fill: var(--c-ciel-0); }
+.cAzur { fill: var(--c-azur); }
+
+/* Notes escaping from the record during playback: rising in 4 px steps, then fading out (not
+   while the 3D scene is loading: there is no record yet). */
+.notes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.notes > span {
+  position: absolute;
+  color: var(--accent-ink);
+  opacity: 0;
+  animation: monte 2.4s steps(8, end) infinite;
+}
+.n1 {
+  left: 72px;
+  top: 40px;
+}
+.n2 {
+  left: 128px;
+  top: 28px;
+  animation-delay: 0.8s !important;
+}
+.n3 {
+  left: 176px;
+  top: 44px;
+  animation-delay: 1.6s !important;
+}
+@keyframes monte {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(4px, -16px);
+  }
+  87% {
+    opacity: 1;
+  }
+  88%,
+  100% {
+    opacity: 0;
+    transform: translate(0, -32px);
+  }
+}
+.view:has(.chargement) + .notes,
+:global(html[data-motion='reduced']) .notes,
+:global(html[data-motion='off']) .notes {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .stage {
+    width: 240px;
+    height: 180px;
+  }
+  .n1 {
+    left: 52px;
+    top: 28px;
+  }
+  .n2 {
+    left: 96px;
+    top: 18px;
+  }
+  .n3 {
+    left: 132px;
+    top: 32px;
+  }
+}

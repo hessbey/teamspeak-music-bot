@@ -1,0 +1,484 @@
+/* ---------- "En cours" card ---------- */
+.card {
+  container: encours / inline-size;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: var(--s-6);
+  align-items: center;
+}
+.deck {
+  min-width: 0;
+}
+.info {
+  min-width: 0;
+  display: grid;
+  gap: var(--s-4);
+}
+
+.kickerRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+.kicker {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.status {
+  flex: none;
+}
+
+/* Equaliser: four pixel bars jumping in steps during playback. */
+.eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 16px;
+}
+.eq i {
+  display: block;
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+}
+.eqOn i {
+  animation: eq 0.8s steps(1) infinite;
+}
+.eqOn i:nth-child(2) {
+  animation-delay: -0.2s;
+}
+.eqOn i:nth-child(3) {
+  animation-delay: -0.5s;
+}
+.eqOn i:nth-child(4) {
+  animation-delay: -0.35s;
+}
+@keyframes eq {
+  0% {
+    height: 4px;
+  }
+  25% {
+    height: 16px;
+  }
+  50% {
+    height: 8px;
+  }
+  75% {
+    height: 12px;
+  }
+}
+:global(html[data-motion='reduced']) .eqOn i,
+:global(html[data-motion='off']) .eqOn i {
+  animation: none;
+  height: 12px;
+}
+:global(html[data-motion='reduced']) .eqOn i:nth-child(2n),
+:global(html[data-motion='off']) .eqOn i:nth-child(2n) {
+  height: 8px;
+}
+
+/* ---------- Title ---------- */
+.titleBox {
+  min-height: 112px;
+}
+.titleInner {
+  display: grid;
+  gap: var(--s-1);
+}
+.enter {
+  animation: arrive 0.24s steps(3, end) both;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.artist {
+  margin: 0;
+  font: 400 var(--fs-label) / 1.25 var(--font-label);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--accent-ink);
+  overflow-wrap: anywhere;
+}
+.song {
+  margin: 0;
+  /* Jersey 10 ×2: 37.333 px on a 40 px line (crisp font pixels). */
+  font: 400 var(--fs-title-sm) / 40px var(--font-gothic);
+  color: var(--title-ink);
+  text-shadow: 0 2px 0 var(--title-shadow);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding-bottom: 2px;
+}
+.songLink {
+  color: inherit;
+  text-decoration: none;
+}
+.songLink:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+.requester {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.requester strong {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* ---------- Pixel progress bar ---------- */
+.progress {
+  display: grid;
+  gap: var(--s-2);
+}
+.bar {
+  position: relative;
+  height: 16px;
+  margin: 4px 2px;
+  background: var(--track-bg);
+  box-shadow:
+    inset 0 var(--px) 0 0 rgba(0, 0, 0, 0.22),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line);
+}
+.fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 12px, rgba(0, 0, 0, 0.18) 12px 16px),
+    var(--accent);
+  box-shadow: inset 0 var(--px) 0 0 rgba(255, 255, 255, 0.3);
+}
+/* Thumb: a wooden peg set at the end of the filled part. */
+.head {
+  position: absolute;
+  left: -4px;
+  top: -6px;
+  width: 8px;
+  height: 28px;
+  background: var(--btn-face);
+  box-shadow:
+    inset 0 calc(-1 * var(--px)) 0 0 var(--btn-lo),
+    inset 0 var(--px-fine) 0 0 var(--btn-hi),
+    0 0 0 var(--px-fine) var(--line);
+}
+.barPaused .head {
+  animation: clignote 1s steps(1) infinite;
+}
+@keyframes clignote {
+  50% {
+    background: var(--accent);
+  }
+}
+/* Unknown duration (live): stripes scrolling in steps. */
+.barLive {
+  background:
+    repeating-linear-gradient(90deg, var(--accent) 0 8px, var(--track-bg) 8px 16px);
+  background-size: 16px 100%;
+  animation: defile 0.8s steps(4) infinite;
+}
+.barLive.barPaused {
+  animation: none;
+}
+@keyframes defile {
+  to {
+    background-position: 16px 0;
+  }
+}
+:global(html[data-motion='reduced']) .barPaused .head,
+:global(html[data-motion='reduced']) .barLive {
+  animation: none;
+}
+.times {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Controls ---------- */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+}
+.controls :global(.btn--round) {
+  flex: none;
+}
+.lyricsBtn {
+  margin-left: var(--s-2);
+}
+.lyricsBtnOn {
+  --b-face: var(--accent);
+  --b-hi: var(--c-paille);
+  --b-lo: var(--accent-deep);
+  --b-ink: var(--on-accent);
+  --b-hover: var(--accent);
+}
+
+/* ---------- Repeat and volume ---------- */
+.settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-4) var(--s-6);
+}
+.setLabel {
+  display: block;
+  margin-bottom: var(--s-2);
+  font: 400 var(--fs-label) / 1.25 var(--font-label);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.loop {
+  flex: none;
+}
+/* Inset selector: the chosen option is a raised key. */
+.seg {
+  display: inline-flex;
+  gap: var(--s-1);
+  padding: var(--s-1);
+  margin: 2px;
+  background: var(--sunken-bg);
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 var(--sunken-lo),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line);
+}
+.segItem {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+}
+.segInput {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.segText {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: 36px;
+  padding: 4px 10px 6px 6px;
+  font: 600 var(--fs-small) / 1.1 var(--font-ui);
+  color: var(--muted);
+}
+.segItem:hover .segText {
+  color: var(--text);
+  background: var(--hover-wash);
+}
+.segOn .segText,
+.segOn:hover .segText {
+  color: var(--on-accent);
+  background: var(--accent);
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 rgba(255, 255, 255, 0.3),
+    inset 0 calc(-1 * var(--px)) 0 0 var(--accent-deep);
+  padding-bottom: 8px;
+}
+/* Repeat refused (outside the channel, game in progress): visible, frozen. */
+.segItem:has(.segInput:disabled) { cursor: not-allowed; }
+.segInput:disabled { cursor: not-allowed; }
+.segItem:has(.segInput:disabled) .segText { opacity: 0.55; }
+.segItem:not(.segOn):has(.segInput:disabled):hover .segText { color: var(--muted); background: none; }
+.segInput:focus-visible + .segText {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.volume {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.volRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 48px;
+}
+.muteBtn {
+  flex: none;
+}
+.range {
+  flex: 1;
+  min-width: 96px;
+  height: 32px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+  --pos: calc(8px + var(--ratio, 0) * (100% - 16px));
+  --track: linear-gradient(90deg, transparent 0 calc(100% - 4px), rgba(0, 0, 0, 0.2) calc(100% - 4px)) 0 0 / 12px 100%,
+    linear-gradient(90deg, var(--accent) 0 var(--pos), var(--track-bg) var(--pos) 100%);
+}
+.range::-webkit-slider-runnable-track {
+  height: 12px;
+  background: var(--track);
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 rgba(0, 0, 0, 0.2),
+    0 0 0 var(--px-fine) var(--line);
+}
+.range::-moz-range-track {
+  height: 12px;
+  background: var(--track);
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 rgba(0, 0, 0, 0.2),
+    0 0 0 var(--px-fine) var(--line);
+}
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 28px;
+  margin-top: -8px;
+  border: 0;
+  background: var(--btn-face);
+  box-shadow:
+    inset 0 calc(-1 * var(--px)) 0 0 var(--btn-lo),
+    inset 0 var(--px-fine) 0 0 var(--btn-hi),
+    0 0 0 var(--px-fine) var(--line);
+}
+.range::-moz-range-thumb {
+  width: 16px;
+  height: 28px;
+  border: 0;
+  border-radius: 0;
+  background: var(--btn-face);
+  box-shadow:
+    inset 0 calc(-1 * var(--px)) 0 0 var(--btn-lo),
+    inset 0 var(--px-fine) 0 0 var(--btn-hi),
+    0 0 0 var(--px-fine) var(--line);
+}
+.range:hover::-webkit-slider-thumb {
+  background: var(--btn-hover);
+}
+.range:hover::-moz-range-thumb {
+  background: var(--btn-hover);
+}
+.range:focus-visible {
+  outline-offset: 2px;
+}
+/* Volume refused: slider visible, greyed out, no hover. */
+.range:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.range:disabled:hover::-webkit-slider-thumb {
+  background: var(--btn-face);
+}
+.range:disabled:hover::-moz-range-thumb {
+  background: var(--btn-face);
+}
+.volValue {
+  flex: none;
+  min-width: 3.5em;
+  text-align: right;
+  font: 700 var(--fs-body) / 1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-ink);
+}
+.volValue small {
+  margin-left: 2px;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+/* ---------- Up next ---------- */
+.nextUp {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin: 0;
+  padding-top: var(--s-4);
+  background: repeating-linear-gradient(90deg, var(--line-soft) 0 8px, transparent 8px 12px) 0 0 / 100% var(--px) no-repeat;
+  min-width: 0;
+}
+.nextLabel {
+  flex: none;
+  font: 400 var(--fs-label) / 1.25 var(--font-label);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--accent-ink);
+}
+.nextTitle {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.nextDur {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Narrow card: the turntable moves on top. */
+@container encours (max-width: 720px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-4);
+  }
+  .titleBox {
+    min-height: 0;
+  }
+}
+@media (max-width: 600px) {
+  .controls {
+    gap: var(--s-2);
+  }
+  /* Alone on its line when the controls wrap: it fills the line. */
+  .lyricsBtn {
+    flex: 1 1 auto;
+    margin-left: 0;
+  }
+  .settings {
+    gap: var(--s-4);
+  }
+  .nextUp {
+    flex-wrap: wrap;
+    row-gap: var(--s-1);
+  }
+  .nextTitle {
+    flex-basis: 100%;
+    order: 3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}

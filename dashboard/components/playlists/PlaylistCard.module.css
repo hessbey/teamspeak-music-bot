@@ -1,0 +1,209 @@
+/* ===== Playlist card =====
+   .cell (stepped entrance, reordering)
+     > .stage (receives the pointer, never moves)
+       > .tilt (pixel lift on hover)
+         > .pile (front and back in the same place, the card takes the height of the taller one)
+           > .front / .back
+   Stepped frame like .card: 4 px outline with empty corners, 12 px hard shadow below. */
+
+.cell { position: relative; min-width: 0; outline: none; }
+.cell:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 10px; }
+
+.stage { position: relative; height: 100%; }
+.tilt { position: relative; height: 100%; transition: transform 80ms steps(2, end); }
+.pile { display: grid; height: 100%; }
+
+.front, .back {
+  --card-line: var(--line);
+  --card-drop: calc(3 * var(--px));
+  grid-area: 1 / 1;
+  position: relative;
+  min-width: 0;
+  color: var(--text);
+  background: var(--card-bg);
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--card-hi),
+    inset 0 calc(-1 * var(--px)) 0 0 var(--card-lo),
+    0 calc(-1 * var(--px)) 0 0 var(--card-line),
+    0 var(--px) 0 0 var(--card-line),
+    calc(-1 * var(--px)) 0 0 0 var(--card-line),
+    var(--px) 0 0 0 var(--card-line),
+    0 var(--card-drop) 0 0 var(--drop);
+}
+/* Lifted by 4 px: the shadow grows by as much (it stays on the ground). */
+.tilt[data-hover] .front { --card-drop: calc(4 * var(--px)); }
+
+.front { display: flex; flex-direction: column; }
+.back { visibility: hidden; display: grid; align-content: start; gap: var(--s-3); padding: 16px 16px 20px; }
+.turned .front { visibility: hidden; }
+.turned .back { visibility: visible; }
+/* Full animations: the back panel settles in three steps. */
+.full.turned .back { animation: pose 0.18s steps(3, end) both; }
+@keyframes pose { from { transform: translateY(-12px); } to { transform: none; } }
+
+/* ----- Source banner ----- */
+.band {
+  position: relative;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-3);
+  min-height: 64px;
+  padding: 12px 16px 12px 12px;
+  background: var(--src-band);
+  color: var(--c-creme);
+  box-shadow: inset 0 var(--px) 0 0 var(--src);
+}
+/* Crenellations under the banner (8 px solid, 8 px empty). */
+.band::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: calc(-1 * var(--px)); height: var(--px);
+  background: linear-gradient(90deg, var(--src-band) 0 8px, transparent 8px 16px) 0 0 / 16px 100% repeat-x;
+}
+.crest { margin: -2px 0; }
+.sourceName {
+  font: 400 var(--fs-label)/24px var(--font-label);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bigCount { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; }
+.bigNum {
+  font: 400 var(--fs-num-sm)/40px var(--font-num);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 var(--c-encre);
+}
+.bigUnit { font: 500 var(--fs-small)/1 var(--font-ui); }
+
+/* The banner fits on two lines: source name above the number of tracks. */
+.band { grid-template-areas: "ecu nom" "ecu nombre"; row-gap: 0; }
+.crest { grid-area: ecu; }
+.sourceName { grid-area: nom; }
+.bigCount { grid-area: nombre; }
+
+/* ----- Body ----- */
+/* Buttons stay at the bottom of the card: aligned from one card to the next. */
+.body { display: flex; flex-direction: column; gap: var(--s-3); flex: 1; padding: 20px 16px 20px; min-width: 0; }
+.body > * { flex: none; }
+.freshTag {
+  align-self: flex-start;
+  padding: 1px 8px 2px;
+  font: 400 var(--fs-label)/20px var(--font-label);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--on-accent);
+  background: var(--accent);
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line);
+}
+.name {
+  font: 600 var(--fs-h3)/1.3 var(--font-ui);
+  color: var(--text);
+  min-height: 2.6em;
+  overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+}
+.meta { display: grid; gap: 2px; margin: 0; font-size: var(--fs-small); line-height: 1.4; color: var(--muted); }
+/* Author of the playlist: discreet, on one line. */
+.addedBy { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.rename { display: flex; gap: var(--s-3); align-items: center; }
+.renameInput { flex: 1; min-width: 0; font-weight: 600; }
+
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); margin-top: auto; padding-top: var(--s-1); }
+.mainBtn { min-width: 0; padding-left: 8px; padding-right: 8px; }
+
+.tools {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-2);
+  padding-top: var(--s-3);
+  background: repeating-linear-gradient(90deg, var(--line-soft) 0 8px, transparent 8px 12px) 0 0 / 100% var(--px) no-repeat;
+}
+.toolBtns { display: flex; gap: var(--s-2); margin-left: auto; }
+.iconBtn { flex: none; }
+/* Controls frozen during a request: they keep focus (aria-disabled, see PlaylistCard.tsx)
+   but look like a disabled button, with no hover or press. */
+.cell :global(.btn)[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+.renameInput:read-only { opacity: 0.6; cursor: not-allowed; }
+.dangerBtn { --b-ink: var(--danger); }
+.sourceLink {
+  display: inline-flex; align-items: center; gap: var(--s-1);
+  min-width: 0; min-height: 40px; overflow: hidden;
+  font-size: var(--fs-small); font-weight: 600;
+  color: var(--accent-ink);
+}
+.sourceLink span:last-child { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.sourceLink:hover { color: var(--text); }
+.sourceNote { min-width: 0; font-size: var(--fs-small); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ----- Resync: dithered veil (4 px checkerboard) and sign ----- */
+.veil {
+  position: absolute; inset: 0; z-index: 2;
+  display: grid; place-content: center;
+  background: repeating-conic-gradient(var(--card-bg) 0 25%, transparent 0 50%) 0 0 / 8px 8px;
+}
+.veilBox {
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  padding: 8px 14px 10px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--card-bg);
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line);
+}
+
+/* Rotation by quarter turns: the icon stays crisp. In "reduced" mode, a static hourglass replaces it (PlaylistCard.tsx). */
+.spin { animation: spin 0.8s steps(4, end) infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ----- Back: play ----- */
+.backHead { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-3); }
+.backCrest { align-self: start; }
+.backTitle { display: grid; min-width: 0; }
+.kicker { font: 400 var(--fs-label)/24px var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--accent-ink); }
+.backName {
+  font: 600 var(--fs-btn)/1.3 var(--font-ui);
+  overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+}
+.backActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-3); margin-top: var(--s-1); }
+.primaryAction { min-width: 112px; }
+
+/* ----- Back: delete ----- */
+.backDanger { background: var(--danger-face); --card-hi: var(--danger-face); --card-lo: var(--danger-lo); }
+.danger { display: grid; gap: var(--s-3); justify-items: start; }
+.dangerIcon { color: var(--danger); }
+.dangerTitle { font: 700 var(--fs-h3)/1.3 var(--font-ui); color: var(--danger); }
+.dangerText { margin: 0; font-size: var(--fs-small); line-height: 1.45; overflow-wrap: anywhere; }
+.danger .backActions { justify-self: stretch; }
+
+/* ----- New / updated: accent outline ----- */
+.isFresh .front { --card-line: var(--accent); }
+
+/* "Voir" from the import results: a frame blinks four times around the card. */
+.flash .front { outline: var(--px) solid transparent; outline-offset: 8px; animation: flash 0.32s steps(1, end) 4; }
+@keyframes flash {
+  0% { outline-color: var(--focus-ring); }
+  50% { outline-color: transparent; }
+}
+.off.flash .front { outline-color: var(--focus-ring); }
+
+/* Playback sent: an "En route !" sign rises and disappears. */
+.pulse {
+  position: absolute; right: 12px; top: -16px; z-index: 3;
+  padding: 1px 8px 3px;
+  font: 600 var(--fs-small)/1.3 var(--font-ui);
+  color: var(--on-accent);
+  background: var(--accent);
+  pointer-events: none;
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line),
+    0 var(--px) 0 0 var(--line);
+  animation: pulse 1.4s steps(7, end) both;
+}
+@keyframes pulse {
+  0% { opacity: 0; transform: translateY(8px); }
+  15% { opacity: 1; transform: none; }
+  80% { opacity: 1; transform: translateY(-8px); }
+  100% { opacity: 0; transform: translateY(-12px); }
+}
+.off .pulse { display: none; }
+
