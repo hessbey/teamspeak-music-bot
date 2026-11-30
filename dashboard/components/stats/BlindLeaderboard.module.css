@@ -1,0 +1,122 @@
+/* ====================================================================
+   Blind test hall of fame: players table (crown for the winner), latest games, reset.
+   The table becomes a list of cards when the card gets narrow.
+   ==================================================================== */
+
+.card { display: grid; gap: var(--s-4); min-width: 0; scroll-margin-top: calc(var(--header-h) + 16px); }
+.card > :global(.card-title) { margin-bottom: 0; }
+.card > :global(.card-title):focus { outline: none; }
+.card > :global(.card-title):focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+.still .row { animation: none !important; }
+
+.body { display: grid; gap: var(--s-4); min-width: 0; }
+.sub { margin: calc(-1 * var(--s-2)) 0 0; color: var(--muted); font-size: var(--fs-small); }
+.loading { margin: 0; color: var(--muted); }
+.muted { color: var(--muted); }
+
+/* ---------- Loading error ---------- */
+.error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); color: var(--text); }
+.error > :global(.px-icon) { color: var(--danger); }
+.errorText { flex: 1 1 16rem; min-width: 0; font-size: var(--fs-small); }
+.errorText strong { color: var(--danger); }
+
+/* ---------- Empty ---------- */
+.empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-4) var(--s-5); }
+.emptyArt { flex: none; color: var(--accent-ink); }
+.emptyBody { flex: 1 1 18rem; min-width: 0; }
+.emptyText { margin: 0; font-weight: 700; color: var(--text); }
+.emptyHint { margin: var(--s-1) 0 0; color: var(--muted); font-size: var(--fs-small); }
+
+/* ---------- Leaderboard ---------- */
+.flow { container: honneur / inline-size; }
+.table abbr { text-decoration: none; cursor: help; }
+.table th, .table td { padding-left: 8px; padding-right: 8px; }
+/* Headers on two lines if needed ("Meilleure partie"): the width goes to the numbers. */
+.table thead th { white-space: normal; vertical-align: bottom; }
+.colRank { width: 52px; }
+.cellRank { width: 52px; }
+.cellName {
+  max-width: 260px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-body) !important;
+}
+.tied { display: block; color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
+.cellPoints { font-weight: 700; font-size: var(--fs-body); color: var(--text); }
+.first .cellName, .first .cellPoints { color: var(--accent-ink); }
+.table .first > * { background: var(--hover-wash); }
+.first .cellRank { box-shadow: inset 4px 0 0 0 var(--accent); }
+.first :global(.px-icon--couronne) { color: var(--c-brou); }
+.solo { display: block; color: var(--muted); font-size: var(--fs-small); font-weight: 400; cursor: help; }
+.note { display: flex; align-items: center; gap: var(--s-2); margin: 0; color: var(--muted); font-size: var(--fs-small); }
+
+/* Card too narrow for eleven columns (about 1,100 px): each player becomes a card.
+   Rank in the left margin, nickname and points on the first line, then the other numbers
+   following with their label ("Parties 14  Victoires 5…"), aligned with the nickname. */
+@container honneur (max-width: 1099px) {
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .table, .table tbody { display: block; }
+  .table tr {
+    display: flex; flex-wrap: wrap; align-items: baseline;
+    gap: 4px 16px;
+    padding: 10px 4px 12px 56px;
+    border-bottom: 2px dashed var(--grid);
+  }
+  .flow .table td, .flow .table th { padding: 0; border: 0; }
+  .flow .table tbody tr > * { background: transparent; }
+  .first { background: var(--hover-wash); box-shadow: inset 4px 0 0 0 var(--accent); }
+  .first .cellRank { box-shadow: none; }
+  .flow .cellRank { flex: 0 0 40px; width: auto; margin-left: -48px; margin-right: -8px; align-self: center; }
+  /* The nickname takes the line, minus room for the points: the numbers wrap onto the next line. */
+  .cellName { flex: 1 1 calc(100% - 136px); max-width: none; min-width: 0; align-self: center; }
+  .cellPoints { flex: 0 0 112px; align-self: center; }
+  .cellPoints::after { content: "\00a0pts"; font-weight: 600; font-size: var(--fs-small); color: var(--muted); }
+  .flow .stat { flex: 0 0 auto; min-width: 0; text-align: left !important; white-space: normal; font-weight: 700; }
+  .stat::before {
+    content: attr(data-label);
+    display: inline; margin-right: 4px;
+    font: 400 var(--fs-small)/1.3 var(--font-ui);
+    color: var(--muted);
+  }
+  .solo { display: inline; margin-left: 4px; }
+}
+
+/* ---------- Latest games ---------- */
+.games { display: grid; gap: var(--s-2); min-width: 0; padding-top: var(--s-2); }
+.gamesTitle {
+  margin: 0;
+  font: 400 var(--fs-label)/1.25 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase;
+  color: var(--accent-ink);
+}
+.gamesFlow { container: parties / inline-size; }
+.gamesTable td { white-space: nowrap; }
+.gWhen { color: var(--muted); }
+.winner { display: inline-flex; align-items: center; gap: var(--s-2); font-weight: 600; color: var(--text); }
+.winner :global(.px-icon) { color: var(--accent-ink); }
+.soloGame .winner :global(.px-icon) { color: var(--muted); }
+/* The playlists column takes the remaining space and truncates overflowing text. */
+.gPlaylists { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.aborted { color: var(--st-serious); font-weight: 600; }
+
+/* Narrow card: one game per two-line card (date and players; winner, playlists, rounds). */
+@container parties (max-width: 719px) {
+  .gamesTable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .gamesTable, .gamesTable tbody { display: block; }
+  .gamesTable tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "vainqueur joueurs" "quand manches" "playlists playlists";
+    align-items: center;
+    gap: 4px var(--s-3);
+    padding: 10px 4px;
+    border-bottom: 2px dashed var(--grid);
+  }
+  .gamesFlow .gamesTable td { padding: 0; border: 0; }
+  .gWhen { grid-area: quand; }
+  .gWinner { grid-area: vainqueur; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .gPlayers { grid-area: joueurs; text-align: right; }
+  .gPlaylists { grid-area: playlists; max-width: none; color: var(--muted); }
+  .gamesFlow .gRounds { grid-area: manches; max-width: 11em; text-align: right; white-space: normal; color: var(--muted); }
+}
+
+/* ---------- Reset ---------- */
+.reset { padding-top: var(--s-4); border-top: 2px dashed var(--line-soft); }

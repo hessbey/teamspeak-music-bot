@@ -1,0 +1,454 @@
+//! Requests from the web dashboard: permissions, settings and the published state snapshot.
+
+use super::*;
+
+impl Bot {
+	pub(super) fn set_paused(&mut self, paused: bool) {
+		self.player.set_paused(paused);
+		self.auto_paused = false;
+		if !paused && self.alone {
+			self.alone_override = true;
+		}
+	}
+
+	/// Saves the current volume (the other settings go through `apply_stored`).
+	pub(super) fn save_settings(&mut self) {
+		self.layer.volume = Some(self.player.volume());
+		let _ = crate::settings::save(&self.settings_path, &self.layer);
+	}
+
+	/// Changes the "stored" configuration (without environment variables), validates it, saves it
+	/// and applies it. Returns `true` if a reconnection to the server is needed.
+	fn apply_stored(&mut self, change: impl FnOnce(&mut Config)) -> std::result::Result<bool, String> {
+		let mut stored = Config::compose_without_env(&self.base, &self.layer);
+		change(&mut stored);
+		let mut layer = self.layer.clone();
+		layer.capture(&stored, &self.base);
+		let new_cfg = Config::compose(&self.base, &layer).map_err(|e| e.to_string())?;
+		let old = &self.cfg.server;
+		let reconnect = old.address != new_cfg.server.address
+			|| old.password != new_cfg.server.password
+			|| old.nickname != new_cfg.server.nickname
+			|| old.channel != new_cfg.server.channel
+			|| old.channel_password != new_cfg.server.channel_password;
+		let (ot, nt) = (&self.cfg.tools, &new_cfg.tools);
+		let tools_changed = ot.proxy != nt.proxy || ot.cookies_file != nt.cookies_file || ot.ytdlp_args != nt.ytdlp_args;
+		// "Startup volume" changed: it also becomes the current volume.
+		let volume_changed = new_cfg.audio.volume != self.cfg.audio.volume;
+		layer.volume = Some(if volume_changed { new_cfg.audio.volume } else { self.player.volume() });
+		// Saved BEFORE being applied: on failure, nothing changes and the error is reported.
+		crate::settings::save(&self.settings_path, &layer).map_err(|e| format!("Réglages non enregistrés : {}", e))?;
+		self.layer = layer;
+		self.player.set_config(new_cfg.audio.clone(), new_cfg.resolved_tools());
+		if volume_changed {
+			self.player.set_volume(new_cfg.audio.volume);
+		}
+		if tools_changed {
+			resolve::clear_youtube_block();
+		}
+		if !new_cfg.bot.public_messages {
+			self.outbox.retain(|o| matches!(o.to, ReplyTo::Client(_)));
+		}
+		self.cfg = Arc::new(new_cfg);
+		*self.cfg_handle.write().unwrap() = self.cfg.clone();
+		self.alone_override = false;
+		Ok(reconnect)
+	}
+
+	/// Dashboard appearance (Christmas theme): saved and applied without going through
+	/// `apply_stored`, so nothing changes for playback (player, volume, manual resume while the
+	/// bot is alone in its channel).
+	fn apply_ui(&mut self, ui: crate::config::UiConfig) -> std::result::Result<(), String> {
+		let mut stored = Config::compose_without_env(&self.base, &self.layer);
+		stored.ui = ui;
+		let mut layer = self.layer.clone();
+		layer.capture(&stored, &self.base);
+		// Environment variables included: they always take precedence.
+		let ui = Config::compose(&self.base, &layer).map_err(|e| e.to_string())?.ui;
+		crate::settings::save(&self.settings_path, &layer).map_err(|e| format!("Réglages non enregistrés : {}", e))?;
+		self.layer = layer;
+		let mut cfg = (*self.cfg).clone();
+		cfg.ui = ui;
+		self.cfg = Arc::new(cfg);
+		*self.cfg_handle.write().unwrap() = self.cfg.clone();
+		Ok(())
+	}
+
+	pub(super) fn handle_web(&mut self, req: WebRequest, con: Option<&mut Connection>) -> std::result::Result<String, WebError> {
+		let WebRequest { cmd, by } = req;
+		// Authority: permissions are checked again against the live state (the route check may have
+		// relied on a state a few hundred milliseconds old, or preceded a long resolution).
+		let live = match (by.uid.as_deref(), con.as_deref()) {
+			(Some(uid), Some(c)) => c.get_state().ok().and_then(|state| live_view(state, uid)),
+			_ => None,
+		};
+		authorize(&cmd, &by, live.as_ref(), &self.cfg.bot)?;
+		if let Some(msg) = refused_during_game(&cmd) {
+			if self.blind_running() {
+				return Err(WebError::blindtest_running(msg));
+			}
+		}
+		let notify = by.notify.clone();
+		match cmd {
+			WebCmd::Add { tracks, front } => Ok(match self.add_tracks(tracks, &by.name, notify, front) {
+				Some(msg) => crate::text::strip_bbcode(&msg),
+				None => "Lecture lancée.".to_string(),
+			}),
+			WebCmd::Pause => {
+				if self.player.is_idle() {
+					return Err("Rien en cours de lecture.".into());
+				}
+				self.set_paused(true);
+				Ok("En pause.".into())
+			}
+			WebCmd::Resume => {
+				self.set_paused(false);
+				Ok("Lecture reprise.".into())
+			}
+			WebCmd::Skip => match self.player.skip(&by.name) {
+				Some(t) => Ok(format!("Passé : {}", t.info.title)),
+				None => Err("Rien à passer.".into()),
+			},
+			WebCmd::Seek { id, secs } => match self.player.seek(id, secs) {
+				Ok(at) => Ok(format!("Lecture à {}.", fmt_duration(at))),
+				Err(e) => Err(seek_error(e)),
+			},
+			WebCmd::Stop => {
+				self.player.stop();
+				self.auto_paused = false;
+				Ok("Lecture arrêtée et file vidée.".into())
+			}
+			WebCmd::Clear => Ok(format!("{} titre(s) retiré(s).", self.player.clear_queue())),
+			WebCmd::Shuffle => {
+				if self.player.queue.len() < 2 {
+					return Err("Pas assez de titres à mélanger.".into());
+				}
+				self.player.shuffle();
+				Ok("File mélangée.".into())
+			}
+			WebCmd::Volume(v) => {
+				let v = self.player.set_volume(v);
+				self.save_settings();
+				Ok(format!("Volume : {} %", v))
+			}
+			WebCmd::Loop(m) => {
+				self.player.set_loop(m);
+				Ok("Répétition modifiée.".into())
+			}
+			WebCmd::Remove(id) => match self.player.remove_id(id) {
+				Some(t) => Ok(format!("Retiré : {}", t.info.title)),
+				None => Err("Ce titre n'est plus dans la file.".into()),
+			},
+			WebCmd::Move { id, to } => {
+				if self.player.move_id(id, to) {
+					Ok("File réorganisée.".into())
+				} else {
+					Err("Ce titre n'est plus dans la file.".into())
+				}
+			}
+			WebCmd::JoinChannel(id) => {
+				let Some(con) = con else { return Err(WebError::bot_offline()) };
+				let cmd = {
+					let state = con.get_state().map_err(|_| WebError::bot_offline())?;
+					let target = ChannelId(id);
+					if !state.channels.contains_key(&target) {
+						return Err("Ce canal n'existe pas.".into());
+					}
+					let me = state.clients.get(&state.own_client).ok_or_else(WebError::bot_offline)?;
+					if me.channel == target {
+						return Err("Le bot est déjà dans ce canal.".into());
+					}
+					me.client_move(target)
+				};
+				cmd.send(con).map_err(|e| format!("Déplacement impossible : {}", e))?;
+				self.summoned();
+				Ok("Déplacement demandé.".into())
+			}
+			WebCmd::Settings(idle) => {
+				self.apply_stored(|c| c.idle = idle)?;
+				Ok("Réglages enregistrés.".into())
+			}
+			WebCmd::Ui(ui) => {
+				let christmas = ui.christmas;
+				self.apply_ui(ui)?;
+				Ok(if christmas { "Thème de Noël activé pour tout le monde." } else { "Thème de Noël désactivé." }.into())
+			}
+			WebCmd::ApplyConfig(edit) => {
+				let locked = self.cfg.env_locked.clone();
+				let reconnect = self.apply_stored(|c| edit.apply(c, &locked))?;
+				if reconnect {
+					// The game does not survive the reconnection: the queue resumes first.
+					let fx = self.blind.lock().abort("Réglages du serveur modifiés.", Instant::now(), now_ms());
+					self.blind_effects(con, fx, false);
+					self.reconnect_requested = true;
+					Ok(if self.cfg.is_configured() {
+						"Réglages enregistrés. Reconnexion au serveur TeamSpeak…".into()
+					} else {
+						"Réglages enregistrés.".into()
+					})
+				} else {
+					Ok("Réglages enregistrés.".into())
+				}
+			}
+			WebCmd::PlayTracks { name, mut tracks, mode, shuffle } => {
+				if tracks.is_empty() {
+					return Err("Cette playlist est vide.".into());
+				}
+				if shuffle {
+					use rand::seq::SliceRandom;
+					tracks.shuffle(&mut rand::thread_rng());
+				}
+				if mode == crate::web::PlayMode::Replace {
+					self.player.stop();
+					self.auto_paused = false;
+				}
+				let res = Resolved { tracks, collection: Some(name), truncated: false };
+				let front = mode == crate::web::PlayMode::Next;
+				Ok(match self.add_tracks(res, &by.name, notify, front) {
+					Some(msg) => crate::text::strip_bbcode(&msg),
+					None => "Lecture lancée.".into(),
+				})
+			}
+			WebCmd::SaveQueue(name) => {
+				let mut tracks: Vec<crate::resolve::TrackInfo> = self.player.current.iter().map(|t| t.info.clone()).collect();
+				tracks.extend(self.player.queue.iter().map(|t| t.info.clone()));
+				if tracks.is_empty() {
+					return Err("La file d'attente est vide.".into());
+				}
+				let res = Resolved { tracks, collection: None, truncated: false };
+				// Open to everyone: the person who saves it is recorded as its author.
+				let editor = match by.uid.as_deref() {
+					Some(uid) => crate::library::Editor {
+						uid: Some(uid.to_string()),
+						name: by.name.clone(),
+						admin: crate::access::uid_is_admin(&self.cfg.bot, uid),
+					},
+					None => crate::library::Editor::owner(),
+				};
+				let (p, _) = self.library.import("", Some(&name), res, &editor)?;
+				Ok(format!("Playlist « {} » enregistrée ({} titres).", p.name, p.count))
+			}
+			WebCmd::SetPasswordHash(hash) => {
+				let mut layer = self.layer.clone();
+				layer.dashboard_password_hash = Some(hash.clone());
+				crate::settings::save(&self.settings_path, &layer).map_err(|e| format!("Mot de passe non enregistré : {}", e))?;
+				self.layer = layer;
+				if let Some(h) = &self.dashboard_hash {
+					*h.write().unwrap() = hash;
+				}
+				Ok("Mot de passe du tableau de bord modifié.".into())
+			}
+			// Bot connected: handled separately in `session()` (deferred reply); here, offline.
+			WebCmd::SendPrivate { .. } => Err(WebError::bot_offline()),
+			WebCmd::BlindStart { settings, pool, key, name } => {
+				let Some(con) = con else { return Err(WebError::bot_offline()) };
+				if con.get_state().is_err() {
+					return Err(WebError::bot_offline());
+				}
+				if self.listeners == Some(0) {
+					return Err(WebError::new(
+						axum::http::StatusCode::CONFLICT,
+						"channel_empty",
+						"Personne n'écoute dans le canal du bot.",
+					));
+				}
+				let wanted = settings.rounds;
+				let launcher = Launcher { key, name };
+				let (rounds, fx) = self.blind.lock().start(settings, pool, launcher, Instant::now(), now_ms())?;
+				// "Away" status: TeamSpeak would reject the audio.
+				if self.away {
+					self.set_away(con, false);
+				}
+				self.player.begin_blind();
+				self.auto_paused = false;
+				self.blind_effects(Some(con), fx, false);
+				tracing::info!("Blind test started by \"{}\": {} round(s)", by.name, rounds);
+				Ok(if rounds < wanted {
+					format!("Seulement {} titres disponibles : la partie aura {} manches.", rounds, rounds)
+				} else {
+					format!("Blind test lancé : {} manches.", rounds)
+				})
+			}
+			WebCmd::BlindSkip { key, name, round, phase } => {
+				let actor = self.blind_actor(&by, key, name);
+				let at = blind::SkipAt { round, phase };
+				let (msg, fx) = self.blind.lock().skip(&actor, &at, Instant::now(), now_ms())?;
+				self.blind_effects(con, fx, false);
+				Ok(msg)
+			}
+			WebCmd::BlindStop { key, name } => {
+				let actor = self.blind_actor(&by, key, name);
+				let fx = self.blind.lock().stop(&actor, Instant::now(), now_ms())?;
+				self.blind_effects(con, fx, false);
+				tracing::info!("Blind test stopped by \"{}\"", by.name);
+				Ok("Partie arrêtée.".into())
+			}
+		}
+	}
+
+	/// Updates the state shown by the dashboard.
+	pub(super) fn publish(&self, con: Option<&Connection>) {
+		// Game summary read before writing the Snapshot (never both locks at once).
+		let brief = self.blind_brief();
+		let view = |t: &crate::player::Track| TrackView {
+			id: t.id,
+			title: t.info.title.clone(),
+			link: t.info.link.clone(),
+			duration: t.info.duration,
+			requested_by: t.requested_by.clone(),
+		};
+		let mut s = Snapshot {
+			version: env!("CARGO_PKG_VERSION"),
+			current: self.player.current.as_ref().map(view),
+			position: self.player.position(),
+			paused: self.player.paused,
+			seeking: self.player.seeking(),
+			auto_paused: self.auto_paused,
+			away: self.away,
+			volume: self.player.volume(),
+			max_volume: self.player.max_volume(),
+			loop_mode: loop_name(self.player.loop_mode),
+			queue: self.player.queue.iter().take(300).map(view).collect(),
+			queue_len: self.player.queue.len(),
+			queue_duration: self.player.queue.iter().filter_map(|t| t.info.duration).sum(),
+			idle: self.cfg.idle.clone(),
+			youtube_blocked: resolve::youtube_blocked(),
+			configured: self.cfg.is_configured(),
+			public_messages: self.cfg.bot.public_messages,
+			christmas: self.cfg.ui.christmas,
+			home_channel_id: self.home_channel.map_or(0, |c| c.0),
+			..Default::default()
+		};
+		if let Some(state) = con.and_then(|c| c.get_state().ok()) {
+			s.connected = true;
+			s.server_name = state.server.name.clone();
+			if let Some(me) = state.clients.get(&state.own_client) {
+				s.bot_name = me.name.clone();
+				s.channel_id = me.channel.0;
+			}
+			s.channels = channel_tree(state);
+			s.clients = state
+				.clients
+				.values()
+				.filter(|c| c.id != state.own_client)
+				.filter(|c| !matches!(c.client_type, tsclientlib::ClientType::Query { .. }))
+				.filter_map(|c| {
+					Some(ClientInfo {
+						clid: c.id.0,
+						uid: B64.encode(&c.uid.as_ref()?.0),
+						name: c.name.clone(),
+						channel: c.channel.0,
+					})
+				})
+				.collect();
+			s.connected_at = self.connected_at;
+			s.listeners = self.listeners;
+			s.listening = self.listening.clone();
+		}
+		if self.player.is_blind() || brief.is_some() {
+			mask_for_blind(&mut s, brief.as_ref(), &self.player);
+		}
+		s.blindtest = brief;
+		*self.snapshot.write().unwrap() = s;
+	}
+}
+
+/// What re-checking a dashboard request reads from the bot's live state.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Live {
+	/// The bot's channel.
+	pub(super) channel: u64,
+	pub(super) channel_name: String,
+	/// Channel of each of the requester's clients (an identity can be connected several times).
+	pub(super) requester_channels: Vec<u64>,
+}
+
+/// Live state seen for requester `uid`; `None` if the bot cannot see itself.
+fn live_view(state: &tsclientlib::data::Connection, uid: &str) -> Option<Live> {
+	let me = state.clients.get(&state.own_client)?;
+	Some(Live {
+		channel: me.channel.0,
+		channel_name: state.channels.get(&me.channel).map(|c| c.name.clone()).unwrap_or_default(),
+		requester_channels: state
+			.clients
+			.values()
+			.filter(|c| c.id != state.own_client)
+			.filter(|c| c.uid.as_ref().is_some_and(|u| B64.encode(&u.0) == uid))
+			.map(|c| c.channel.0)
+			.collect(),
+	})
+}
+
+/// Permissions for a dashboard command, re-checked by the bot: settings reserved to the
+/// password and to the listed administrators (who cannot remove themselves from the list),
+/// dashboard password reserved to the password, administrator right read from the current
+/// configuration, channel rule, and `join` limited to the requester's channel. A password
+/// session (`uid == None`) has every right.
+pub(super) fn authorize(
+	cmd: &WebCmd,
+	by: &Requester,
+	live: Option<&Live>,
+	bot: &crate::config::BotConfig,
+) -> std::result::Result<(), WebError> {
+	let Some(uid) = by.uid.as_deref() else { return Ok(()) };
+	if matches!(cmd, WebCmd::SetPasswordHash(_)) {
+		return Err(WebError::forbidden(MSG_OWNER_ONLY));
+	}
+	if matches!(cmd, WebCmd::Settings(_) | WebCmd::Ui(_) | WebCmd::ApplyConfig(_)) && !crate::access::uid_can_configure(bot, uid)
+	{
+		return Err(crate::access::settings_refusal(bot, uid));
+	}
+	if let WebCmd::ApplyConfig(edit) = cmd {
+		crate::access::check_keeps_self(uid, &edit.bot.admins)?;
+	}
+	let admin_only = matches!(
+		cmd,
+		WebCmd::Stop
+			| WebCmd::Clear
+			| WebCmd::Volume(_)
+			| WebCmd::JoinChannel(_)
+			| WebCmd::PlayTracks { mode: crate::web::PlayMode::Replace, .. }
+	);
+	if admin_only && !crate::access::uid_is_admin(bot, uid) {
+		return Err(WebError::forbidden(MSG_ADMIN_ONLY));
+	}
+	let channel_rule = matches!(
+		cmd,
+		WebCmd::Add { .. }
+			| WebCmd::Pause
+			| WebCmd::Resume
+			| WebCmd::Skip
+			| WebCmd::Seek { .. }
+			| WebCmd::Stop
+			| WebCmd::Clear
+			| WebCmd::Shuffle
+			| WebCmd::Loop(_)
+			| WebCmd::Remove(_)
+			| WebCmd::Move { .. }
+			| WebCmd::Volume(_)
+			| WebCmd::PlayTracks { .. }
+			| WebCmd::BlindStart { .. }
+			| WebCmd::BlindSkip { .. }
+			| WebCmd::BlindStop { .. }
+	);
+	if channel_rule {
+		require_channel(by, live)?;
+	}
+	if let WebCmd::JoinChannel(target) = cmd {
+		let live = live.ok_or_else(WebError::bot_offline)?;
+		if !live.requester_channels.contains(target) {
+			return Err(WebError::forbidden(MSG_OWN_CHANNEL));
+		}
+	}
+	Ok(())
+}
+
+/// Refusal to seek within the current track, for the dashboard.
+pub(super) fn seek_error(e: SeekError) -> WebError {
+	match e {
+		SeekError::Blind => WebError::blindtest_running(blind::MSG_RUNNING),
+		SeekError::Idle => "Rien en cours de lecture.".into(),
+		SeekError::Changed => WebError::track_changed(),
+		SeekError::Live => WebError::not_seekable(),
+	}
+}

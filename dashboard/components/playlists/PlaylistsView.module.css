@@ -1,0 +1,194 @@
+.root { position: relative; }
+
+/* ----- Header: title and counters (three small slates) ----- */
+.head { align-items: flex-end; }
+.totals { display: flex; gap: var(--s-4); margin: 0 0 4px; }
+.totals > div {
+  display: grid; justify-items: center; align-content: center;
+  min-width: 96px;
+  padding: 8px 14px 10px;
+  background: var(--card-bg);
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 var(--card-hi),
+    inset 0 calc(-1 * var(--px)) 0 0 var(--card-lo),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line),
+    0 var(--px) 0 0 var(--line), 0 calc(2 * var(--px)) 0 0 var(--drop);
+}
+.totals dt { font: 400 var(--fs-label)/20px var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+.totals dd {
+  margin: 0;
+  font: 400 var(--fs-num-sm)/40px var(--font-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-ink);
+  white-space: nowrap;
+}
+
+/* ----- Layout: import on the left, library on the right (stacked below 1080 px) ----- */
+.layout { display: grid; gap: var(--s-6); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.side { min-width: 0; scroll-margin-top: calc(var(--header-h) + 16px); }
+@media (min-width: 1080px) {
+  .layout { grid-template-columns: 372px minmax(0, 1fr); }
+}
+
+.library { display: grid; gap: var(--s-4); min-width: 0; }
+.libHead { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
+.libTitle {
+  display: flex; align-items: center; gap: var(--s-3); flex: 1; min-width: 0;
+  font: 700 var(--fs-h2)/32px var(--font-ui);
+  color: var(--title-ink);
+  text-shadow: 0 2px 0 var(--title-shadow);
+  outline: none;
+  scroll-margin-top: calc(var(--header-h) + 16px);
+}
+.libTitle:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+.libTitle::after {
+  content: ""; flex: 1; min-width: 16px; height: var(--px);
+  background: repeating-linear-gradient(90deg, var(--title-ink) 0 8px, transparent 8px 12px);
+  box-shadow: 0 2px 0 0 var(--title-shadow);
+}
+.libCount {
+  margin: 0;
+  padding: 2px 8px 3px;
+  font-size: var(--fs-small); font-weight: 600;
+  color: var(--text);
+  background: var(--card-bg);
+  white-space: nowrap;
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line);
+}
+
+/* ----- Toolbar: search, sort, filters ----- */
+.toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-4) var(--s-4); align-items: center; padding: 2px; }
+.searchBox { position: relative; min-width: 0; }
+.searchBox > :first-child { position: absolute; left: 12px; top: 50%; margin-top: -12px; color: var(--muted); pointer-events: none; }
+.searchBox :global(.input) { padding-left: 44px; padding-right: 48px; }
+.searchBox :global(.input)::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+.clear {
+  position: absolute; right: 4px; top: 50%; margin-top: -18px;
+  display: grid; place-items: center;
+  width: 36px; height: 36px;
+  padding: 0; border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.clear:hover { color: var(--text); background: var(--hover-wash); }
+.clear:active { transform: translateY(var(--px-fine)); }
+.sortBox { display: flex; align-items: center; gap: var(--s-3); }
+.sortBox > span {
+  padding: 2px 6px 3px;
+  font-size: var(--fs-small); font-weight: 600;
+  color: var(--text);
+  background: var(--card-bg);
+  white-space: nowrap;
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line);
+}
+.sortBox :global(.select) { width: auto; min-width: 0; }
+
+/* Filters: small signs; the chosen one gets the flat accent colour and is pressed in. */
+.filters { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-3); }
+.filter {
+  --f-bg: var(--btn-face);
+  --f-ink: var(--btn-ink);
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  min-height: 40px;
+  margin: 0 0 4px;
+  padding: 4px 10px 6px 8px;
+  border: 0;
+  font: 600 var(--fs-small)/1.2 var(--font-ui);
+  color: var(--f-ink);
+  background: var(--f-bg);
+  cursor: pointer;
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 var(--btn-hi),
+    inset 0 calc(-1 * var(--px)) 0 0 var(--btn-lo),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line),
+    0 var(--px) 0 0 var(--line);
+}
+.filter:hover { --f-bg: var(--btn-hover); }
+/* Press: the sign sinks by 2 px, like a button. */
+.filter:active:not([aria-pressed="true"]) {
+  transform: translateY(var(--px-fine));
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 var(--btn-lo),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line);
+}
+.filter[aria-pressed="true"] {
+  --f-bg: var(--accent);
+  --f-ink: var(--on-accent);
+  transform: translateY(var(--px-fine));
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 var(--accent-deep),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line);
+}
+.filterCrest { margin: -1px 0; }
+.filterN {
+  min-width: 24px;
+  padding: 0 4px 1px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--f-ink);
+  box-shadow: inset 0 0 0 var(--px-fine) currentColor;
+}
+
+/* ----- Grid ----- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--s-6) var(--s-5);
+  align-items: stretch;
+  padding: 4px 4px 12px;
+}
+
+/* Loading error: the "Réessayer" button moves below the message if space runs out. */
+.loadError { row-gap: var(--s-3); }
+.loadError > span { flex: 1 1 240px; min-width: 0; }
+
+.noResult {
+  display: grid; justify-items: center; gap: var(--s-3);
+  padding: 24px 16px 28px;
+  text-align: center;
+}
+
+/* ----- Loading skeletons: planks whose lines blink in two beats ----- */
+.skeleton {
+  display: grid; gap: var(--s-3); align-content: start;
+  min-height: 320px;
+  padding: 0 0 16px;
+  background: var(--card-bg);
+  box-shadow:
+    0 calc(-1 * var(--px)) 0 0 var(--line), 0 var(--px) 0 0 var(--line),
+    calc(-1 * var(--px)) 0 0 0 var(--line), var(--px) 0 0 0 var(--line),
+    0 calc(3 * var(--px)) 0 0 var(--drop);
+}
+.skBand, .skLine, .skBtns { display: block; background: var(--line-soft); opacity: 0.45; animation: blink 0.9s steps(1, end) infinite; }
+.skBand { height: 64px; opacity: 0.3; }
+.skLine { height: 12px; margin: 12px 16px 0; }
+.skShort { width: 55%; }
+.skBtns { height: 40px; margin: 32px 16px 0; }
+@keyframes blink { 50% { opacity: 0.2; } }
+/* "Reduced": loops stop ("off" already disables everything in globals.css). */
+html[data-motion="reduced"] .skBand, html[data-motion="reduced"] .skLine, html[data-motion="reduced"] .skBtns { animation: none; }
+
+@media (max-width: 900px) {
+  .head { align-items: stretch; }
+  /* The slates share the width; a duration that is too long ("11 j 13 h") wraps instead of
+       touching the edges (Jersey 10 does not go below 37.333 px). */
+  .totals { flex-wrap: wrap; width: 100%; }
+  .totals > div { flex: 1 1 auto; min-width: 96px; padding-left: 8px; padding-right: 8px; }
+}
+@media (max-width: 640px) {
+  .toolbar { grid-template-columns: minmax(0, 1fr); }
+  .sortBox :global(.select) { flex: 1; }
+  .totals { gap: var(--s-4) var(--s-3); }
+}
+

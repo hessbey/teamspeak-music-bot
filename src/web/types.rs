@@ -1,0 +1,298 @@
+//! Data exchanged between the web server and the bot loop: state snapshots, commands,
+//! requesters and errors.
+
+use super::*;
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct TrackView {
+	pub id: u64,
+	pub title: String,
+	pub link: Option<String>,
+	pub duration: Option<u64>,
+	pub requested_by: String,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ChannelView {
+	pub id: u64,
+	pub name: String,
+	pub depth: usize,
+	pub users: Vec<String>,
+}
+
+/// TeamSpeak client visible to the bot (excluding the bot itself and ServerQuery clients, UID known).
+#[derive(Debug, Clone, Default)]
+pub struct ClientInfo {
+	pub clid: u16,
+	/// TeamSpeak UID in base64 (same encoding as `on_message`).
+	pub uid: String,
+	pub name: String,
+	pub channel: u64,
+}
+
+/// Bot state shown by the dashboard (updated by the bot several times per second).
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct Snapshot {
+	pub version: &'static str,
+	pub connected: bool,
+	pub server_name: String,
+	pub bot_name: String,
+	pub channel_id: u64,
+	pub home_channel_id: u64,
+	pub channels: Vec<ChannelView>,
+	pub current: Option<TrackView>,
+	pub position: u64,
+	pub paused: bool,
+	/// Seeking within the current track: `position` is already the target position, but the audio
+	/// is not there yet (the position does not advance).
+	pub seeking: bool,
+	pub auto_paused: bool,
+	pub away: bool,
+	pub volume: u8,
+	pub max_volume: u8,
+	pub loop_mode: &'static str,
+	pub queue: Vec<TrackView>,
+	pub queue_len: usize,
+	pub queue_duration: u64,
+	pub idle: IdleConfig,
+	pub youtube_blocked: bool,
+	/// The TeamSpeak server address is set.
+	pub configured: bool,
+	pub public_messages: bool,
+	/// Visible TeamSpeak clients (never sent as-is to the browser).
+	#[serde(skip)]
+	pub clients: Vec<ClientInfo>,
+	/// When the client list became reliable (connection, or end of a reconnection).
+	#[serde(skip)]
+	pub connected_at: Option<Instant>,
+	/// People (excluding the bot and ServerQuery clients) in the bot's channel; None = not measured yet.
+	#[serde(skip)]
+	pub listeners: Option<u32>,
+	/// People in the bot's channel who are listening (sound not muted, not away, bot not muted for
+	/// them): same definition as for listening time.
+	pub listening: Vec<String>,
+	/// Blind test running: `queue` is empty, `queue_len` and `queue_duration` describe the queue that
+	/// was set aside.
+	pub queue_hidden: bool,
+	/// Summary of the running blind test game.
+	pub blindtest: Option<Brief>,
+	/// Dashboard Christmas theme (shared setting, applied live on every page).
+	#[serde(rename = "noel")]
+	pub christmas: bool,
+}
+
+/// Commands sent by the dashboard to the bot.
+pub enum WebCmd {
+	Add {
+		tracks: Resolved,
+		front: bool,
+	},
+	Pause,
+	Resume,
+	Skip,
+	/// Seek to `secs` seconds in the track with id `id` (refused if it is no longer the current one).
+	Seek {
+		id: u64,
+		secs: u64,
+	},
+	Stop,
+	Clear,
+	Shuffle,
+	Volume(u8),
+	Loop(LoopMode),
+	Remove(u64),
+	Move {
+		id: u64,
+		to: usize,
+	},
+	JoinChannel(u64),
+	Settings(IdleConfig),
+	/// Shared dashboard appearance (Christmas theme).
+	Ui(crate::config::UiConfig),
+	ApplyConfig(Box<crate::panel_config::ConfigEdit>),
+	SetPasswordHash(String),
+	PlayTracks {
+		name: String,
+		tracks: Vec<crate::resolve::TrackInfo>,
+		mode: PlayMode,
+		shuffle: bool,
+	},
+	SaveQueue(String),
+	/// Private message sent immediately (login code), bypassing the send queue: the recipient must
+	/// still have this UID, and the reply waits for TeamSpeak's result.
+	SendPrivate {
+		clid: u16,
+		uid: String,
+		text: String,
+	},
+	/// Start a blind test (candidates already drawn by the route; `name`: validated player name).
+	BlindStart {
+		settings: engine::Settings,
+		pool: Vec<Candidate>,
+		key: PlayerKey,
+		name: String,
+	},
+	/// Skip the round (`name`: display name if the person is not playing). `round` / `phase`: the
+	/// round and phase the person was looking at; if the game has moved on since, nothing happens.
+	BlindSkip {
+		key: PlayerKey,
+		name: String,
+		round: Option<u32>,
+		phase: Option<String>,
+	},
+	BlindStop {
+		key: PlayerKey,
+		name: String,
+	},
+}
+
+/// Who makes a request from the dashboard. `uid == None`: password session (exempt from the
+/// channel rule).
+#[derive(Debug, Clone)]
+pub struct Requester {
+	/// Current TeamSpeak nickname, or `DASHBOARD_REQUESTER` for a password session.
+	pub name: String,
+	/// TeamSpeak UID (base64) of the person logged in with a code.
+	pub uid: Option<String>,
+	/// Client to notify privately if playback fails.
+	pub notify: Option<Notify>,
+}
+
+impl Requester {
+	/// Request made with the dashboard administrator password.
+	pub fn dashboard() -> Self {
+		Self { name: crate::stats::DASHBOARD_REQUESTER.to_string(), uid: None, notify: None }
+	}
+}
+
+impl From<&Caller> for Requester {
+	/// Person logged in through TeamSpeak: their current nickname, and their client for private
+	/// notifications; password session: `DASHBOARD_REQUESTER`.
+	fn from(c: &Caller) -> Self {
+		match &c.ts {
+			Some(ts) => Self {
+				name: c.name.clone(),
+				uid: Some(ts.uid.clone()),
+				notify: ts.clid.map(|clid| Notify { clid, uid: Some(ts.uid.clone()) }),
+			},
+			None => Self::dashboard(),
+		}
+	}
+}
+
+/// TeamSpeak client to notify privately. The UID, when known, is checked at send time: a client
+/// id may have been reassigned to someone else in the meantime.
+#[derive(Debug, Clone)]
+pub struct Notify {
+	pub clid: u16,
+	pub uid: Option<String>,
+}
+
+/// Dashboard command together with its author.
+pub struct WebRequest {
+	pub cmd: WebCmd,
+	pub by: Requester,
+}
+
+/// Error returned to the dashboard: HTTP status, stable code (read by the UI) and a
+/// French message.
+#[derive(Debug, Clone)]
+pub struct WebError {
+	pub status: StatusCode,
+	pub code: Option<&'static str>,
+	pub message: String,
+	/// Seconds before retrying is allowed (429 refusals).
+	pub retry_in: Option<u64>,
+}
+
+impl From<String> for WebError {
+	fn from(message: String) -> Self {
+		Self { status: StatusCode::BAD_REQUEST, code: None, message, retry_in: None }
+	}
+}
+
+impl From<&str> for WebError {
+	fn from(message: &str) -> Self {
+		message.to_string().into()
+	}
+}
+
+impl fmt::Display for WebError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.write_str(&self.message)
+	}
+}
+
+impl WebError {
+	pub fn new(status: StatusCode, code: &'static str, msg: impl Into<String>) -> Self {
+		Self { status, code: Some(code), message: msg.into(), retry_in: None }
+	}
+
+	/// Sets the delay before retrying is allowed.
+	pub fn retry_in(mut self, secs: u64) -> Self {
+		self.retry_in = Some(secs);
+		self
+	}
+
+	/// Bot offline or reconnecting.
+	pub fn bot_offline() -> Self {
+		Self::new(StatusCode::SERVICE_UNAVAILABLE, "bot_offline", "Le bot n'est pas connecté à TeamSpeak.")
+	}
+
+	/// The bot loop did not answer in time (or no longer exists).
+	pub fn bot_unreachable() -> Self {
+		Self::new(StatusCode::SERVICE_UNAVAILABLE, "bot_offline", "Le bot ne répond pas.")
+	}
+
+	/// Action not possible during a blind test game.
+	pub fn blindtest_running(msg: impl Into<String>) -> Self {
+		Self::new(StatusCode::CONFLICT, "blindtest_running", msg)
+	}
+
+	/// The requester is not in the bot's channel (`channel`: name of the bot's channel).
+	pub fn not_in_channel(channel: &str) -> Self {
+		Self::new(
+			StatusCode::FORBIDDEN,
+			"not_in_channel",
+			format!("Rejoins le canal « {} » du bot dans TeamSpeak pour interagir avec la musique.", channel),
+		)
+	}
+
+	/// Missing right.
+	pub fn forbidden(msg: impl Into<String>) -> Self {
+		Self::new(StatusCode::FORBIDDEN, "forbidden", msg)
+	}
+
+	/// The track targeted by the request is no longer the current one.
+	pub fn track_changed() -> Self {
+		Self::new(StatusCode::CONFLICT, "track_changed", "Le titre a changé entre-temps : la lecture n'a pas été déplacée.")
+	}
+
+	/// Seeking is not possible in this track (live stream, unknown duration).
+	pub fn not_seekable() -> Self {
+		Self::new(
+			StatusCode::BAD_REQUEST,
+			"not_seekable",
+			"Impossible de se déplacer dans un direct ou un titre dont la durée est inconnue.",
+		)
+	}
+}
+
+pub type WebReply = oneshot::Sender<Result<String, WebError>>;
+
+/// How to play a saved playlist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayMode {
+	/// Clears the queue and plays the playlist.
+	Replace,
+	/// Appends to the end of the queue.
+	Append,
+	/// Adds to the front of the queue.
+	Next,
+}
+
+/// Unix time in milliseconds.
+pub fn now_ms() -> u64 {
+	std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}

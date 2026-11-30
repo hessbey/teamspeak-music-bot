@@ -1,0 +1,28 @@
+# https://editorconfig.org
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# Rust and shell scripts: hard tabs.
+[*.{rs,sh}]
+indent_style = tab
+
+# Dashboard, configuration and documentation: 2 spaces.
+[*.{ts,tsx,js,mjs,cjs,css,json,yml,yaml,toml}]
+indent_style = space
+indent_size = 2
+
+[*.md]
+indent_style = space
+indent_size = 2
+trim_trailing_whitespace = false
+
+# Vendored crates keep their upstream style.
+[patches/**]
+indent_style = unset
+indent_size = unset
+trim_trailing_whitespace = unset

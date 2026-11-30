@@ -1,0 +1,52 @@
+[package]
+name = "ts-music-bot"
+version = "1.8.0"
+edition = "2021"
+rust-version = "1.88"
+authors = ["hessbey"]
+description = "Music bot for TeamSpeak 3 and TeamSpeak 6 with a web dashboard (YouTube, Spotify, Apple Music, SoundCloud)"
+repository = "https://github.com/hessbey/ts-music"
+license = "MIT"
+readme = "README.md"
+keywords = ["teamspeak", "music-bot", "youtube", "spotify", "bot"]
+categories = ["multimedia::audio"]
+# An application, not a library: never published to crates.io.
+publish = false
+
+[dependencies]
+tsclientlib = { version = "0.2", features = ["audio"] }
+tsproto-packets = "0.1"
+audiopus = "0.2"
+tokio = { version = "1", features = ["full"] }
+futures = "0.3"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+reqwest = { version = "0.11", features = ["json"] }
+regex = "1"
+rand = "0.8"
+base64 = "0.22"
+# Keep tsclientlib "debug" messages in release builds (they include the connection address).
+slog = { version = "2", features = ["max_level_trace", "release_max_level_debug"] }
+tracing = "0.1"
+axum = "0.7"
+argon2 = "0.5"
+ipnet = { version = "2", features = ["serde"] }
+parking_lot = "0.12"
+unicode-normalization = "0.1"
+subtle = "2"
+sha2 = "0.9"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[patch.crates-io]
+# tsproto patched to accept the license chain of TeamSpeak 5/6 servers
+# (see patches/README.md).
+tsproto = { path = "patches/tsproto" }
+# tsproto-types patched for keys with a coordinate starting with 0x00 (see patches/README.md).
+tsproto-types = { path = "patches/tsproto-types" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4

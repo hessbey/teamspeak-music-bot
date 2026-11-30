@@ -1,0 +1,424 @@
+/* Lyrics: panel below the "En cours" card, karaoke slate and full-screen view. */
+.panel {
+  margin-top: var(--s-5);
+  padding-top: var(--s-5);
+  background: repeating-linear-gradient(90deg, var(--line-soft) 0 8px, transparent 8px 12px) 0 0 / 100% var(--px) no-repeat;
+}
+.enter {
+  animation: arrive 0.24s steps(3, end) both;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+  margin-bottom: var(--s-3);
+}
+.kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  font: 400 var(--fs-label) / 1.25 var(--font-label);
+  letter-spacing: var(--ls-label);
+  text-transform: uppercase;
+  color: var(--accent-ink);
+}
+.kicker :global(.px-chip) {
+  text-transform: none;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+.songLine {
+  margin: 0 0 var(--s-4);
+  font-size: var(--fs-body);
+  overflow-wrap: anywhere;
+}
+.artist {
+  color: var(--muted);
+}
+.note {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-2) 0;
+  color: var(--muted);
+}
+.wait {
+  animation: tourne 1.2s steps(4, end) infinite;
+}
+@keyframes tourne {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Karaoke slate ---------- */
+.board {
+  position: relative;
+  background: var(--sunken-bg);
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--sunken-lo),
+    0 calc(-1 * var(--px)) 0 0 var(--line),
+    0 var(--px) 0 0 var(--line),
+    calc(-1 * var(--px)) 0 0 0 var(--line),
+    var(--px) 0 0 0 var(--line);
+}
+.scroller {
+  position: relative;
+  height: 360px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--s-4);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-soft) transparent;
+}
+.lines {
+  list-style: none;
+  margin: 0;
+  /* Top and bottom padding: the first and last lines can also come to the centre. */
+  padding: 156px 0;
+}
+.line {
+  margin: var(--s-1) auto;
+  max-width: 40em;
+  padding: 4px var(--s-3) 6px;
+  text-align: center;
+  font: 500 var(--fs-h3) / 1.35 var(--font-ui);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.past {
+  color: var(--muted);
+  font-weight: 400;
+}
+.now {
+  position: relative;
+  margin: var(--s-3) auto;
+  font-size: var(--fs-h2);
+  font-weight: 700;
+  color: var(--on-accent);
+  background: var(--accent);
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 rgba(255, 255, 255, 0.28),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line),
+    0 var(--px) 0 0 var(--line);
+}
+.boardBig .now {
+  margin: var(--s-4) auto;
+}
+
+/* Clickable line (go to): the button covers the whole line with its ::after, which also carries
+   hover, focus and the targeted-line marker (dotted outline blinking in steps). */
+.seekable {
+  position: relative;
+}
+.seek {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  /* Line reached with the keyboard: brought above the "Revenir à la ligne en cours" strip. */
+  scroll-margin-block: 4.5rem;
+}
+.seek::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.seek:hover::after {
+  background: var(--hover-wash);
+  box-shadow: inset 0 calc(-1 * var(--px-fine)) 0 0 var(--line-soft);
+}
+.seek:focus-visible {
+  outline: none;
+}
+.seek:focus-visible::after {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.aim .seek::after {
+  outline: var(--px-fine) dashed var(--accent-ink);
+  outline-offset: 2px;
+  animation: vise 1s steps(1) infinite;
+}
+.aim .seek:focus-visible::after {
+  outline-style: solid;
+}
+@keyframes vise {
+  50% {
+    outline-color: transparent;
+  }
+}
+:global(html[data-motion='reduced']) .aim .seek::after {
+  animation: none;
+}
+
+/* Note under the slate: why lines are not clickable, or the "clique sur une ligne" tip
+   ("touche" on a screen without hover). */
+.seekNote {
+  margin: var(--s-2) 0 0;
+  font-size: var(--fs-small);
+  line-height: 1.4;
+  text-align: center;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.seekNote :global(.px-icon) {
+  margin-right: var(--s-2);
+}
+.seekNoteLabel {
+  color: var(--accent-ink);
+}
+.seekNoteBig {
+  margin-top: var(--s-3);
+  font-size: var(--fs-body);
+}
+.onTouch {
+  display: none;
+}
+@media (hover: none) {
+  .onPointer {
+    display: none;
+  }
+  .onTouch {
+    display: inline;
+  }
+}
+
+/* Instrumental break: three notes (that hop when it is the current line). */
+.notes {
+  display: inline-flex;
+  gap: var(--s-3);
+  vertical-align: middle;
+}
+.now .note1,
+.now .note2,
+.now .note3 {
+  animation: saute 0.8s steps(1) infinite;
+}
+.now .note2 {
+  animation-delay: 0.27s;
+}
+.now .note3 {
+  animation-delay: 0.54s;
+}
+@keyframes saute {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+:global(html[data-motion='reduced']) .now .note1,
+:global(html[data-motion='reduced']) .now .note2,
+:global(html[data-motion='reduced']) .now .note3,
+:global(html[data-motion='reduced']) .wait {
+  animation: none;
+}
+
+/* Opaque strip at the bottom of the slate, under the resume button: lyrics passing under it are
+   hidden across the whole width instead of sticking out on both sides of the button. The bottom
+   padding of .lines lets the last line rise above it. The strip lets wheel events and clicks
+   through to the area; only the button receives them. Button centred with flex, without
+   translateX(-50 %): an odd half-width would put the text between two pixels. */
+.resumeBar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  padding: var(--s-3) var(--s-4);
+  background:
+    repeating-linear-gradient(90deg, var(--line-soft) 0 8px, transparent 8px 12px) 0 0 / 100% var(--px-fine) no-repeat,
+    var(--sunken-bg);
+  pointer-events: none;
+}
+.resume {
+  max-width: 100%;
+  pointer-events: auto;
+}
+
+/* Unsynced lyrics: plain text. */
+.plain {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: var(--s-4);
+  white-space: pre-line;
+  font: 400 var(--fs-body) / 1.5 var(--font-ui);
+  background: var(--sunken-bg);
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-soft) transparent;
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--sunken-lo),
+    0 calc(-1 * var(--px)) 0 0 var(--line),
+    0 var(--px) 0 0 var(--line),
+    calc(-1 * var(--px)) 0 0 0 var(--line),
+    var(--px) 0 0 0 var(--line);
+}
+
+/* ---------- Full-screen view ---------- */
+.bigDialog {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+/* In full screen, the dialog content comes to the front: without a background, the browser's
+   black backdrop would show through. */
+.bigInner:fullscreen {
+  background: var(--bg);
+  color: var(--text);
+}
+.bigInner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+  height: 100%;
+  padding: var(--s-5) var(--s-6) var(--s-6);
+}
+.bigHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-4);
+}
+.bigTitles {
+  min-width: 0;
+}
+.bigTitle {
+  margin: 0;
+  font: 400 var(--fs-title) / 56px var(--font-gothic);
+  color: var(--title-ink);
+  text-shadow: 0 3px 0 var(--title-shadow);
+  overflow-wrap: anywhere;
+}
+.bigArtist {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  margin: var(--s-2) 0 0;
+  font-size: var(--fs-h2);
+  color: var(--muted);
+}
+.bigBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--px);
+}
+.boardBig {
+  flex: 1;
+  min-height: 0;
+}
+.boardBig .scroller {
+  height: 100%;
+  padding: 0 var(--s-5);
+}
+.boardBig .lines {
+  padding: 40vh 0;
+}
+/* Full-screen view: sizes taken from the Jersey 25 grid (41 px/em), crisp on 2x screens. */
+.boardBig .line {
+  max-width: 30em;
+  font-size: 41px;
+  line-height: 1.3;
+  padding: 6px var(--s-4) 8px;
+}
+.boardBig .now {
+  font-size: 61.5px;
+}
+.plainBig {
+  flex: 1;
+  max-height: none;
+  font-size: 41px;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .scroller {
+    height: 300px;
+    padding: 0 var(--s-2);
+  }
+  .lines {
+    padding: 128px 0;
+  }
+  .line {
+    font-size: var(--fs-body);
+    padding: 4px var(--s-2) 6px;
+  }
+  .now {
+    font-size: var(--fs-h3);
+  }
+  .bigInner {
+    gap: var(--s-4);
+    padding: var(--s-4) var(--s-4) var(--s-5);
+  }
+  .bigTitle {
+    font-size: var(--fs-title-sm);
+    line-height: 40px;
+    text-shadow: 0 2px 0 var(--title-shadow);
+  }
+  .bigArtist {
+    font-size: var(--fs-body);
+  }
+  .boardBig .scroller {
+    padding: 0 var(--s-2);
+  }
+  /* On a phone, 41 px would break every line: sizes from the ×1.14 scale, off the grid. */
+  .boardBig .line {
+    font-size: 25px;
+  }
+  .boardBig .now {
+    font-size: 32px;
+  }
+  .plainBig {
+    font-size: 23px;
+  }
+}
+
+/* Full-screen view message while loading or without lyrics. */
+.bigNote {
+  flex: 1;
+  justify-content: center;
+  font-size: 41px;
+  text-align: center;
+}

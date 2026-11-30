@@ -1,0 +1,230 @@
+/* Import panel: a card (.card) with its stacked blocks. */
+.panel { display: grid; gap: var(--s-4); align-content: start; }
+.panel :global(.card-title) { margin: 0; flex: 1; min-width: 0; }
+
+.head { display: flex; align-items: center; gap: var(--s-3); }
+.toggle { flex: none; }
+.chevron { transition: transform 0.12s steps(2, end); }
+.toggle[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+
+/* Collapsed (small screen) */
+.isCollapsed { gap: var(--s-3); }
+.collapsedLead { display: flex; align-items: center; gap: var(--s-3); margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.miniCrests { display: flex; flex: none; gap: var(--s-1); }
+
+.body { display: grid; gap: var(--s-4); min-width: 0; }
+.lead { margin: 0; color: var(--text); }
+
+/* ----- Accepted sources: four small signs ----- */
+.sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
+.source {
+  display: flex; align-items: center; gap: var(--s-2);
+  min-width: 0;
+  padding: 6px 8px 8px;
+  font: 600 var(--fs-small)/1.15 var(--font-ui);
+  color: var(--text);
+  background: var(--sunken-bg);
+  box-shadow:
+    inset 0 calc(-1 * var(--px)) 0 0 var(--src-band),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line);
+}
+/* Hover: the shield hops by one drawing pixel. */
+.source:hover > span:first-child { transform: translateY(-2px); }
+
+/* ----- Form ----- */
+.formWrap { position: relative; }
+.form { display: grid; }
+.form[aria-busy="true"] { display: none; }
+.fieldset { display: grid; gap: var(--s-3); margin: 0; padding: 0; border: 0; min-width: 0; }
+.textarea { min-height: 120px; }
+.optional { color: var(--muted); font-weight: 400; }
+.hint { margin: -4px 0 0; color: var(--muted); font-size: var(--fs-small); line-height: 1.4; }
+
+.analysis { display: flex; align-items: center; gap: var(--s-2); min-height: 24px; margin-top: -4px; }
+.summary { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.counter {
+  flex: none;
+  padding: 0 6px 1px;
+  font: 600 var(--fs-small)/1.4 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--on-accent);
+  background: var(--accent);
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line);
+}
+.counterBad { color: var(--c-parchemin-3); background: var(--c-rouge-1); }
+
+/* Badges of recognised links (two-step entrance). */
+.chips { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-3); margin: 2px 0 4px; padding: 0 2px; list-style: none; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  max-width: 100%;
+  padding: 2px 8px 2px 4px;
+  font: 600 var(--fs-small)/1.35 var(--font-ui);
+  color: var(--text);
+  background: var(--sunken-bg);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow:
+    inset var(--px) 0 0 0 var(--src-band, var(--line-soft)),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line);
+  animation: chip 0.12s steps(2, end) both;
+}
+.chip > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+@keyframes chip { from { opacity: 0; transform: translateY(4px); } }
+.chipBad { color: var(--danger); padding-left: 6px; }
+.chipWarnIcon { width: 12px; height: 12px; vertical-align: 0; }
+.chipDup { opacity: 0.65; }
+.chipWarn { background: var(--warn-bg); color: var(--warn-text); }
+
+.notice {
+  display: flex; gap: var(--s-3); align-items: flex-start;
+  padding: 10px 12px 12px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--warn-line), 0 var(--px-fine) 0 0 var(--warn-line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--warn-line), var(--px-fine) 0 0 0 var(--warn-line),
+    0 var(--px) 0 0 var(--drop);
+  font-size: var(--fs-small);
+}
+.noticeIcon { margin-top: 1px; }
+/* Import refused: the notice moves above the disabled form. */
+.denied { margin-bottom: var(--s-3); }
+.noticeBody { display: grid; gap: var(--s-1); min-width: 0; }
+.noticeBody p { margin: 0; }
+.note { margin: 0; font-size: var(--fs-small); color: var(--muted); }
+.submit { margin-top: var(--s-2); width: 100%; }
+
+/* ----- Waiting: the barrel ----- */
+.wait {
+  display: grid; justify-items: center; gap: var(--s-1);
+  padding: 0 0 var(--s-2);
+  text-align: center;
+  outline: none;
+}
+.wait:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 6px; }
+.scene { width: 100%; height: 208px; margin-bottom: var(--s-3); }
+.waitTitle { margin: 0; font: 400 var(--fs-label)/24px var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--accent-ink); }
+.waitLine { margin: 0; min-height: 2.9em; font-size: var(--fs-small); color: var(--text); }
+.waitMeta { display: flex; gap: var(--s-2); margin: 0; font-size: var(--fs-small); color: var(--muted); }
+.timer { font-variant-numeric: tabular-nums; }
+
+/* Progress bar: a block of three segments travels along the gauge in 12 px jumps. */
+.bar {
+  position: relative;
+  display: block;
+  width: 100%; height: 16px;
+  margin-top: var(--s-3);
+  background:
+    linear-gradient(90deg, var(--accent) 0 0) 0 0 / 36px 100% no-repeat,
+    var(--track-bg);
+  box-shadow:
+    inset 0 4px 0 0 rgba(0, 0, 0, 0.22),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line);
+  animation: bar 1.6s steps(16, end) infinite;
+}
+.bar::after {
+  content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 8px, var(--track-bg) 8px 12px);
+}
+@keyframes bar { from { background-position: -36px 0, 0 0; } to { background-position: calc(100% + 36px) 0, 0 0; } }
+html[data-motion="reduced"] .bar { animation-duration: 3.2s; }
+
+.errorBanner { align-items: flex-start; font-size: var(--fs-small); }
+
+/* ----- Results ----- */
+.results {
+  display: grid; gap: var(--s-3);
+  padding: 12px 12px 16px;
+  outline: none;
+  background: var(--sunken-bg);
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--sunken-lo),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line), 0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line), var(--px-fine) 0 0 0 var(--line);
+}
+.results:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 5px; }
+.resultsHead { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.resultsTitle { font: 400 var(--fs-label)/24px var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--accent-ink); }
+.resultList { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
+.result {
+  --state: var(--ok);
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-2) var(--s-3); align-items: start;
+  padding: 8px 10px 12px 8px;
+  background: var(--card-bg);
+  box-shadow:
+    inset var(--px) 0 0 0 var(--state),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line-soft), 0 var(--px-fine) 0 0 var(--line-soft),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line-soft), var(--px-fine) 0 0 0 var(--line-soft);
+}
+.created { --state: var(--ok); }
+.updated { --state: var(--info); }
+.failed { --state: var(--danger); }
+.resultIcon {
+  display: grid; place-items: center;
+  width: 32px; height: 32px; margin-left: 4px;
+  color: var(--state);
+}
+.resultBody { display: grid; gap: 2px; min-width: 0; }
+.resultState { font: 400 var(--fs-label)/20px var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--state); }
+.resultName { font-weight: 600; overflow-wrap: anywhere; }
+.resultMeta, .resultNote { font-size: var(--fs-small); color: var(--muted); }
+.resultWarn { font-size: var(--fs-small); color: var(--warn-text); background: var(--warn-bg); padding: 2px 6px 3px; margin: 2px 0; }
+.resultError { font-size: var(--fs-small); color: var(--danger); overflow-wrap: anywhere; }
+.resultUrl { font: 14px/1.4 var(--font-mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* "Voir" below the text: the name keeps the full width of the panel. */
+.resultBtn { grid-column: 2; justify-self: start; }
+
+/* ----- Help ----- */
+.help {
+  padding-top: var(--s-3);
+  font-size: var(--fs-small);
+  background: repeating-linear-gradient(90deg, var(--line-soft) 0 8px, transparent 8px 12px) 0 0 / 100% var(--px) no-repeat;
+}
+.help summary {
+  display: flex; align-items: center; gap: var(--s-2);
+  min-height: 40px;
+  font-weight: 600; color: var(--accent-ink);
+  cursor: pointer;
+  list-style: none;
+}
+.help summary:hover { color: var(--text); }
+.help summary::-webkit-details-marker { display: none; }
+/* Pixel arrow (3-step triangle) */
+.help summary::before {
+  content: ""; flex: none; width: 6px; height: 12px; margin: 0 2px;
+  background: currentColor;
+  clip-path: polygon(0 0, 2px 0, 2px 2px, 4px 2px, 4px 4px, 6px 4px, 6px 8px, 4px 8px, 4px 10px, 2px 10px, 2px 12px, 0 12px);
+}
+.help[open] summary::before { transform: rotate(90deg); }
+.help ul { margin: var(--s-2) 0; padding-left: 20px; }
+.help li { margin: 2px 0; }
+.help p { margin: var(--s-2) 0 0; color: var(--text); }
+.help code { font-size: 14px; overflow-wrap: anywhere; }
+
+/* ----- Save the queue ----- */
+.queue {
+  display: grid; gap: var(--s-2);
+  padding-top: var(--s-3);
+  background: repeating-linear-gradient(90deg, var(--line-soft) 0 8px, transparent 8px 12px) 0 0 / 100% var(--px) no-repeat;
+}
+.queueTitle { display: flex; align-items: center; gap: var(--s-2); margin: 0; font: 400 var(--fs-label)/24px var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--accent-ink); }
+.queue .hint { margin: 0; }
+.queueRow { display: flex; gap: var(--s-3); margin-top: var(--s-1); }
+.queueRow :global(.input) { flex: 1; min-width: 0; }
+.queueRow :global(.btn) { flex: none; }
+/* Frozen (sending, empty name) but focusable: see QueueSaver in ImportPanel.tsx. */
+.queueRow :global(.btn)[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+.queueRow :global(.input):read-only { opacity: 0.6; cursor: not-allowed; }
+
+@media (max-width: 400px) {
+  .queueRow { flex-direction: column; }
+}
+
+/* Animations turned off by the user ("off" already disables animations and transitions in
+   globals.css): the shield does not hop on hover either. */
+.still .source:hover > span:first-child { transform: none; }

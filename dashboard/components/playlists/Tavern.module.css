@@ -1,0 +1,40 @@
+/* Inset window for the 3D scene (same background as the scene: the edge does not show).
+   Night: stone cellar wall; day: village sky. */
+.window {
+  position: relative;
+  overflow: hidden;
+  background: var(--c-pierre-0);
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--c-encre),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line);
+}
+@media (prefers-color-scheme: light) {
+  .window { background: var(--c-ciel-1); box-shadow:
+    inset 0 var(--px) 0 0 var(--c-ciel-0),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line); }
+}
+.scene { position: absolute; inset: 0; }
+
+/* Fallback without WebGL: static 16 × 16 drawing scaled ×6 (without smoothing), on a strip of ground. */
+.still {
+  position: absolute; inset: 0;
+  background:
+    var(--still-art) center bottom 12px / 96px 96px no-repeat,
+    linear-gradient(var(--c-bois-2) 0 0) left bottom / 100% 24px no-repeat;
+  image-rendering: pixelated;
+}
+@media (prefers-color-scheme: light) {
+  .still {
+    background:
+      var(--still-art) center bottom 12px / 96px 96px no-repeat,
+      linear-gradient(var(--c-herbe-1) 0 0) left bottom / 100% 24px no-repeat;
+  }
+}
+.stillTonneau { --still-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%23140e0c' d='M3 3h10v1h-10zM2 4h1v1h-1zM13 4h1v1h-1zM2 5h1v1h-1zM13 5h1v1h-1zM1 6h1v1h-1zM14 6h1v1h-1zM1 7h1v1h-1zM14 7h1v1h-1zM1 8h1v1h-1zM14 8h1v1h-1zM1 9h1v1h-1zM14 9h1v1h-1zM1 10h1v1h-1zM14 10h1v1h-1zM1 11h1v1h-1zM14 11h1v1h-1zM2 12h1v1h-1zM13 12h1v1h-1zM2 13h1v1h-1zM13 13h1v1h-1zM3 14h10v1h-10z'/%3E%3Cpath fill='%23a8723f' d='M2 6h2v1h-2zM5 6h2v1h-2zM8 6h2v1h-2zM11 6h2v1h-2zM2 7h2v1h-2zM5 7h2v1h-2zM8 7h2v1h-2zM11 7h2v1h-2zM2 9h2v1h-2zM5 9h2v1h-2zM8 9h2v1h-2zM11 9h2v1h-2zM2 10h2v1h-2zM5 10h2v1h-2zM9 10h1v1h-1zM11 10h2v1h-2zM3 12h1v1h-1zM5 12h2v1h-2zM8 12h2v1h-2zM11 12h2v1h-2z'/%3E%3Cpath fill='%237a4a2a' d='M4 6h1v1h-1zM7 6h1v1h-1zM10 6h1v1h-1zM13 6h1v1h-1zM4 7h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM13 7h1v1h-1zM4 9h1v1h-1zM7 9h1v1h-1zM10 9h1v1h-1zM13 9h1v1h-1zM4 10h1v1h-1zM7 10h1v1h-1zM10 10h1v1h-1zM13 10h1v1h-1zM4 12h1v1h-1zM7 12h1v1h-1zM10 12h1v1h-1z'/%3E%3Cpath fill='%234a4652' d='M3 5h10v1h-10zM2 8h12v1h-12zM2 11h12v1h-12zM3 13h10v1h-10z'/%3E%3Cpath fill='%232b1e19' d='M3 4h10v1h-10z'/%3E%3Cpath fill='%23f2b84b' d='M8 10h1v1h-1z'/%3E%3Cpath fill='%23f4e6c4' d='M6 0h2v1h-2zM5 1h2v1h-2zM8 1h1v1h-1zM6 2h2v1h-2z'/%3E%3Cpath fill='%23b8402f' d='M7 1h1v1h-1z'/%3E%3C/svg%3E"); }
+.stillCoffre { --still-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%23140e0c' d='M3 2h10v1h-10zM2 3h1v1h-1zM13 3h1v1h-1zM1 4h1v1h-1zM14 4h1v1h-1zM1 5h1v1h-1zM14 5h1v1h-1zM1 6h14v1h-14zM1 7h1v1h-1zM14 7h1v1h-1zM1 8h1v1h-1zM14 8h1v1h-1zM1 9h1v1h-1zM14 9h1v1h-1zM1 10h1v1h-1zM14 10h1v1h-1zM1 11h1v1h-1zM14 11h1v1h-1zM1 12h14v1h-14z'/%3E%3Cpath fill='%23a8723f' d='M2 7h3v1h-3zM6 7h1v1h-1zM9 7h1v1h-1zM11 7h3v1h-3zM2 8h3v1h-3zM6 8h1v1h-1zM9 8h1v1h-1zM11 8h3v1h-3zM2 9h3v1h-3zM6 9h4v1h-4zM11 9h3v1h-3zM2 10h3v1h-3zM6 10h4v1h-4zM11 10h3v1h-3z'/%3E%3Cpath fill='%237a4a2a' d='M3 3h2v1h-2zM6 3h4v1h-4zM11 3h2v1h-2zM2 4h3v1h-3zM6 4h4v1h-4zM11 4h3v1h-3zM2 5h3v1h-3zM6 5h4v1h-4zM11 5h3v1h-3zM2 11h3v1h-3zM6 11h4v1h-4zM11 11h3v1h-3z'/%3E%3Cpath fill='%234a4652' d='M5 3h1v1h-1zM10 3h1v1h-1zM5 4h1v1h-1zM10 4h1v1h-1zM5 5h1v1h-1zM10 5h1v1h-1zM5 7h1v1h-1zM10 7h1v1h-1zM5 8h1v1h-1zM10 8h1v1h-1zM5 9h1v1h-1zM10 9h1v1h-1zM5 10h1v1h-1zM10 10h1v1h-1zM5 11h1v1h-1zM10 11h1v1h-1z'/%3E%3Cpath fill='%23f2b84b' d='M7 7h2v1h-2zM7 8h2v1h-2z'/%3E%3C/svg%3E"); }

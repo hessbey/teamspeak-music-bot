@@ -1,0 +1,13 @@
+/* Identity of the signed-in person (badge popover, Settings page). */
+.root { display: grid; gap: var(--s-3); min-width: 0; }
+.root p { margin: 0; }
+.roleRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+.roleLabel, .idLabel { font: 400 var(--fs-label)/1.25 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+.role { flex: none; }
+.rights { font-size: var(--fs-small); }
+.idBlock { display: grid; gap: var(--s-2); min-width: 0; }
+.idRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); min-width: 0; }
+/* The identifier is selected with one click and wraps anywhere (44 characters without spaces). */
+.uid { min-width: 0; max-width: 100%; overflow-wrap: anywhere; user-select: all; padding: 4px 6px; }
+.hint { font-size: var(--fs-small); color: var(--accent-ink); }
+.fail { flex-basis: 100%; color: var(--danger); }

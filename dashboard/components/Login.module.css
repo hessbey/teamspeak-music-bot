@@ -1,0 +1,72 @@
+/* Sign-in screen: a hanging tavern sign, the shield scaled 4 times, the name in pixel blackletter. */
+
+.wrap {
+  position: relative; z-index: 1;
+  min-height: 100vh;
+  display: grid; place-items: center;
+  padding: 72px 16px 32px;
+}
+.card {
+  width: 100%; max-width: 420px;
+  display: grid; gap: var(--s-4);
+  padding: 32px 28px 24px;
+  text-align: center;
+}
+/* Two 48 px chains holding the sign (4 × 8 px links). */
+.chains {
+  position: absolute; left: 44px; right: 44px; top: -52px; height: 48px;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(180deg, var(--nail) 0 8px, transparent 8px 12px) 4px top / 4px 100% no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 9px, var(--nail) 9px 11px, transparent 11px 12px) left top / 12px 100% no-repeat,
+    repeating-linear-gradient(180deg, var(--nail) 0 8px, transparent 8px 12px) right 4px top / 4px 100% no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 9px, var(--nail) 9px 11px, transparent 11px 12px) right top / 12px 100% no-repeat;
+}
+.crest {
+  width: 64px; height: 72px; margin: 0 auto;
+  background: no-repeat center / 100% 100% url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 18' shape-rendering='crispEdges'%3E%3Cpath fill='%232b1a10' d='M0 0h16v1h-16zM0 1h1v1h-1zM15 1h1v1h-1zM0 2h1v1h-1zM15 2h1v1h-1zM0 3h1v1h-1zM15 3h1v1h-1zM0 4h1v1h-1zM15 4h1v1h-1zM0 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM15 8h1v1h-1zM0 9h1v1h-1zM15 9h1v1h-1zM0 10h1v1h-1zM15 10h1v1h-1zM1 11h1v1h-1zM14 11h1v1h-1zM1 12h1v1h-1zM14 12h1v1h-1zM2 13h1v1h-1zM13 13h1v1h-1zM3 14h1v1h-1zM12 14h1v1h-1zM4 15h1v1h-1zM11 15h1v1h-1zM5 16h1v1h-1zM10 16h1v1h-1zM6 17h4v1h-4z'/%3E%3Cpath fill='%23f2b84b' d='M1 1h14v1h-14zM1 2h1v1h-1zM14 2h1v1h-1zM1 3h1v1h-1zM14 3h1v1h-1zM1 4h1v1h-1zM14 4h1v1h-1zM1 5h1v1h-1zM14 5h1v1h-1zM1 6h1v1h-1zM14 6h1v1h-1zM1 7h1v1h-1zM14 7h1v1h-1zM1 8h1v1h-1zM14 8h1v1h-1zM1 9h1v1h-1zM14 9h1v1h-1zM1 10h1v1h-1zM14 10h1v1h-1zM2 11h1v1h-1zM13 11h1v1h-1zM2 12h1v1h-1zM13 12h1v1h-1zM3 13h1v1h-1zM12 13h1v1h-1zM4 14h1v1h-1zM11 14h1v1h-1zM5 15h1v1h-1zM10 15h1v1h-1zM6 16h4v1h-4z'/%3E%3Cpath fill='%23b8402f' d='M5 2h9v1h-9zM3 3h5v1h-5zM12 3h2v1h-2zM3 4h5v1h-5zM13 4h1v1h-1zM2 5h6v1h-6zM9 5h2v1h-2zM13 5h1v1h-1zM2 6h6v1h-6zM9 6h3v1h-3zM13 6h1v1h-1zM2 7h6v1h-6zM9 7h5v1h-5zM2 8h6v1h-6zM9 8h5v1h-5zM2 9h3v1h-3zM9 9h5v1h-5zM2 10h2v1h-2zM9 10h5v1h-5zM3 11h1v1h-1zM8 11h5v1h-5zM3 12h2v1h-2zM7 12h6v1h-6zM4 13h8v1h-8zM5 14h6v1h-6zM6 15h4v1h-4z'/%3E%3Cpath fill='%23e0634a' d='M2 2h3v1h-3zM2 3h1v1h-1zM2 4h1v1h-1z'/%3E%3Cpath fill='%23f7dc8a' d='M8 3h4v1h-4zM8 4h5v1h-5zM8 5h1v1h-1zM11 5h2v1h-2zM8 6h1v1h-1zM12 6h1v1h-1zM8 7h1v1h-1zM8 8h1v1h-1zM5 9h4v1h-4zM4 10h5v1h-5zM4 11h4v1h-4zM5 12h2v1h-2z'/%3E%3C/svg%3E");
+  image-rendering: pixelated;
+}
+.title {
+  margin: 0;
+  font: 400 var(--fs-title)/56px var(--font-gothic);
+  color: var(--title-ink);
+  text-shadow: 0 3px 0 var(--card-lo);
+  overflow-wrap: anywhere;
+}
+.sub {
+  margin: -8px 0 0;
+  font: 400 var(--fs-label)/1.25 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase;
+  color: var(--accent-ink);
+}
+.hello { margin: 0 0 var(--s-1); color: var(--muted); }
+/* Why the session was closed (left the TeamSpeak server…): a nailed poster. */
+.notice { margin: 0 0 var(--s-1); text-align: left; }
+
+/* Two "big pixel" tabs: the selected tab gets a veil and an accent bar at the bottom. */
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
+.tab { min-width: 0; white-space: normal; text-align: center; }
+.tab[aria-pressed="true"] {
+  --b-face: var(--hover-wash);
+  --b-line: var(--line);
+  --b-ink: var(--accent-ink);
+  box-shadow:
+    inset 0 calc(-1 * var(--px)) 0 0 var(--accent),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--b-line),
+    0 var(--px-fine) 0 0 var(--b-line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--b-line),
+    var(--px-fine) 0 0 0 var(--b-line);
+}
+.reason { margin: calc(-1 * var(--s-2)) 0 0; }
+.loading { margin: var(--s-2) 0; }
+
+.form { display: grid; gap: var(--s-3); text-align: left; }
+.submit { width: 100%; min-height: 48px; font-size: 21.5px; }
+.error { min-height: 1.45em; margin: 0; }
+
+@media (max-width: 420px) {
+  .card { padding: 28px 20px 20px; }
+  .tabs { gap: var(--s-2); }
+  .tab { padding-left: 8px; padding-right: 8px; }
+  .title { font-size: var(--fs-title-sm); line-height: 40px; text-shadow: 0 2px 0 var(--card-lo); }
+}

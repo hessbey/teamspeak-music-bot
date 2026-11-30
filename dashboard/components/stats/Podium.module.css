@@ -1,0 +1,110 @@
+/* Stand for the three most played tracks: pixelated scene set into the card, names below. */
+
+.card { display: flex; flex-direction: column; min-width: 0; }
+
+/* Inset frame of the scene (height a multiple of 4: whole rendered pixels). */
+.stage {
+  position: relative;
+  /* The scene takes the full free height of the card (row stretched by the neighbouring leaderboard). */
+  flex: 1 1 auto;
+  height: 360px;
+  min-height: 360px;
+  background: var(--c-bois-1);
+  box-shadow:
+    0 calc(-1 * var(--px)) 0 0 var(--line),
+    0 var(--px) 0 0 var(--line),
+    calc(-1 * var(--px)) 0 0 0 var(--line),
+    var(--px) 0 0 0 var(--line);
+}
+@media (prefers-color-scheme: light) {
+  .stage { background: var(--c-bois-5); }
+}
+@media (max-width: 1060px) {
+  .stage { flex: none; }
+}
+@media (max-width: 640px) {
+  .stage { height: 248px; min-height: 248px; }
+}
+
+/* ---------- Stand without 3D (animations off or WebGL unavailable) ---------- */
+.flat {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; justify-content: flex-end;
+  /* Plank wall in crisp stripes. */
+  background:
+    repeating-linear-gradient(90deg, transparent 0 46px, var(--c-bois-0) 46px 48px),
+    var(--c-bois-2);
+}
+@media (prefers-color-scheme: light) {
+  .flat {
+    background:
+      repeating-linear-gradient(90deg, transparent 0 46px, var(--c-bois-5) 46px 48px),
+      var(--c-bois-6);
+  }
+}
+.flatSteps { display: flex; align-items: flex-end; justify-content: center; gap: 8px; padding: 0 12%; }
+.flatStage {
+  height: 24px;
+  background: var(--c-bois-4);
+  box-shadow: inset 0 var(--px) 0 0 var(--c-bois-6), inset 0 calc(-1 * var(--px)) 0 0 var(--c-bois-3);
+}
+.block {
+  position: relative;
+  flex: 1 1 0; max-width: 160px;
+  display: flex; justify-content: center; align-items: flex-end;
+  padding-bottom: 12px;
+  background: var(--c-bois-4);
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--c-bois-6),
+    inset var(--px) 0 0 0 var(--c-bois-6),
+    inset calc(-1 * var(--px)) 0 0 0 var(--c-bois-3),
+    0 calc(-1 * var(--px)) 0 0 var(--c-encre),
+    calc(-1 * var(--px)) 0 0 0 var(--c-encre),
+    var(--px) 0 0 0 var(--c-encre);
+}
+.block1 { height: 160px; }
+.block2 { height: 112px; }
+.block3 { height: 80px; }
+.blockNum { font: 400 var(--fs-num-sm)/40px var(--font-num); color: var(--c-paille); text-shadow: 0 2px 0 var(--c-encre); }
+.prize { position: absolute; top: -56px; left: 50%; margin-left: -24px; }
+.block1 .prize { color: var(--c-miel); }
+.block2 .prize { color: var(--c-pierre-3); }
+.block3 .prize { color: var(--c-bois-6); }
+
+/* ---------- Names ---------- */
+.names {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3);
+  margin: var(--s-5) 0 0; padding: 0; list-style: none;
+}
+/* Same order as the stand: II, I, III. */
+.name1 { order: 2; }
+.name2 { order: 1; }
+.name3 { order: 3; }
+.name { display: flex; align-items: flex-start; gap: var(--s-2); min-width: 0; padding: 6px 8px; }
+.nameActive { background: var(--hover-wash); box-shadow: inset 0 calc(-1 * var(--px)) 0 0 var(--accent); }
+.medal {
+  flex: none;
+  display: grid; place-items: center;
+  width: 32px; height: 32px;
+  font: 400 var(--fs-label)/1 var(--font-label);
+}
+.medal1 { color: var(--c-brou); background: var(--c-miel); box-shadow: inset 0 calc(-1 * var(--px)) 0 0 var(--c-ocre), 0 0 0 var(--px-fine) var(--line); }
+.medal2 { color: var(--c-brou); background: var(--c-pierre-3); box-shadow: inset 0 calc(-1 * var(--px)) 0 0 var(--c-pierre-2), 0 0 0 var(--px-fine) var(--line); }
+.medal3 { color: var(--c-creme); background: var(--c-bois-5); box-shadow: inset 0 calc(-1 * var(--px)) 0 0 var(--c-bois-3), 0 0 0 var(--px-fine) var(--line); }
+.nameText { display: grid; gap: 2px; min-width: 0; }
+.title {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-weight: 600; line-height: 1.25;
+  color: var(--text);
+}
+a.title { text-decoration: none; }
+a.title:hover { text-decoration: underline; }
+.meta { color: var(--muted); font-size: var(--fs-small); }
+.meta strong { color: var(--accent-ink); }
+.vacant { align-self: center; color: var(--muted); font-size: var(--fs-small); }
+
+@media (max-width: 640px) {
+  .names { grid-template-columns: minmax(0, 1fr); gap: var(--s-1); }
+  .name1, .name2, .name3 { order: 0; }
+}

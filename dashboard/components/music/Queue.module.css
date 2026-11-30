@@ -1,0 +1,371 @@
+/* "File d'attente" card: rows as pixel planks, number in a token, drag handle, move up / move
+   down / remove buttons. */
+.card {
+  /* Rows adapt to the card's width, not the window's. */
+  container: file / inline-size;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3) var(--s-4);
+  margin-bottom: var(--s-3);
+}
+.title {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+.count {
+  font-family: var(--font-ui);
+  text-transform: none;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-4);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+/* Scroll area (long queues): Reorder scrolls this container during a drag. */
+.scroller {
+  position: relative;
+}
+.scrollOn {
+  max-height: min(64vh, 42rem);
+  overflow-y: auto;
+  overscroll-behavior-y: auto;
+  margin: -8px -8px 0;
+  padding: 16px 8px 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-soft) transparent;
+  background: repeating-linear-gradient(90deg, var(--line-soft) 0 8px, transparent 8px 12px) 0 100% / 100% var(--px) no-repeat;
+}
+.scrollOn .list {
+  padding-bottom: var(--s-5);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  display: grid;
+  gap: var(--s-3);
+  position: relative;
+}
+
+.item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px 32px minmax(0, 1fr) auto auto auto;
+  grid-template-areas: 'grip num main meta move remove';
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  min-height: 52px;
+  padding: 6px 8px 8px 4px;
+  background: var(--btn-face);
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 var(--btn-hi),
+    inset 0 calc(-1 * var(--px-fine)) 0 0 var(--btn-lo),
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line);
+}
+.item:hover {
+  background: var(--btn-hover);
+}
+.item:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+/* Distant rows (beyond the first 20, hidden in the scroll area): neither laid out nor painted
+   until they are about to be seen. */
+.lazy {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
+}
+.lazy:focus-visible,
+.lazy.lifted {
+  content-visibility: visible;
+}
+/* Grabbed row (mouse or keyboard): lifted, accent outline, offset hard shadow. */
+.lifted {
+  z-index: 2;
+  background: var(--btn-hover);
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 var(--btn-hi),
+    inset 0 calc(-1 * var(--px-fine)) 0 0 var(--btn-lo),
+    0 calc(-1 * var(--px)) 0 0 var(--accent),
+    0 var(--px) 0 0 var(--accent),
+    calc(-1 * var(--px)) 0 0 0 var(--accent),
+    var(--px) 0 0 0 var(--accent),
+    8px 12px 0 0 var(--drop);
+}
+
+.grip {
+  grid-area: grip;
+  display: grid;
+  place-items: center;
+  height: 40px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+}
+.grip:hover {
+  color: var(--accent-ink);
+  background: var(--hover-wash);
+}
+.lifted .grip {
+  cursor: grabbing;
+  color: var(--accent-ink);
+}
+/* Read-only queue (outside the bot's channel, game in progress): handle visible, inert. */
+.gripOff,
+.gripOff:hover {
+  cursor: not-allowed;
+  color: var(--muted);
+  background: none;
+  opacity: 0.5;
+}
+
+/* Number in a square token; the next track has an accent token. */
+.num {
+  grid-area: num;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  font: 400 var(--fs-label) / 1 var(--font-label);
+  color: var(--text);
+  background: var(--sunken-bg);
+  box-shadow:
+    inset 0 var(--px-fine) 0 0 var(--sunken-lo),
+    0 0 0 var(--px-fine) var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.item:first-child .num {
+  color: var(--on-accent);
+  background: var(--accent);
+  box-shadow:
+    inset 0 calc(-1 * var(--px-fine)) 0 0 var(--accent-deep),
+    0 0 0 var(--px-fine) var(--line);
+}
+
+.main {
+  grid-area: main;
+  min-width: 0;
+}
+.trackTitle {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--btn-ink);
+  font-weight: 600;
+  font-size: var(--fs-body);
+  line-height: 1.3;
+  text-decoration: none;
+}
+a.trackTitle:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+
+.meta {
+  grid-area: meta;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  min-width: 0;
+}
+.dur {
+  font-variant-numeric: tabular-nums;
+  min-width: 3.4em;
+  text-align: right;
+}
+.by {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  max-width: 11rem;
+  min-width: 0;
+}
+.byName {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.move {
+  grid-area: move;
+  display: flex;
+  gap: var(--s-2);
+}
+.removeBtn {
+  grid-area: remove;
+}
+.iconBtn.iconBtn {
+  min-width: 36px;
+  min-height: 36px;
+  color: var(--accent-ink);
+}
+.iconBtn.iconBtn:disabled {
+  opacity: 0.3;
+}
+.removeBtn.removeBtn {
+  color: var(--danger);
+}
+
+/* Help shown when the row has keyboard focus: a label nailed above it. */
+.kbHint {
+  position: absolute;
+  top: -16px;
+  left: 32px;
+  z-index: 3;
+  display: none;
+  align-items: center;
+  gap: var(--s-1);
+  max-width: calc(100% - 40px);
+  padding: 1px 8px 3px;
+  background: var(--c-parchemin-2);
+  color: var(--c-brou);
+  font: 600 var(--fs-small) / 1.3 var(--font-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: 0 0 0 var(--px-fine) var(--c-brou);
+}
+.kbHint kbd {
+  padding: 0 4px;
+  font-size: var(--fs-small);
+  color: var(--c-brou);
+  background: var(--c-parchemin-3);
+  box-shadow: 0 0 0 1px var(--c-brou);
+}
+.item:focus-visible .kbHint {
+  display: inline-flex;
+}
+.item:focus-visible .kbHint:empty {
+  display: none;
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-1);
+  padding: var(--s-5) var(--s-4);
+  text-align: center;
+  background: var(--sunken-bg);
+  box-shadow: inset 0 var(--px) 0 0 var(--sunken-lo);
+}
+.empty p {
+  margin: 0;
+}
+.emptyIcon {
+  color: var(--accent-ink);
+  margin-bottom: var(--s-2);
+  animation: sautille 0.8s steps(1) infinite;
+}
+@keyframes sautille {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+:global(html[data-motion='reduced']) .emptyIcon {
+  animation: none;
+}
+.emptyTitle {
+  font-weight: 700;
+  font-size: var(--fs-h3);
+}
+
+.moreRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2) var(--s-4);
+  margin-top: var(--s-4);
+}
+.more {
+  margin: 0;
+  text-align: center;
+  color: var(--muted);
+}
+.moreBtns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-3);
+}
+
+/* Medium card: duration and requester below the title. */
+@container file (max-width: 40rem) {
+  .item {
+    grid-template-columns: 24px 32px minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'grip num main move remove'
+      'grip num meta move remove';
+    column-gap: var(--s-2);
+    row-gap: 2px;
+  }
+  .meta {
+    gap: var(--s-2);
+  }
+  .dur {
+    min-width: 0;
+    text-align: left;
+  }
+  .by {
+    max-width: none;
+  }
+}
+/* Narrow card (phone): remove at the top, move up/down at the bottom. */
+@container file (max-width: 26rem) {
+  .item {
+    grid-template-columns: 20px 32px minmax(0, 1fr) 40px 40px;
+    grid-template-areas:
+      'grip num main main remove'
+      'grip num meta move move';
+    gap: var(--s-1) var(--s-2);
+    padding-right: 6px;
+  }
+  .lazy {
+    contain-intrinsic-size: auto 84px;
+  }
+  .move {
+    justify-content: flex-end;
+  }
+  .iconBtn.iconBtn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .kbHint {
+    left: 8px;
+    max-width: calc(100% - 16px);
+  }
+}
+@media (max-width: 520px) {
+  .tools {
+    width: 100%;
+  }
+  .tools :global(.btn) {
+    flex: 1 1 auto;
+    min-height: 40px;
+  }
+}

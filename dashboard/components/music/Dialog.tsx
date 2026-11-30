@@ -1,0 +1,193 @@
+// Modal dialogs (native <dialog> element: focus trap, Escape, focus returned to the originating
+// button), styled as a nailed parchment poster. Two variants: confirmation and name input.
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+
+import styles from './Dialog.module.css';
+import { Icon } from './icons';
+
+interface BaseProps {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children?: ReactNode;
+}
+
+function useModal(open: boolean, onClose: () => void) {
+  const ref = useRef<HTMLDialogElement>(null);
+  // onClose is often recreated on every render (the bot state changes every second): it goes
+  // through a ref so that the "cancel" listener is only subscribed once.
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    const onCancel = (e: Event) => {
+      e.preventDefault();
+      closeRef.current();
+    };
+    d.addEventListener('cancel', onCancel);
+    return () => d.removeEventListener('cancel', onCancel);
+  }, []);
+  return ref;
+}
+
+function Frame({
+  open,
+  onClose,
+  children,
+  describedBy,
+  titleId,
+}: BaseProps & { describedBy?: string; titleId: string }) {
+  const ref = useModal(open, onClose);
+  const downOnBackdrop = useRef(false);
+  return (
+    <dialog
+      ref={ref}
+      className={styles.dialog}
+      aria-labelledby={titleId}
+      aria-describedby={describedBy}
+      onPointerDown={(e) => {
+        downOnBackdrop.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        // Click on the backdrop (outside the poster): close.
+        if (downOnBackdrop.current && e.target === e.currentTarget) onClose();
+        downOnBackdrop.current = false;
+      }}
+    >
+      <div className={`card card--parchemin px-clous ${styles.sheet}`}>{open && children}</div>
+    </dialog>
+  );
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel,
+  danger,
+  onConfirm,
+  onClose,
+}: BaseProps & { message: ReactNode; confirmLabel: string; danger?: boolean; onConfirm: () => void }) {
+  const id = useId();
+  return (
+    <Frame open={open} title={title} onClose={onClose} titleId={`${id}-t`} describedBy={`${id}-d`}>
+      <h2 id={`${id}-t`} className={`${styles.title} ${danger ? styles.titleDanger : ''}`}>
+        {title}
+      </h2>
+      <div id={`${id}-d`} className={styles.text}>
+        {message}
+      </div>
+      <div className={styles.actions}>
+        <button type="button" className="btn btn--ghost" onClick={onClose} autoFocus>
+          Annuler
+        </button>
+        <button
+          type="button"
+          className="btn btn--primary"
+          onClick={() => {
+            onConfirm();
+            onClose();
+          }}
+        >
+          {confirmLabel}
+        </button>
+      </div>
+    </Frame>
+  );
+}
+
+export function PromptDialog({
+  open,
+  title,
+  message,
+  label,
+  placeholder,
+  submitLabel,
+  initialValue = '',
+  maxLength = 100,
+  onSubmit,
+  onClose,
+}: BaseProps & {
+  message?: ReactNode;
+  label: string;
+  placeholder?: string;
+  submitLabel: string;
+  initialValue?: string;
+  maxLength?: number;
+  /** Returns true if the operation succeeded (the dialog then closes). */
+  onSubmit: (value: string) => Promise<boolean>;
+}) {
+  const id = useId();
+  const [value, setValue] = useState(initialValue);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setValue(initialValue);
+      setBusy(false);
+    }
+  }, [open, initialValue]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const v = value.trim();
+    if (!v || busy) return;
+    setBusy(true);
+    const ok = await onSubmit(v);
+    setBusy(false);
+    if (ok) onClose();
+  }
+
+  return (
+    <Frame
+      open={open}
+      title={title}
+      onClose={onClose}
+      titleId={`${id}-t`}
+      describedBy={message ? `${id}-d` : undefined}
+    >
+      <form onSubmit={submit} className={styles.form} aria-busy={busy}>
+        <h2 id={`${id}-t`} className={styles.title}>
+          {title}
+        </h2>
+        {message && (
+          <div id={`${id}-d`} className={styles.text}>
+            {message}
+          </div>
+        )}
+        <label className="field">
+          <span>{label}</span>
+          <input
+            className="input"
+            type="text"
+            value={value}
+            maxLength={maxLength}
+            placeholder={placeholder}
+            onChange={(e) => setValue(e.target.value)}
+            required
+            autoFocus
+            readOnly={busy}
+          />
+        </label>
+        <div className={styles.actions}>
+          <button type="button" className="btn btn--ghost" onClick={onClose}>
+            Annuler
+          </button>
+          <button type="submit" className="btn btn--primary" disabled={busy || !value.trim()}>
+            {busy && <Icon name="sablier" className={styles.wait} />}
+            {busy ? 'Enregistrement…' : submitLabel}
+          </button>
+        </div>
+      </form>
+    </Frame>
+  );
+}

@@ -1,0 +1,26 @@
+# Only what the Dockerfile copies is needed: keep the build context small and free of local data.
+# Hidden files and folders at the root (.git, .github, .env, editor settings...)
+.*
+target
+data
+deploy
+docs
+examples
+*.md
+*.log
+*.tmp
+rustfmt.toml
+
+# Local configuration and secrets
+config.toml
+settings.json
+identity.json
+cookies.txt
+dashboard-initial-password.txt
+
+# Dashboard build output and dependencies (rebuilt in the image)
+dashboard/node_modules
+dashboard/.next
+dashboard/out
+dashboard/next-env.d.ts
+dashboard/*.tsbuildinfo

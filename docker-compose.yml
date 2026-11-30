@@ -1,0 +1,16 @@
+# Everything is configured from the dashboard: http://<host-ip>:8080
+services:
+  musicbot:
+    build:
+      context: .
+      network: host
+    image: ts-music-bot:latest
+    container_name: ts-music-bot
+    restart: unless-stopped
+    ports:
+      # On a machine reachable from the Internet, publish the dashboard on one address only,
+      # e.g. "127.0.0.1:8080:8080" behind a reverse proxy. Change it in a
+      # docker-compose.override.yml rather than here (see "Security" in README.md).
+      - "8080:8080"
+    volumes:
+      - ./data:/data

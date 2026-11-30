@@ -1,0 +1,83 @@
+/* Dialogs: a nailed parchment poster, set in the middle of the screen. */
+.dialog {
+  width: min(480px, calc(100vw - 32px));
+  max-width: none;
+  padding: 16px 8px 24px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  overflow: visible;
+}
+.dialog[open] {
+  animation: arrive 0.24s steps(3, end) both;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+:global(html[data-motion='reduced']) .dialog[open] {
+  animation: none;
+}
+
+.sheet.sheet {
+  padding: 28px 28px 24px;
+}
+.title {
+  margin: 0 0 var(--s-3);
+  text-align: center;
+  font: 700 var(--fs-h2) / 1.25 var(--font-ui);
+  color: var(--text);
+}
+.titleDanger {
+  color: var(--c-rouge-0);
+}
+.text {
+  margin-bottom: var(--s-5);
+  text-align: center;
+  color: var(--text);
+}
+.text p {
+  margin: var(--s-1) 0;
+}
+.form {
+  display: grid;
+  gap: var(--s-2);
+}
+.form .text {
+  margin-bottom: var(--s-3);
+}
+.form :global(.field) {
+  margin-bottom: var(--s-2);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-3);
+  margin-top: var(--s-2);
+}
+.wait {
+  animation: tourne 1.2s steps(4, end) infinite;
+}
+@keyframes tourne {
+  to {
+    transform: rotate(360deg);
+  }
+}
+:global(html[data-motion='reduced']) .wait {
+  animation: none;
+}
+@media (max-width: 520px) {
+  .sheet.sheet {
+    padding: 24px 16px 20px;
+  }
+  .actions :global(.btn) {
+    flex: 1 1 auto;
+  }
+}
