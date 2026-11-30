@@ -30,7 +30,7 @@ base64 = "0.22"
 # Keep tsclientlib "debug" messages in release builds (they include the connection address).
 slog = { version = "2", features = ["max_level_trace", "release_max_level_debug"] }
 tracing = "0.1"
-axum = "0.7"
+axum = "0.8"
 argon2 = "0.5"
 ipnet = { version = "2", features = ["serde"] }
 parking_lot = "0.12"
