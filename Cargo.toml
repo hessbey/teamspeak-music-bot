@@ -31,7 +31,7 @@ base64 = "0.22"
 slog = { version = "2", features = ["max_level_trace", "release_max_level_debug"] }
 tracing = "0.1"
 axum = "0.7"
-argon2 = "0.5"
+argon2 = "0.6"
 ipnet = { version = "2", features = ["serde"] }
 parking_lot = "0.12"
 unicode-normalization = "0.1"
