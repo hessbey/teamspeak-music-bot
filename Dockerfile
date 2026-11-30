@@ -7,7 +7,7 @@ COPY dashboard/ ./
 RUN npm run build
 
 # ---------- Build ----------
-FROM ubuntu:24.04 AS build
+FROM ubuntu:26.04 AS build
 RUN apt-get -o Acquire::Retries=3 update --error-on=any \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates curl build-essential cmake pkg-config libopus-dev libssl-dev \
@@ -29,7 +29,7 @@ RUN cargo build --release --locked && strip target/release/ts-music-bot
 FROM denoland/deno:bin-2.5.6 AS deno
 
 # ---------- Final image ----------
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 LABEL org.opencontainers.image.title="ts-music-bot" \
       org.opencontainers.image.description="Music bot for TeamSpeak 3 and TeamSpeak 6 with a web dashboard" \
       org.opencontainers.image.source="https://github.com/hessbey/ts-music" \
