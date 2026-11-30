@@ -1,5 +1,5 @@
 # ---------- Dashboard (Next.js, static export) ----------
-FROM node:22-bookworm-slim AS dashboard
+FROM node:26-bookworm-slim AS dashboard
 WORKDIR /dashboard
 COPY dashboard/package.json dashboard/package-lock.json ./
 RUN npm ci --no-audit --no-fund
