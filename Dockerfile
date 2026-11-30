@@ -1,5 +1,5 @@
 # ---------- Dashboard (Next.js, static export) ----------
-FROM node:22-bookworm-slim AS dashboard
+FROM node:26-bookworm-slim AS dashboard
 WORKDIR /dashboard
 COPY dashboard/package.json dashboard/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -7,7 +7,7 @@ COPY dashboard/ ./
 RUN npm run build
 
 # ---------- Build ----------
-FROM ubuntu:24.04 AS build
+FROM ubuntu:26.04 AS build
 RUN apt-get -o Acquire::Retries=3 update --error-on=any \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates curl build-essential cmake pkg-config libopus-dev libssl-dev \
@@ -26,10 +26,10 @@ COPY --from=dashboard /dashboard/out ./dashboard/out
 RUN cargo build --release --locked && strip target/release/ts-music-bot
 
 # ---------- Deno (JavaScript runtime required by yt-dlp for YouTube) ----------
-FROM denoland/deno:bin-2.5.6 AS deno
+FROM denoland/deno:bin-2.9.8 AS deno
 
 # ---------- Final image ----------
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 LABEL org.opencontainers.image.title="ts-music-bot" \
       org.opencontainers.image.description="Music bot for TeamSpeak 3 and TeamSpeak 6 with a web dashboard" \
       org.opencontainers.image.source="https://github.com/hessbey/ts-music" \
