@@ -22,11 +22,6 @@ Everything can be controlled from TeamSpeak or from a pixel-art web dashboard.
 
 </div>
 
-> [!NOTE]
-> The bot speaks French: its chat replies and the whole dashboard are in French. The
-> documentation quotes the French labels as they appear on screen, for example **Réglages**
-> (Settings), with an English gloss where it helps.
-
 WEJDENE joins your TeamSpeak server and plays music in its channel: YouTube links, searches,
 Spotify and Apple Music tracks, albums and playlists. Members control it from the chat or from a
 web dashboard they log in to with a code the bot sends them in TeamSpeak. It keeps a playlist
@@ -46,6 +41,7 @@ configured entirely from the dashboard.
 - **Automation**: pause when the channel is empty, stop after a delay, go back to the home channel.
 - **Quiet mode**: public chat messages can be turned off; the bot then answers privately.
 - **Christmas theme**: optional seasonal decoration for the whole dashboard.
+- **English and French**: the bot and the dashboard speak both; each visitor picks EN or FR in the header.
 
 ## Requirements
 
@@ -57,8 +53,8 @@ configured entirely from the dashboard.
 
 > [!TIP]
 > YouTube often blocks rented servers (VPS). The bot works best on a machine at home (NAS, mini
-> PC). If the bot says « YouTube refuse ce serveur » (YouTube rejects this server) or mentions
-> `tools.proxy`, see [YouTube blocks the bot](docs/troubleshooting.md#youtube-blocks-the-bot)
+> PC). If the bot says "YouTube is rejecting this server" or mentions `tools.proxy`,
+> see [YouTube blocks the bot](docs/troubleshooting.md#youtube-blocks-the-bot)
 > (proxy option `tools.proxy`, cookies, SoundCloud fallback).
 
 > [!WARNING]
@@ -95,18 +91,20 @@ changed.
 **3. Connect the bot to TeamSpeak**
 
 Open `http://<machine-ip>:8080` from the machine's local network, or over Tailscale or a VPN:
-other addresses get « Accès refusé depuis cette adresse » (Access denied from this address). On a
+other addresses get "Access denied from this address". On a
 remote server, use an SSH tunnel (`ssh -L 8080:localhost:8080 <server>`, then open
 `http://localhost:8080`); see [Deployment and security](docs/deployment.md).
 
-Log in, then in **Réglages** (Settings):
+Log in, then in **Settings**:
 
-- **Serveur TeamSpeak** (TeamSpeak server): the server address (and its password, if it has
-  one), and optionally the channel to join;
-- **Mot de passe** (Password): replace the initial password.
+- **TeamSpeak server**: the server address (and its password, if it has one), and optionally the
+  channel to join;
+- **Password**: replace the initial password;
+- **Chat and commands › Bot language**: English or French, for the bot's chat replies (an install
+  that existed before this setting keeps French).
 
 The bot joins the server as soon as the settings are saved, in the default channel (or the one
-set in **Canal à rejoindre**, Channel to join). Join that channel and type in its chat:
+set in **Channel to join**). Join that channel and type in its chat:
 
 ```
 !play https://www.youtube.com/watch?v=dQw4w9WgXcQ
@@ -115,8 +113,7 @@ set in **Canal à rejoindre**, Channel to join). Join that channel and type in i
 **4. Choose the administrators**
 
 By default, every TeamSpeak user may use every chat command. Each administrator sends `!uid` to
-the bot, then their identifiers go in **Réglages › Chat et commandes › Administrateurs**
-(Settings › Chat and commands › Administrators). See
+the bot, then their identifiers go in **Settings › Chat and commands › Administrators**. See
 [Administrators](docs/configuration.md#administrators).
 
 ## Chat commands
@@ -133,7 +130,7 @@ channel.
 | `!queue` · `!np` | Shows the queue · the current track |
 | `!volume [0-100]` | Shows or sets the volume (reserved for administrators once a list is set) |
 | `!playlist <number or name>` | Adds a saved playlist to the queue |
-| `!connexion` | Sends a dashboard login code (private message only) |
+| `!login` | Sends a dashboard login code (private message only) |
 | `!help` | Lists the commands |
 
 Every command, its French aliases (`!joue`, `!suivant`, `!aide`…) and the permission rules:

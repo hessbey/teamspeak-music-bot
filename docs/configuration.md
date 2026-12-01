@@ -2,7 +2,7 @@
 
 # Configuration
 
-Everything is set from the dashboard, on the **Réglages** (Settings) page: no file needs editing.
+Everything is set from the dashboard, on the **Settings** page: no file needs editing.
 This page describes the data folder, the administrator list, the TeamSpeak permissions the bot
 needs, and the two optional ways to configure it without the dashboard: environment variables
 and a configuration file.
@@ -50,8 +50,7 @@ By default, everyone can use every command. To reserve the sensitive commands:
 1. each administrator gets their identifier, by sending `!uid` to the bot or by clicking their
    name at the top of the dashboard;
 2. the identifiers are added, one per line, in
-   **Réglages › Chat et commandes › Administrateurs** (Settings › Chat and commands ›
-   Administrators); surrounding spaces are ignored. In the configuration file, this is
+   **Settings › Chat and commands › Administrators**; surrounding spaces are ignored. In the configuration file, this is
    `bot.admins`.
 
 The same rights apply on the dashboard with the TeamSpeak login, and listed administrators can
@@ -113,7 +112,8 @@ changed from the dashboard.
 | | `channel`, `channel_password` | `""` | Channel joined on startup; empty = default channel |
 | | `identity_file` | `"identity.json"` | File only; relative to the configuration folder |
 | | `identity_level` | `8` | File only; identity security level (max 20) |
-| `[bot]` | `command_prefix` | `"!"` | 1 to 5 characters |
+| `[bot]` | `language` | see note | Chat language and the dashboard's default: `"en"` or `"fr"`. When set nowhere, English for a new install and French for an install that already had a `config.toml` or a `settings.json`; the result is saved in `settings.json` |
+| | `command_prefix` | `"!"` | 1 to 5 characters |
 | | `listen_server_chat` | `false` | Also read commands from the server chat |
 | | `public_messages` | `true` | `false`: never write in the channel or server chat, answer privately |
 | | `announce_tracks` | `true` | Announce every new track in the channel chat |

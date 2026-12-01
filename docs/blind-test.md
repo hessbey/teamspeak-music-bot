@@ -63,8 +63,8 @@ The game stops by itself if:
 - the bot is disconnected for more than 10 seconds;
 - its channel stays empty for 30 seconds;
 - nobody plays for 2 rounds;
-- 5 tracks in a row cannot be played. The game then ends with « Plus assez de titres lisibles »
-  (Not enough playable tracks left): see
+- 5 tracks in a row cannot be played. The game then ends with "Not enough readable tracks left
+  (YouTube may be blocking the server)": see
   [Troubleshooting](troubleshooting.md#other-problems).
 
 Temporary files for the excerpts are kept in `data/tmp/`, emptied on startup.

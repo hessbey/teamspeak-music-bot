@@ -3,8 +3,10 @@
 # Dashboard
 
 The web dashboard controls playback, the queue, the playlist library, the statistics, the blind
-test and every setting. It is in French: labels are quoted as they appear on screen, with an
-English gloss.
+test and every setting. It is in English or French: each visitor picks a language with the EN/FR
+switch in the header (or on the login page), and the choice is remembered in their browser.
+Until a visitor picks one, the dashboard uses the bot language (**Settings › Chat and commands ›
+Bot language**). Answers from the bot (confirmations, errors) follow the visitor's language.
 
 - [Pages](#pages)
 - [Logging in](#logging-in)
@@ -20,11 +22,11 @@ The dashboard is available on port **8080**, from a computer or a phone on the l
 
 | Page | Contents |
 |---|---|
-| **Musique** (Music) | Current track, controls, volume, queue (drag and drop), channels, karaoke lyrics |
+| **Music** | Current track, controls, volume, queue (drag and drop), channels, karaoke lyrics |
 | **Playlists** | Import one or more links, library, playback, refresh |
 | **Blind test** | Start a game, lobby, answers, live scoreboard, podium (see [Blind test](blind-test.md)) |
-| **Statistiques** (Statistics) | Key figures, listening by day and by hour, top charts, members, blind test hall of fame, recent plays |
-| **Réglages** (Settings) | Server, chat and commands, audio, automation, sources, Spotify, access, password, seasonal decoration, animations, danger zone |
+| **Statistics** | Key figures, listening by day and by hour, top charts, members, blind test hall of fame, recent plays |
+| **Settings** (`/settings`) | Server, chat and commands, audio, automatic behaviour, sources, Spotify, access, password, seasonal decor, animations, danger zone |
 
 <p>
   <img src="images/screenshot-playlists.jpg" alt="Playlists page" width="49%">
@@ -45,8 +47,8 @@ The login page offers two methods:
 - **Through TeamSpeak**: type your TeamSpeak nickname (connected nicknames are suggested), then
   the 6-digit code the bot sends you as a private message. The code is valid for 5 minutes, for
   a single login, with 3 attempts, and is only sent to someone connected to the server. If it does
-  not arrive, send `!connexion` to the bot in a private message, then choose « J'ai reçu un code
-  par !connexion » (I received a code through !connexion).
+  not arrive, send `!login` to the bot in a private message, then choose "I got a code with
+  !login".
 - **Administrator password**: full access, including the settings and the dashboard password.
   It also works when the bot is not connected to TeamSpeak.
 
@@ -70,7 +72,7 @@ TeamSpeak identifier and a button to copy it):
 
 - **Member**: anyone logged in through TeamSpeak who is not an administrator.
 - **Bot administrator**: someone whose identifier is listed in
-  **Réglages › Chat et commandes › Administrateurs** (see
+  **Settings › Chat and commands › Administrators** (see
   [Administrators](configuration.md#administrators)).
 - **Administrator password**: logged in with the dashboard password.
 
@@ -97,13 +99,13 @@ most 5 links per import, one member import at a time (administrator imports are 
 at most 20 playlists in their name, and the last 20 slots of the library (200 playlists) are kept
 for administrators.
 
-The bot remembers who added each playlist (« Ajoutée par … », added by …, on its card). Playlists
+The bot remembers who added each playlist ("Added by …" on its card). Playlists
 added before it remembered this, or with the administrator password, can only be changed by
 administrators.
 
 When the administrator list is **empty**, everyone has the "Bot administrator" rights for music
 and playlists, but not for the settings or the resets: log in once with the administrator
-password and add the identifiers in **Réglages › Chat et commandes › Administrateurs**.
+password and add the identifiers in **Settings › Chat and commands › Administrators**.
 
 ## Playlists
 
@@ -123,9 +125,9 @@ password and add the identifiers in **Réglages › Chat et commandes › Admini
 
 - Every play is appended to `data/history.jsonl`; the dashboard and `!stats` compute the figures
   on demand (`!stats` covers the last 30 days).
-- The **Statistiques** page shows the most played tracks, activity by day and hour, and a member
+- The **Statistics** page shows the most played tracks, activity by day and hour, and a member
   leaderboard: who listens the longest, who adds the most music, who skips the most.
-- Statistics can be reset from **Réglages › Zone dangereuse** (Danger zone); a copy is kept as
+- Statistics can be reset from **Settings › Danger zone**; a copy is kept as
   `history.jsonl.bak`.
 - The blind test hall of fame is described in [Blind test](blind-test.md#scoring-and-hall-of-fame).
 
@@ -145,12 +147,12 @@ talking. This requires the server to let the bot read client connection informat
 otherwise that time still counts. Only lowering the bot's volume in one's own client remains
 invisible.
 
-The listener count stored in the history and the « avec … » (with …) list on the **Musique** page
+The listener count stored in the history and the "with …" list on the **Music** page
 follow the same rule.
 
 ## Christmas theme
 
-**Réglages › Décor de saison › Thème de Noël** (Seasonal decoration, Christmas theme) dresses up
+**Settings › Seasonal decor › Christmas theme** dresses up
 the whole dashboard for the holidays: falling snow, string lights under the header, holly next to
 the titles, snow on the cards, a decorated village and turntable, red, fir green and gold colours.
 

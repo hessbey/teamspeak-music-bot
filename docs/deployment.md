@@ -21,7 +21,7 @@ to run the bot without Docker. To report a vulnerability, see [SECURITY.md](../S
   minutes are over.
 - [TeamSpeak login codes](dashboard.md#logging-in) are only sent to someone connected to the
   server. Wrong codes lock the address (5 in 15 minutes), then the code login of the targeted
-  person, who is warned privately and can still use `!connexion`.
+  person, who is warned privately and can still use `!login`.
 - Access is limited by default to local networks and Tailscale (`100.64.0.0/10`), through
   `dashboard.allowed_networks`. For remote access, a VPN is better than opening port 8080 to the
   Internet.
@@ -79,7 +79,7 @@ cookie is then marked `Secure`). Nginx Proxy Manager, Traefik and Caddy do this 
 
 ### Trusted proxies
 
-Then enter the proxy's address in **Réglages › Accès au tableau de bord › Proxys de confiance (CIDR)**
+Then enter the proxy's address in **Settings › Dashboard access › Trusted proxies (CIDR)**
 (Settings › Dashboard access › Trusted proxies; `dashboard.trusted_proxies`, in CIDR notation,
 for example the proxy's Docker network). The bot then reads the visitor's address from
 `X-Forwarded-For`, and the network filter applies to it.

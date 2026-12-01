@@ -41,6 +41,7 @@ blind tests. Il est livré sous forme d'image Docker et tout se règle depuis le
 - **Automatismes** : pause quand le canal est vide, arrêt après un délai, retour au canal de départ.
 - **Discret si besoin** : sans messages dans le chat public, le bot répond en privé.
 - **Thème de Noël** : décor de saison facultatif pour tout le tableau de bord.
+- **Anglais et français** : le bot et le tableau de bord parlent les deux langues ; chaque visiteur choisit EN ou FR en haut de la page.
 
 ## Prérequis
 
@@ -95,11 +96,14 @@ ou un VPN : depuis une autre adresse, la page affiche « Accès refusé depuis c
 un serveur distant, passer par un tunnel SSH (`ssh -L 8080:localhost:8080 <serveur>`, puis ouvrir
 `http://localhost:8080`) ; voir [Deployment and security](docs/deployment.md) (en anglais).
 
-Se connecter, puis dans **Réglages** :
+Se connecter (le tableau de bord s'affiche en anglais par défaut : le bouton **FR** en haut le
+passe en français), puis dans **Réglages** :
 
 - **Serveur TeamSpeak** : adresse du serveur (et son mot de passe s'il en a un), et si besoin le
   canal à rejoindre ;
-- **Mot de passe** : remplacer le mot de passe initial.
+- **Mot de passe** : remplacer le mot de passe initial ;
+- **Chat et commandes › Langue du bot** : choisir « Français » pour que le bot réponde en
+  français dans TeamSpeak (une installation antérieure à ce réglage reste en français).
 
 Le bot rejoint le serveur dès l'enregistrement, dans le canal par défaut (ou celui indiqué dans
 **Canal à rejoindre**). Rejoindre ce canal, puis écrire dans son chat :

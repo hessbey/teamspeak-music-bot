@@ -39,7 +39,7 @@ The `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` credentials of a Spotify appli
 ([developer.spotify.com](https://developer.spotify.com/dashboard)) are optional and rarely
 useful. They are used first for tracks and albums (ISRC codes give a better match on YouTube
 Music), and as a last resort for playlists: Spotify limits them to the playlists of the
-application's owner, with a Premium account. They can be set in **Réglages** (Spotify section),
+application's owner, with a Premium account. They can be set in **Settings** (Spotify section),
 with these [environment variables](configuration.md#environment-variables), or in `[spotify]` of the
 [configuration file](configuration.md#configuration-file).
 

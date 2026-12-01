@@ -118,11 +118,23 @@ test.
 ### Language
 
 - **Code, comments, log messages and documentation are in English.**
-- **Everything end users see stays in French**: TeamSpeak chat replies, dashboard texts, toasts
-  and error messages returned to users. Do not translate them. The same goes for identifiers that
-  are part of a contract: French routes such as `/reglages`, JSON field names, configuration keys,
-  environment variable names, data file names, CSS class names and `localStorage` keys.
-- New user-facing text must be written in French, in the same tone as the existing texts.
+- **Everything end users see exists in English and French**: TeamSpeak chat replies, dashboard
+  texts, toasts and error messages returned to users. English is the default; French texts are
+  kept as they are.
+  - Rust: `src/i18n.rs` (`Lang`, the `tr!(l, en: …, fr: …)` macro, plurals). Chat replies and
+    announcements use the bot language (`Bot::lang()`, `bot.language`); answers to dashboard
+    requests use the request language (`Accept-Language`, read by `src/web/lang.rs`).
+  - Dashboard: `lib/i18n` (provider, `useLang`, `useT`, locale-aware formatting). Texts live in
+    `messages.ts` catalogues next to the components; the French catalogue is typed after the
+    English one, so a missing or extra key fails `npm run typecheck`.
+  - A new language is added to `Lang` (Rust) and `LANGS` (dashboard); the compiler then lists
+    every text to translate.
+  - Guard tests (`assert_english`, `assertEnglish`) fail on French words in English texts.
+- Identifiers that are part of a contract never change with the language: JSON field names,
+  configuration keys, environment variable names, data file names, stored names such as
+  "Tableau de bord", CSS class names and `localStorage` keys. The settings page is `/settings`;
+  `/reglages` still redirects there.
+- Logs stay in English.
 
 ## Commits and pull requests
 

@@ -11,9 +11,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Ready-made Docker image published to `ghcr.io/hessbey/ts-music` after every successful build
   of `main` (`latest`) and of each version tag, so installing and updating need no compilation.
+- English and French: the bot and the dashboard speak both languages, English by default.
+  The bot language (chat replies and announcements) is set in **Settings › Chat and commands ›
+  Bot language** or with `bot.language` in `config.toml`. An install that existed before this
+  setting keeps French. Each dashboard visitor can switch between EN and FR in the header; the
+  dashboard's answers follow the visitor's language. Dates, numbers, durations and plurals are
+  formatted for each language.
+- `!login` is the main name of the login code command (`!connexion` and `!code` still work).
+  `!loop` also accepts `track` and `queue`, and `!playlist` also accepts `shuffle` and `random`;
+  every French argument still works.
 
 ### Changed
 
+- The settings page moves from `/reglages` to `/settings`; `/reglages` redirects there.
 - The minimum supported Rust version is now 1.95 (required by `parking_lot` 0.13).
 - Dashboard tooling: ESLint 10 and TypeScript 7 for `npm run typecheck`; the TypeScript 6 API
   stays installed for typescript-eslint and the Next.js build.
