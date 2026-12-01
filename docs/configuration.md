@@ -101,7 +101,7 @@ All optional. With Docker, declare them in a `docker-compose.override.yml` file 
 
 ```yaml
 services:
-  musicbot:
+  teamspeak-music-bot:
     environment:
       TS_ADDRESS: "ts.example.com"
       TS_CHANNEL: "Music"

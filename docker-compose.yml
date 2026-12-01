@@ -1,14 +1,13 @@
 # Everything is configured from the dashboard: http://<host-ip>:8080
 services:
-  musicbot:
+  teamspeak-music-bot:
     # Ready-made image, rebuilt on every change to main. `docker compose up -d --build` builds it
     # from this folder's source instead.
     image: ghcr.io/hessbey/teamspeak-music-bot:latest
     build:
       context: .
       network: host
-    # Name kept from earlier versions so that existing reverse proxy setups keep working.
-    container_name: ts-music-bot
+    container_name: teamspeak-music-bot
     restart: unless-stopped
     ports:
       # On a machine reachable from the Internet, publish the dashboard on one address only,

@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-01
+
+### Changed
+
+- The Docker Compose service and container are now called `teamspeak-music-bot` (formerly
+  `musicbot` and `ts-music-bot`), like the project. To update, run `git pull`,
+  `docker compose pull`, then `docker compose up -d --remove-orphans`: the option removes the old
+  container, which would otherwise keep port 8080. In a `docker-compose.override.yml`, rename
+  `musicbot:` to `teamspeak-music-bot:`; point a reverse proxy to `http://teamspeak-music-bot:8080`.
+  Logs are now read with `docker compose logs teamspeak-music-bot`. The `data/` folder is unchanged.
+
 ## [1.9.0] - 2026-12-01
 
 ### Added
@@ -96,6 +107,7 @@ First public release.
 - Docker image and Docker Compose file, systemd unit for installations without Docker, and an
   end-to-end test scenario against a TeamSpeak 6 server.
 
-[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.0...HEAD
-[1.9.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.8.0...v1.9.0
-[1.8.0]: https://github.com/hessbey/teamspeak-music-bot/releases/tag/v1.8.0
+[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.0...v1.9.1
+[1.9.0]: https://github.com/hessbey/teamspeak-music-bot/releases/tag/v1.9.0
+[1.8.0]: https://github.com/hessbey/teamspeak-music-bot/commit/3859145828462fc1ce0c4c53e8f2e687c0c11dc5

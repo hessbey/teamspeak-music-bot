@@ -47,7 +47,7 @@ You need a machine that stays on (NAS, mini PC, Raspberry Pi 4/5, server) with
 git clone https://github.com/hessbey/teamspeak-music-bot.git
 cd teamspeak-music-bot
 docker compose up -d
-docker compose logs musicbot | grep "Initial dashboard password"
+docker compose logs teamspeak-music-bot | grep "Initial dashboard password"
 ```
 
 Open `http://<machine-ip>:8080`, log in with that password, enter the TeamSpeak server address in

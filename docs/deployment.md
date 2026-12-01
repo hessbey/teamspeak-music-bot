@@ -46,7 +46,7 @@ Do it in `docker-compose.override.yml`, next to `docker-compose.yml`, so that up
 
 ```yaml
 services:
-  musicbot:
+  teamspeak-music-bot:
     ports: !override
       - "127.0.0.1:8080:8080"
 ```
@@ -63,7 +63,7 @@ To publish the dashboard behind Nginx Proxy Manager, Traefik or another proxy, c
 
 ```yaml
 services:
-  musicbot:
+  teamspeak-music-bot:
     networks:
       - nginx-proxy-manager_default
 
@@ -72,7 +72,7 @@ networks:
     external: true
 ```
 
-Restart with `docker compose up -d`, then point the proxy to `http://ts-music-bot:8080`. The proxy
+Restart with `docker compose up -d`, then point the proxy to `http://teamspeak-music-bot:8080`. The proxy
 must forward the original `Host` header and, over HTTPS, `X-Forwarded-Proto: https` (the session
 cookie is then marked `Secure`). Nginx Proxy Manager, Traefik and Caddy do this by default.
 

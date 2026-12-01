@@ -2,7 +2,7 @@
 
 [Back to README](https://github.com/hessbey/teamspeak-music-bot/blob/main/README.md)
 
-Solutions to the most common problems. The bot's log (`docker compose logs musicbot`) usually
+Solutions to the most common problems. The bot's log (`docker compose logs teamspeak-music-bot`) usually
 says what went wrong; set `RUST_LOG=debug` for more detail (see
 [Environment variables](configuration.md#environment-variables)).
 
@@ -37,7 +37,7 @@ searches and plays tracks through SoundCloud for the next 30 minutes.
 | Wrong channel | Enter the exact name (case-sensitive) in **Settings › TeamSpeak server › Channel to join**; sub-channel: `Parent/Child` |
 | TeamSpeak server on the same machine | Use the machine's local IP address (for example `192.168.1.20`): `127.0.0.1` is the container itself |
 | `Permission denied` on `/data` | `sudo chown -R 1000:1000 data` |
-| Port 8080 already in use (`port is already allocated`) | In `docker-compose.override.yml`, set `ports: !override ["8081:8080"]` under `services:` › `musicbot:` (see [Restricting the published port](deployment.md#restricting-the-published-port)), run `docker compose up -d` again and open `http://<machine-ip>:8081` |
+| Port 8080 already in use (`port is already allocated`) | In `docker-compose.override.yml`, set `ports: !override ["8081:8080"]` under `services:` › `teamspeak-music-bot:` (see [Restricting the published port](deployment.md#restricting-the-published-port)), run `docker compose up -d` again and open `http://<machine-ip>:8081` |
 | Incomplete Spotify playlist ("only part of the tracks could be read") | Spotify did not let the bot read the rest this time (the bot's log says so): try again later (refresh button on the playlist card, or import the link again). A partly read list never replaces a longer list already saved. No credentials are needed; a Spotify key only helps for your own playlists (see [Spotify](music-sources.md#spotify)) |
 | Nickname not found when logging in through TeamSpeak | Be connected to the TeamSpeak server, in a channel the bot can subscribe to (see [Recommended TeamSpeak permissions](configuration.md#recommended-teamspeak-permissions)); otherwise use the password |
 | The dashboard shows "Access denied from this address" | By default the dashboard only answers the local networks and Tailscale (`dashboard.allowed_networks`, see [Security model](deployment.md#security-model)). Open it from the machine's local network, over Tailscale or a VPN, or through an SSH tunnel: `ssh -L 8080:localhost:8080 <server>`, then `http://localhost:8080`. Behind a reverse proxy, see [Trusted proxies](deployment.md#trusted-proxies) |

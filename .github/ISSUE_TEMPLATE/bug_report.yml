@@ -68,7 +68,7 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: The relevant lines of `docker compose logs musicbot` (or of the terminal).
+      description: The relevant lines of `docker compose logs teamspeak-music-bot` (or of the terminal).
       render: text
   - type: textarea
     id: context
