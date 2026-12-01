@@ -1,4 +1,7 @@
 //! Official Spotify Web API, used only when `spotify.client_id` / `client_secret` are set.
+//!
+//! Its errors are only logged (the caller falls back to the other methods), so they are in
+//! English like the rest of the log.
 
 use super::*;
 
@@ -27,11 +30,11 @@ async fn token(cfg: &Config, http: &reqwest::Client) -> Result<String, String> {
 		.send()
 		.await
 		.and_then(|r| r.error_for_status())
-		.map_err(|e| format!("authentification Spotify refusée : {}", crate::text::error_chain(&e)))?
+		.map_err(|e| format!("Spotify authentication refused: {}", crate::text::error_chain(&e)))?
 		.json()
 		.await
 		.map_err(|e| crate::text::error_chain(&e.without_url()))?;
-	let value = v.get("access_token").and_then(Value::as_str).ok_or("jeton Spotify absent")?.to_string();
+	let value = v.get("access_token").and_then(Value::as_str).ok_or("Spotify token missing")?.to_string();
 	let secs = v.get("expires_in").and_then(Value::as_u64).unwrap_or(3600);
 	*guard = Some(Token {
 		client_id: cfg.spotify.client_id.clone(),
@@ -46,7 +49,7 @@ async fn get(cfg: &Config, http: &reqwest::Client, url: &str) -> Result<Value, S
 	let resp = http.get(url).bearer_auth(tok).send().await.map_err(|e| crate::text::error_chain(&e))?;
 	let status = resp.status();
 	if !status.is_success() {
-		return Err(format!("{} sur {}", status, url));
+		return Err(format!("{} on {}", status, url));
 	}
 	resp.json().await.map_err(|e| crate::text::error_chain(&e.without_url()))
 }
@@ -104,7 +107,9 @@ async fn paged(
 	Ok((tracks, false))
 }
 
-pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client, max: usize) -> Result<Resolved, String> {
+/// Tracks of a link through the API. `l`: language of the collection name made up for an
+/// artist ("Top tracks of ...").
+pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client, max: usize, l: Lang) -> Result<Resolved, String> {
 	let base = "https://api.spotify.com/v1";
 	match link.kind {
 		Kind::Track => {
@@ -131,7 +136,10 @@ pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client, max: usi
 		}
 		Kind::Artist => {
 			let a = get(cfg, http, &format!("{}/artists/{}", base, link.id)).await?;
-			let name = a.get("name").and_then(Value::as_str).map(|n| format!("Top titres de {}", n));
+			let name = a
+				.get("name")
+				.and_then(Value::as_str)
+				.map(|n| tr!(l, en: format!("Top tracks of {}", n), fr: format!("Top titres de {}", n)));
 			let top = get(cfg, http, &format!("{}/artists/{}/top-tracks?market=FR", base, link.id)).await?;
 			let mut tracks: Vec<_> =
 				top.get("tracks").and_then(Value::as_array).into_iter().flatten().filter_map(to_track).collect();
@@ -139,6 +147,6 @@ pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client, max: usi
 			tracks.truncate(max);
 			Ok(Resolved { tracks, collection: name, truncated })
 		}
-		Kind::Episode | Kind::Show => Err("podcasts non pris en charge".into()),
+		Kind::Episode | Kind::Show => Err("podcasts are not supported".into()),
 	}
 }

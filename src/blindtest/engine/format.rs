@@ -17,43 +17,73 @@ pub(super) fn wall_of(t: Instant, now: Instant, wall: u64) -> u64 {
 	}
 }
 
-/// "1 240" (French thousands separator).
-pub(super) fn fmt_points(n: u32) -> String {
+/// Points with a thousands separator: "1,240" (en), "1 240" (fr).
+pub(super) fn fmt_points(n: u32, l: Lang) -> String {
+	let sep = tr!(l, en: ',', fr: ' ');
 	let s = n.to_string();
 	let mut out = String::new();
 	for (i, c) in s.chars().enumerate() {
 		if i > 0 && (s.len() - i).is_multiple_of(3) {
-			out.push(' ');
+			out.push(sep);
 		}
 		out.push(c);
 	}
 	out
 }
 
-/// "2 minutes", "30 secondes", "1 min 30".
-pub(super) fn fmt_wait(secs: u64) -> String {
+/// "2 minutes", "30 seconds", "1 min 30" (en); "2 minutes", "30 secondes", "1 min 30" (fr).
+pub(super) fn fmt_wait(secs: u64, l: Lang) -> String {
 	match secs {
-		s if s < 60 => format!("{} secondes", s),
+		s if s < 60 => tr!(l,
+			en: format!("{} {}", s, l.plural(s, "second", "seconds")),
+			fr: format!("{} secondes", s),
+		),
 		60 => "1 minute".to_string(),
 		s if s % 60 == 0 => format!("{} minutes", s / 60),
 		s => format!("{} min {:02}", s / 60, s % 60),
 	}
 }
 
-pub(super) fn kind_label(kind: Kind) -> &'static str {
+/// What a player found, as written in the game feed.
+pub(super) fn kind_label(kind: Kind, l: Lang) -> &'static str {
 	match kind {
-		Kind::Title => "le titre",
-		Kind::Artist => "l'artiste",
-		Kind::Feat => "un featuring",
+		Kind::Title => tr!(l, en: "the title", fr: "le titre"),
+		Kind::Artist => tr!(l, en: "the artist", fr: "l'artiste"),
+		Kind::Feat => tr!(l, en: "a featured artist", fr: "un featuring"),
 	}
 }
 
-pub(super) fn ordinal(rank: u32) -> String {
-	if rank == 1 {
-		"1er".to_string()
-	} else {
-		format!("{}e", rank)
+/// "1st", "2nd", "11th" (en); "1er", "2e" (fr).
+pub(super) fn ordinal(rank: u32, l: Lang) -> String {
+	match l {
+		Lang::En => {
+			let suffix = match (rank % 10, rank % 100) {
+				(_, 11..=13) => "th",
+				(1, _) => "st",
+				(2, _) => "nd",
+				(3, _) => "rd",
+				_ => "th",
+			};
+			format!("{}{}", rank, suffix)
+		}
+		Lang::Fr => {
+			if rank == 1 {
+				"1er".to_string()
+			} else {
+				format!("{}e", rank)
+			}
+		}
 	}
+}
+
+/// Answer to a player who joined or kept their nickname.
+pub(super) fn playing_as(name: &str, l: Lang) -> String {
+	tr!(l, en: format!("You are playing as \"{}\".", name), fr: format!("Tu joues sous le nom « {} ».", name))
+}
+
+/// Game feed line when someone skips a round.
+pub(super) fn round_skipped_by(name: &str, l: Lang) -> String {
+	tr!(l, en: format!("Round skipped by {}.", name), fr: format!("Manche passée par {}.", name))
 }
 
 pub(super) fn base_points(kind: Kind, feats: usize) -> u32 {
@@ -66,14 +96,20 @@ pub(super) fn base_points(kind: Kind, feats: usize) -> u32 {
 
 /// In-game nickname: 1 to 24 characters after collapsing spaces, no control characters, at
 /// least one letter or digit.
-pub fn clean_player_name(raw: &str, _l: Lang) -> Result<String, WebError> {
+pub fn clean_player_name(raw: &str, l: Lang) -> Result<String, WebError> {
 	let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
 	let n = name.chars().count();
 	if n == 0 || n > MAX_NAME_CHARS || name.chars().any(char::is_control) || !name.chars().any(char::is_alphanumeric) {
 		return Err(WebError::new(
 			StatusCode::BAD_REQUEST,
 			"invalid",
-			format!("Pseudo de jeu invalide : de 1 à {} caractères, avec au moins une lettre ou un chiffre.", MAX_NAME_CHARS),
+			tr!(l,
+				en: format!("Invalid game nickname: 1 to {} characters, with at least one letter or digit.", MAX_NAME_CHARS),
+				fr: format!(
+					"Pseudo de jeu invalide : de 1 à {} caractères, avec au moins une lettre ou un chiffre.",
+					MAX_NAME_CHARS
+				),
+			),
 		));
 	}
 	Ok(name)

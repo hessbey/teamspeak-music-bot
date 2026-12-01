@@ -11,6 +11,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::config::Config;
+use crate::i18n::Lang;
 use crate::resolve::Resolved;
 use crate::spotify::{make_track, split_artists, USER_AGENT};
 
@@ -58,9 +59,10 @@ pub fn parse_link(s: &str) -> Option<Link> {
 	Some(Link { kind, url: s.trim().to_string(), country })
 }
 
-pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client) -> Result<Resolved, String> {
+/// Tracks of an Apple Music link. Errors are written in `l`.
+pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client, l: Lang) -> Result<Resolved, String> {
 	match &link.kind {
-		Kind::Song(id) => song(id, &link.country, http).await,
+		Kind::Song(id) => song(id, &link.country, http, l).await,
 		Kind::Playlist | Kind::Album => {
 			let resp = http
 				.get(&link.url)
@@ -68,27 +70,48 @@ pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client) -> Resul
 				.header("Accept-Language", "fr-FR,fr;q=0.9,en;q=0.8")
 				.send()
 				.await
-				.map_err(|e| format!("Apple Music injoignable : {}", crate::text::error_chain(&e)))?;
+				.map_err(|e| unreachable(&e, l))?;
 			if resp.status() == reqwest::StatusCode::NOT_FOUND {
-				return Err("ce lien Apple Music n'existe pas (ou la playlist est privée).".into());
+				return Err(tr!(l,
+					en: "this Apple Music link does not exist (or the playlist is private).",
+					fr: "ce lien Apple Music n'existe pas (ou la playlist est privée).",
+				)
+				.into());
 			}
 			if !resp.status().is_success() {
-				return Err(format!("Apple Music a répondu {}", resp.status()));
+				let status = resp.status();
+				return Err(tr!(l,
+					en: format!("Apple Music answered {}", status),
+					fr: format!("Apple Music a répondu {}", status),
+				));
 			}
-			let html = resp
-				.text()
-				.await
-				.map_err(|e| format!("réponse Apple Music illisible : {}", crate::text::error_chain(&e.without_url())))?;
-			let res = parse_page(&html, cfg.bot.max_playlist)?;
+			let html = resp.text().await.map_err(|e| unreadable(e, l))?;
+			let res = parse_page(&html, cfg.bot.max_playlist, l)?;
 			if res.tracks.is_empty() {
-				return Err("aucun titre lisible dans ce lien Apple Music.".into());
+				return Err(tr!(l,
+					en: "no readable track in this Apple Music link.",
+					fr: "aucun titre lisible dans ce lien Apple Music.",
+				)
+				.into());
 			}
 			Ok(res)
 		}
 	}
 }
 
-async fn song(id: &str, country: &str, http: &reqwest::Client) -> Result<Resolved, String> {
+/// "Apple Music unreachable: ..." in `l`.
+fn unreachable(e: &reqwest::Error, l: Lang) -> String {
+	let e = crate::text::error_chain(e);
+	tr!(l, en: format!("Apple Music unreachable: {}", e), fr: format!("Apple Music injoignable : {}", e))
+}
+
+/// "unreadable Apple Music answer: ..." in `l`.
+fn unreadable(e: reqwest::Error, l: Lang) -> String {
+	let e = crate::text::error_chain(&e.without_url());
+	tr!(l, en: format!("unreadable Apple Music answer: {}", e), fr: format!("réponse Apple Music illisible : {}", e))
+}
+
+async fn song(id: &str, country: &str, http: &reqwest::Client, l: Lang) -> Result<Resolved, String> {
 	let v: Value = http
 		.get("https://itunes.apple.com/lookup")
 		.query(&[("id", id), ("country", country), ("entity", "song")])
@@ -96,19 +119,19 @@ async fn song(id: &str, country: &str, http: &reqwest::Client) -> Result<Resolve
 		.send()
 		.await
 		.and_then(|r| r.error_for_status())
-		.map_err(|e| format!("Apple Music injoignable : {}", crate::text::error_chain(&e)))?
+		.map_err(|e| unreachable(&e, l))?
 		.json()
 		.await
-		.map_err(|e| format!("réponse Apple Music illisible : {}", crate::text::error_chain(&e.without_url())))?;
+		.map_err(|e| unreadable(e, l))?;
 	let r = v
 		.get("results")
 		.and_then(Value::as_array)
 		.and_then(|a| a.iter().find(|r| r.get("kind").and_then(Value::as_str) == Some("song")))
-		.ok_or("titre Apple Music introuvable.")?;
+		.ok_or(tr!(l, en: "Apple Music track not found.", fr: "titre Apple Music introuvable."))?;
 	let s = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or("").to_string();
 	let link = r.get("trackViewUrl").and_then(Value::as_str).map(str::to_string);
 	let t = make_track(&s("trackName"), &split_artists(&s("artistName")), r.get("trackTimeMillis").and_then(Value::as_u64), link)
-		.ok_or("titre Apple Music sans nom.")?;
+		.ok_or(tr!(l, en: "Apple Music track without a name.", fr: "titre Apple Music sans nom."))?;
 	Ok(Resolved { tracks: vec![t], collection: None, truncated: false })
 }
 
@@ -142,7 +165,7 @@ fn iso_duration(s: &str) -> Option<u64> {
 	Some(total)
 }
 
-pub(crate) fn parse_page(html: &str, max: usize) -> Result<Resolved, String> {
+pub(crate) fn parse_page(html: &str, max: usize, l: Lang) -> Result<Resolved, String> {
 	let mut tracks = Vec::new();
 	let mut name: Option<String> = None;
 
@@ -195,7 +218,11 @@ pub(crate) fn parse_page(html: &str, max: usize) -> Result<Resolved, String> {
 	}
 
 	if tracks.is_empty() {
-		return Err("format de page Apple Music inattendu (aucun titre trouvé).".into());
+		return Err(tr!(l,
+			en: "unexpected Apple Music page format (no track found).",
+			fr: "format de page Apple Music inattendu (aucun titre trouvé).",
+		)
+		.into());
 	}
 	let truncated = tracks.len() > max;
 	tracks.truncate(max);
@@ -247,7 +274,7 @@ mod tests {
 			{"itemKind": "bubbleLockup", "items": [{"title": "pas un titre"}]}
 		]}}]});
 		let html = format!(r#"<html><script type="application/json" id="serialized-server-data">{}</script></html>"#, data);
-		let r = parse_page(&html, 100).unwrap();
+		let r = parse_page(&html, 100, Lang::Fr).unwrap();
 		assert_eq!(r.collection.as_deref(), Some("Tubes du moment"));
 		assert_eq!(r.tracks.len(), 5);
 		assert_eq!(r.tracks[0].title, "Eddy de Pretto - sous influence");
@@ -260,7 +287,7 @@ mod tests {
 		assert_eq!(r.tracks[0].meta.as_ref().unwrap().track.as_deref(), Some("sous influence"));
 		assert_eq!(r.tracks[0].duration, Some(187));
 		assert!(matches!(&r.tracks[0].source, Source::Search { query, .. } if query == "Eddy de Pretto - sous influence"));
-		let r = parse_page(&html, 1).unwrap();
+		let r = parse_page(&html, 1, Lang::Fr).unwrap();
 		assert!(r.truncated);
 	}
 
@@ -270,7 +297,7 @@ mod tests {
 			{"@type": "MusicRecording", "name": "Titre", "duration": "PT3M6S", "url": "https://music.apple.com/fr/song/t/1"}
 		]});
 		let html = format!(r#"<script id=schema:music-playlist type="application/ld+json">{}</script>"#, ld);
-		let r = parse_page(&html, 10).unwrap();
+		let r = parse_page(&html, 10, Lang::Fr).unwrap();
 		assert_eq!(r.collection.as_deref(), Some("Ma playlist"));
 		assert_eq!(r.tracks[0].title, "Titre");
 		assert_eq!(r.tracks[0].duration, Some(186));
@@ -280,8 +307,19 @@ mod tests {
 			{"name": "The Boxer", "duration": "PT5M8S"}
 		]});
 		let html = format!(r#"<script id="schema:music-album" type="application/ld+json">{}</script>"#, ld);
-		let r = parse_page(&html, 10).unwrap();
+		let r = parse_page(&html, 10, Lang::Fr).unwrap();
 		assert_eq!(r.tracks[0].title, "Simon & Garfunkel - The Boxer");
 		assert_eq!(r.tracks[0].meta.as_ref().unwrap().artists, ["Simon & Garfunkel"]);
+	}
+
+	#[test]
+	fn page_errors() {
+		let en = parse_page("<html></html>", 10, Lang::En).unwrap_err();
+		assert_eq!(en, "unexpected Apple Music page format (no track found).");
+		crate::i18n::tests::assert_english(&en);
+		assert_eq!(
+			parse_page("<html></html>", 10, Lang::Fr).unwrap_err(),
+			"format de page Apple Music inattendu (aucun titre trouvé)."
+		);
 	}
 }

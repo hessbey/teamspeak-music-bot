@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+use crate::i18n::Lang;
+
 const API: &str = "https://lrclib.net/api/search";
 const USER_AGENT: &str = concat!("ts-music-bot/", env!("CARGO_PKG_VERSION"));
 
@@ -90,24 +92,31 @@ pub fn split_title(display: &str) -> (Option<String>, String) {
 
 /// Looks up the lyrics of a track (displayed as "Artist - Title", or a free-text query).
 /// `duration` (seconds) helps pick the right version.
-pub async fn find(display: &str, duration: Option<u64>, http: &reqwest::Client, _l: crate::i18n::Lang) -> Result<Lyrics, String> {
+pub async fn find(display: &str, duration: Option<u64>, http: &reqwest::Client, l: Lang) -> Result<Lyrics, String> {
 	let (artist, title) = split_title(display);
 
 	let mut results = Vec::new();
 	if let Some(artist) = &artist {
-		results = search(http, &[("track_name", title.as_str()), ("artist_name", artist.as_str())]).await?;
+		results = search(http, &[("track_name", title.as_str()), ("artist_name", artist.as_str())], l).await?;
 	}
 	if results.is_empty() {
 		let q = match &artist {
 			Some(a) => format!("{} {}", a, title),
 			None => title.clone(),
 		};
-		results = search(http, &[("q", q.as_str())]).await?;
+		results = search(http, &[("q", q.as_str())], l).await?;
 	}
-	pick(&results, duration).ok_or_else(|| format!("aucunes paroles trouvées pour « {} ».", display))
+	pick(&results, duration).ok_or_else(|| not_found(display, l))
 }
 
-async fn search(http: &reqwest::Client, params: &[(&str, &str)]) -> Result<Vec<Value>, String> {
+fn not_found(display: &str, l: Lang) -> String {
+	tr!(l,
+		en: format!("no lyrics found for \"{}\".", display),
+		fr: format!("aucunes paroles trouvées pour « {} ».", display),
+	)
+}
+
+async fn search(http: &reqwest::Client, params: &[(&str, &str)], l: Lang) -> Result<Vec<Value>, String> {
 	let v: Value = http
 		.get(API)
 		.query(params)
@@ -115,10 +124,22 @@ async fn search(http: &reqwest::Client, params: &[(&str, &str)]) -> Result<Vec<V
 		.send()
 		.await
 		.and_then(|r| r.error_for_status())
-		.map_err(|e| format!("service de paroles injoignable : {}", crate::text::error_chain(&e)))?
+		.map_err(|e| {
+			let e = crate::text::error_chain(&e);
+			tr!(l,
+				en: format!("lyrics service unreachable: {}", e),
+				fr: format!("service de paroles injoignable : {}", e),
+			)
+		})?
 		.json()
 		.await
-		.map_err(|e| format!("réponse du service de paroles illisible : {}", crate::text::error_chain(&e.without_url())))?;
+		.map_err(|e| {
+			let e = crate::text::error_chain(&e.without_url());
+			tr!(l,
+				en: format!("unreadable answer from the lyrics service: {}", e),
+				fr: format!("réponse du service de paroles illisible : {}", e),
+			)
+		})?;
 	Ok(v.as_array().cloned().unwrap_or_default())
 }
 
@@ -208,6 +229,9 @@ mod tests {
 		assert_eq!(s[2], (20.0, String::new()), "empty line kept: instrumental break");
 		assert_eq!(s[3], (62.25, "Refrain".to_string()));
 		assert!(parse_lrc("pas de LRC ici").is_empty());
+		assert_eq!(not_found("A - B", Lang::Fr), "aucunes paroles trouvées pour « A - B ».");
+		assert_eq!(not_found("A - B", Lang::En), "no lyrics found for \"A - B\".");
+		crate::i18n::tests::assert_english(&not_found("A - B", Lang::En));
 		assert_eq!(lrc_time("01:02:50"), Some(62.5));
 		assert_eq!(lrc_time("ti:Titre"), None);
 	}

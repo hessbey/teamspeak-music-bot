@@ -662,7 +662,7 @@ fn snapshot_hides_the_game() {
 	player.loop_mode = LoopMode::Queue;
 	player.begin_blind();
 	let mut s = Snapshot::default();
-	mask_for_blind(&mut s, Some(&brief("round", 3)), &player);
+	mask_for_blind(&mut s, Some(&brief("round", 3)), &player, Lang::Fr);
 	let json = serde_json::to_string(&s).unwrap();
 	for secret in ["Get Lucky", "Papaoutai", "secret", "Arthur"] {
 		assert!(!json.contains(secret), "{} visible: {}", secret, json);
@@ -672,7 +672,7 @@ fn snapshot_hides_the_game() {
 	assert_eq!((cur.duration, cur.requested_by.as_str()), (Some(30), "Blind test"));
 	assert!(s.queue.is_empty() && s.queue_hidden);
 	assert_eq!((s.queue_len, s.queue_duration, s.loop_mode, s.paused), (2, 400, "queue", false));
-	mask_for_blind(&mut s, Some(&brief("lobby", 0)), &player);
+	mask_for_blind(&mut s, Some(&brief("lobby", 0)), &player, Lang::Fr);
 	assert_eq!(s.current.unwrap().title, "Blind test — salle d'attente");
 	assert_eq!(s.position, 0);
 }

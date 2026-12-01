@@ -9,6 +9,7 @@ use serde_json::Value;
 use tokio::process::Command;
 
 use crate::config::{Config, ToolsConfig};
+use crate::i18n::Lang;
 use crate::spotify;
 
 /// What the player has to play.
@@ -71,34 +72,36 @@ impl Resolved {
 	}
 }
 
-pub async fn resolve(input: &str, cfg: &Config, http: &reqwest::Client, _l: crate::i18n::Lang) -> Result<Resolved, String> {
+/// Tracks for what the user sent (link or search). Errors are written in `l`; those coming from
+/// yt-dlp keep its own (English) message, which `is_bot_check` reads.
+pub async fn resolve(input: &str, cfg: &Config, http: &reqwest::Client, l: Lang) -> Result<Resolved, String> {
 	let input = input.trim();
 	if input.is_empty() {
-		return Err("donne un lien ou une recherche.".into());
+		return Err(tr!(l, en: "give a link or a search.", fr: "donne un lien ou une recherche.").into());
 	}
 
 	if let Some(link) = crate::apple::parse_link(input) {
-		return crate::apple::resolve(&link, cfg, http).await;
+		return crate::apple::resolve(&link, cfg, http, l).await;
 	}
 	if let Some(link) = spotify::parse_link(input) {
-		return spotify::resolve(&link, cfg, http).await;
+		return spotify::resolve(&link, cfg, http, l).await;
 	}
 	if spotify::is_short_link(input) {
-		let link = spotify::expand_short_link(input, http).await?;
-		return spotify::resolve(&link, cfg, http).await;
+		let link = spotify::expand_short_link(input, http, l).await?;
+		return spotify::resolve(&link, cfg, http, l).await;
 	}
 
 	let tools = cfg.resolved_tools();
 	if is_url(input) {
 		let no_playlist = is_youtube_video_in_list(input);
-		return match ytdlp_json(&tools, input, no_playlist, cfg.bot.max_playlist).await {
+		return match ytdlp_json(&tools, input, no_playlist, cfg.bot.max_playlist, l).await {
 			Ok(json) => Ok(parse_ytdlp(&json, input, cfg.bot.max_playlist)),
 			// YouTube rejects this server: with the SoundCloud fallback, only fetch the title
 			// (oEmbed) and playback will go through SoundCloud.
 			Err(e) if is_bot_check(&e) && is_youtube_url(input) => {
 				mark_youtube_blocked();
 				if cfg.tools.soundcloud_fallback {
-					youtube_oembed(input, http).await.map_err(|e2| format!("{} ({})", e, e2))
+					youtube_oembed(input, http, l).await.map_err(|e2| format!("{} ({})", e, e2))
 				} else {
 					Err(e)
 				}
@@ -111,7 +114,7 @@ pub async fn resolve(input: &str, cfg: &Config, http: &reqwest::Client, _l: crat
 	// result (or SoundCloud if YouTube rejects the server).
 	let fallback = cfg.tools.soundcloud_fallback;
 	if tools.youtube_music && !(fallback && youtube_blocked()) {
-		match youtube_music_best(&tools, input, None).await {
+		match youtube_music_best(&tools, input, None, l).await {
 			Ok(Some((m, _))) => {
 				let track = TrackInfo {
 					title: m.title,
@@ -133,25 +136,46 @@ pub async fn resolve(input: &str, cfg: &Config, http: &reqwest::Client, _l: crat
 		}
 	}
 	let json = if fallback && youtube_blocked() {
-		ytdlp_json(&tools, &format!("scsearch1:{}", input), false, 1).await?
+		ytdlp_json(&tools, &format!("scsearch1:{}", input), false, 1, l).await?
 	} else {
-		match ytdlp_json(&tools, &format!("ytsearch1:{}", input), false, 1).await {
+		match ytdlp_json(&tools, &format!("ytsearch1:{}", input), false, 1, l).await {
 			Ok(j) => j,
 			Err(e) if is_bot_check(&e) => {
 				mark_youtube_blocked();
 				if !fallback {
 					return Err(e);
 				}
-				ytdlp_json(&tools, &format!("scsearch1:{}", input), false, 1).await?
+				ytdlp_json(&tools, &format!("scsearch1:{}", input), false, 1, l).await?
 			}
 			Err(e) => return Err(e),
 		}
 	};
 	let res = parse_ytdlp(&json, input, 1);
 	if res.tracks.is_empty() {
-		return Err(format!("aucun résultat pour « {} ».", input));
+		return Err(no_result(input, l));
 	}
 	Ok(Resolved { tracks: res.tracks, collection: None, truncated: false })
+}
+
+/// "no results for ..." in `l`.
+fn no_result(query: &str, l: Lang) -> String {
+	tr!(l, en: format!("no results for \"{}\".", query), fr: format!("aucun résultat pour « {} ».", query))
+}
+
+/// yt-dlp could not be started.
+fn launch_error(tools: &ToolsConfig, e: &std::io::Error, l: Lang) -> String {
+	tr!(l,
+		en: format!("could not start yt-dlp ({}): {}", tools.ytdlp, e),
+		fr: format!("impossible de lancer yt-dlp ({}) : {}", tools.ytdlp, e),
+	)
+}
+
+fn timeout_error(l: Lang) -> String {
+	tr!(l, en: "yt-dlp is not answering (timed out).", fr: "yt-dlp ne répond pas (délai dépassé).").to_string()
+}
+
+fn wait_error(e: &std::io::Error, l: Lang) -> String {
+	tr!(l, en: format!("yt-dlp error: {}", e), fr: format!("erreur yt-dlp : {}", e))
 }
 
 pub fn is_url(s: &str) -> bool {
@@ -210,7 +234,7 @@ pub fn info_json_stream_args(tools: &ToolsConfig, info_json: &std::path::Path) -
 }
 
 /// Direct (HTTP) link to a page's audio stream, so that ffmpeg can seek in it itself (`-ss`).
-pub async fn direct_url(tools: &ToolsConfig, url: &str, _l: crate::i18n::Lang) -> Result<String, String> {
+pub async fn direct_url(tools: &ToolsConfig, url: &str, l: Lang) -> Result<String, String> {
 	let mut args = base_args(tools);
 	args.extend(["--no-playlist", "--no-warnings", "-g", "-f", "bestaudio/best", "--"].iter().map(|s| s.to_string()));
 	args.push(url.to_string());
@@ -221,23 +245,23 @@ pub async fn direct_url(tools: &ToolsConfig, url: &str, _l: crate::i18n::Lang) -
 		.stderr(Stdio::piped())
 		.kill_on_drop(true)
 		.spawn()
-		.map_err(|e| format!("impossible de lancer yt-dlp ({}) : {}", tools.ytdlp, e))?;
+		.map_err(|e| launch_error(tools, &e, l))?;
 	let out = tokio::time::timeout(Duration::from_secs(30), child.wait_with_output())
 		.await
-		.map_err(|_| "yt-dlp ne répond pas (délai dépassé).".to_string())?
-		.map_err(|e| format!("erreur yt-dlp : {}", e))?;
+		.map_err(|_| timeout_error(l))?
+		.map_err(|e| wait_error(&e, l))?;
 	if !out.status.success() {
-		return Err(ytdlp_error(&String::from_utf8_lossy(&out.stderr)));
+		return Err(ytdlp_error(&String::from_utf8_lossy(&out.stderr), l));
 	}
 	String::from_utf8_lossy(&out.stdout)
 		.lines()
 		.map(str::trim)
-		.find(|l| l.starts_with("http"))
+		.find(|line| line.starts_with("http"))
 		.map(str::to_string)
-		.ok_or_else(|| "aucun lien direct renvoyé par yt-dlp.".to_string())
+		.ok_or_else(|| tr!(l, en: "yt-dlp returned no direct link.", fr: "aucun lien direct renvoyé par yt-dlp.").to_string())
 }
 
-async fn ytdlp_json(tools: &ToolsConfig, target: &str, no_playlist: bool, max: usize) -> Result<Value, String> {
+async fn ytdlp_json(tools: &ToolsConfig, target: &str, no_playlist: bool, max: usize, l: Lang) -> Result<Value, String> {
 	let mut args = base_args(tools);
 	args.extend(["-J", "--flat-playlist", "--no-warnings", "--playlist-end"].iter().map(|s| s.to_string()));
 	args.push(max.to_string());
@@ -254,38 +278,43 @@ async fn ytdlp_json(tools: &ToolsConfig, target: &str, no_playlist: bool, max: u
 		.stderr(Stdio::piped())
 		.kill_on_drop(true)
 		.spawn()
-		.map_err(|e| format!("impossible de lancer yt-dlp ({}) : {}", tools.ytdlp, e))?;
+		.map_err(|e| launch_error(tools, &e, l))?;
 
 	let out = tokio::time::timeout(Duration::from_secs(90), child.wait_with_output())
 		.await
-		.map_err(|_| "yt-dlp ne répond pas (délai dépassé).".to_string())?
-		.map_err(|e| format!("erreur yt-dlp : {}", e))?;
+		.map_err(|_| timeout_error(l))?
+		.map_err(|e| wait_error(&e, l))?;
 
 	if !out.status.success() {
-		return Err(ytdlp_error(&String::from_utf8_lossy(&out.stderr)));
+		return Err(ytdlp_error(&String::from_utf8_lossy(&out.stderr), l));
 	}
-	serde_json::from_slice(&out.stdout).map_err(|e| format!("réponse yt-dlp illisible : {}", e))
+	serde_json::from_slice(&out.stdout)
+		.map_err(|e| tr!(l, en: format!("unreadable yt-dlp answer: {}", e), fr: format!("réponse yt-dlp illisible : {}", e)))
 }
 
-/// Extracts a readable error message from yt-dlp's standard error.
-pub fn ytdlp_error(stderr: &str) -> String {
+/// Extracts a readable error message from yt-dlp's standard error: yt-dlp's own line (kept as
+/// is, so `is_bot_check` still recognises it) followed by a hint in `l`.
+pub fn ytdlp_error(stderr: &str, l: Lang) -> String {
 	let line = stderr
 		.lines()
 		.rev()
-		.find(|l| l.contains("ERROR"))
-		.or_else(|| stderr.lines().rev().find(|l| !l.trim().is_empty()))
-		.unwrap_or("erreur inconnue")
+		.find(|line| line.contains("ERROR"))
+		.or_else(|| stderr.lines().rev().find(|line| !line.trim().is_empty()))
+		.unwrap_or(tr!(l, en: "unknown error", fr: "erreur inconnue"))
 		.trim();
 	let line = line.strip_prefix("ERROR:").unwrap_or(line).trim();
 	// The technical "(caused by ...)" detail does not help the user.
 	let line = line.split(" (caused by").next().unwrap_or(line).trim();
 	let lower = line.to_lowercase();
 	let hint = if lower.contains("sign in to confirm") || lower.contains("not a bot") {
-		" (YouTube bloque l'adresse IP du serveur : voir « YouTube refuse ce serveur » dans le README)"
+		tr!(l,
+			en: " (YouTube blocks the server's IP address: see \"YouTube blocks the bot\" in the README)",
+			fr: " (YouTube bloque l'adresse IP du serveur : voir « YouTube refuse ce serveur » dans le README)",
+		)
 	} else if lower.contains("unsupported url") {
-		" (site non pris en charge)"
+		tr!(l, en: " (site not supported)", fr: " (site non pris en charge)")
 	} else if lower.contains("private video") || lower.contains("video unavailable") {
-		" (vidéo privée ou indisponible)"
+		tr!(l, en: " (private or unavailable video)", fr: " (vidéo privée ou indisponible)")
 	} else {
 		""
 	};
@@ -376,11 +405,17 @@ fn duration_field(v: &Value) -> Option<u64> {
 /// Searches YouTube for a track and picks the result whose duration matches best
 /// (useful for Spotify tracks: avoids music videos with an intro, 10-hour versions, etc.).
 /// `prefix`: `ytsearch5` (YouTube) or `scsearch5` (SoundCloud).
-pub async fn search_best(tools: &ToolsConfig, prefix: &str, query: &str, expected: Option<u64>) -> Result<String, String> {
-	let t = search_best_info(tools, prefix, query, expected).await?;
+pub async fn search_best(
+	tools: &ToolsConfig,
+	prefix: &str,
+	query: &str,
+	expected: Option<u64>,
+	l: Lang,
+) -> Result<String, String> {
+	let t = search_best_info(tools, prefix, query, expected, l).await?;
 	match t.source {
 		Source::Url(u) => Ok(u),
-		Source::Search { .. } => Err(format!("aucun résultat pour « {} ».", query)),
+		Source::Search { .. } => Err(no_result(query, l)),
 	}
 }
 
@@ -390,15 +425,16 @@ pub async fn search_best_info(
 	prefix: &str,
 	query: &str,
 	expected: Option<u64>,
+	l: Lang,
 ) -> Result<TrackInfo, String> {
-	let json = ytdlp_json(tools, &format!("{}:{}", prefix, query), false, 5).await?;
+	let json = ytdlp_json(tools, &format!("{}:{}", prefix, query), false, 5, l).await?;
 	let mut res = parse_ytdlp(&json, query, 5);
 	if prefix.starts_with("sc") {
 		// 30-second previews of tracks reserved for SoundCloud Go+ subscribers: skip them.
 		res.tracks.retain(|t| t.duration.is_none_or(|d| d > 31));
 	}
 	res.tracks.retain(|t| matches!(t.source, Source::Url(_)));
-	pick_best(&res.tracks, expected).cloned().ok_or_else(|| format!("aucun résultat pour « {} ».", query))
+	pick_best(&res.tracks, expected).cloned().ok_or_else(|| no_result(query, l))
 }
 
 /// Detailed information about a video (`yt-dlp -J`), used to find the exact title and the
@@ -443,8 +479,8 @@ impl YtDetails {
 }
 
 /// Detailed extraction of a single video.
-pub async fn video_details(tools: &ToolsConfig, url: &str) -> Result<Value, String> {
-	ytdlp_json(tools, url, true, 1).await
+pub async fn video_details(tools: &ToolsConfig, url: &str, l: Lang) -> Result<Value, String> {
+	ytdlp_json(tools, url, true, 1, l).await
 }
 
 /// "Songs" tab of the YouTube Music search (`sp` parameter understood by yt-dlp).
@@ -493,8 +529,9 @@ pub async fn youtube_music_best(
 	tools: &ToolsConfig,
 	query: &str,
 	expected: Option<u64>,
+	l: Lang,
 ) -> Result<Option<(MusicMatch, Value)>, String> {
-	let json = ytdlp_json(tools, &ytm_search_url(query), false, YTM_CANDIDATES).await?;
+	let json = ytdlp_json(tools, &ytm_search_url(query), false, YTM_CANDIDATES, l).await?;
 	let urls: Vec<String> = json
 		.get("entries")
 		.and_then(Value::as_array)
@@ -503,7 +540,7 @@ pub async fn youtube_music_best(
 		})
 		.unwrap_or_default();
 	for url in urls {
-		let details = match ytdlp_json(tools, &url, true, 1).await {
+		let details = match ytdlp_json(tools, &url, true, 1, l).await {
 			Ok(d) => d,
 			Err(e) if is_bot_check(&e) => return Err(e),
 			Err(e) => {
@@ -527,9 +564,9 @@ pub async fn find_track(
 	query: &str,
 	expected: Option<u64>,
 	isrc: Option<&str>,
-	_l: crate::i18n::Lang,
+	l: Lang,
 ) -> Result<String, String> {
-	find_track_inner(tools, query, expected, isrc, false).await.map(|f| f.url)
+	find_track_inner(tools, query, expected, isrc, false, l).await.map(|f| f.url)
 }
 
 /// Link found for a track, with the detailed JSON of the video when known.
@@ -547,8 +584,9 @@ pub async fn find_track_detailed(
 	query: &str,
 	expected: Option<u64>,
 	isrc: Option<&str>,
+	l: Lang,
 ) -> Result<Found, String> {
-	find_track_inner(tools, query, expected, isrc, true).await
+	find_track_inner(tools, query, expected, isrc, true, l).await
 }
 
 async fn find_track_inner(
@@ -557,10 +595,11 @@ async fn find_track_inner(
 	expected: Option<u64>,
 	isrc: Option<&str>,
 	details: bool,
+	l: Lang,
 ) -> Result<Found, String> {
 	if tools.youtube_music {
 		for q in isrc.into_iter().chain(std::iter::once(query)) {
-			match youtube_music_best(tools, q, expected).await {
+			match youtube_music_best(tools, q, expected, l).await {
 				Ok(Some((m, json))) => return Ok(Found { url: m.url, json: Some(json) }),
 				Ok(None) => {}
 				Err(e) if is_bot_check(&e) => return Err(e),
@@ -568,9 +607,9 @@ async fn find_track_inner(
 			}
 		}
 	}
-	let url = search_best(tools, "ytsearch5", query, expected).await?;
+	let url = search_best(tools, "ytsearch5", query, expected, l).await?;
 	let json = if details {
-		match video_details(tools, &url).await {
+		match video_details(tools, &url, l).await {
 			Ok(j) => Some(j),
 			Err(e) => {
 				tracing::debug!("Details of {} are unreadable: {}", url, e);
@@ -662,18 +701,24 @@ pub fn soundcloud_query(q: &str) -> String {
 }
 
 /// Title of a YouTube video fetched without the player (works even when the server is blocked).
-async fn youtube_oembed(url: &str, http: &reqwest::Client) -> Result<Resolved, String> {
+async fn youtube_oembed(url: &str, http: &reqwest::Client, l: Lang) -> Result<Resolved, String> {
 	let v: Value = http
 		.get("https://www.youtube.com/oembed")
 		.query(&[("url", url), ("format", "json")])
 		.send()
 		.await
 		.and_then(|r| r.error_for_status())
-		.map_err(|e| format!("titre YouTube introuvable : {}", crate::text::error_chain(&e)))?
+		.map_err(|e| {
+			let e = crate::text::error_chain(&e);
+			tr!(l, en: format!("YouTube title not found: {}", e), fr: format!("titre YouTube introuvable : {}", e))
+		})?
 		.json()
 		.await
-		.map_err(|e| format!("titre YouTube illisible : {}", crate::text::error_chain(&e.without_url())))?;
-	let mut title = str_field(&v, "title").ok_or("titre YouTube absent")?;
+		.map_err(|e| {
+			let e = crate::text::error_chain(&e.without_url());
+			tr!(l, en: format!("unreadable YouTube title: {}", e), fr: format!("titre YouTube illisible : {}", e))
+		})?;
+	let mut title = str_field(&v, "title").ok_or(tr!(l, en: "YouTube title missing", fr: "titre YouTube absent"))?;
 	// The title often lacks the artist: prepend the channel name.
 	if let Some(author) = str_field(&v, "author_name") {
 		let author = author.trim_end_matches(" - Topic").trim_end_matches("VEVO").trim().to_string();
@@ -869,8 +914,53 @@ mod tests {
 
 	#[test]
 	fn errors() {
-		let e = ytdlp_error("WARNING: x\nERROR: [youtube] abc: Sign in to confirm you're not a bot\n");
+		let stderr = "WARNING: x\nERROR: [youtube] abc: Sign in to confirm you're not a bot\n";
+		let e = ytdlp_error(stderr, Lang::Fr);
 		assert!(e.starts_with("[youtube] abc: Sign in"));
-		assert!(e.contains("README"));
+		assert!(e.ends_with(" (YouTube bloque l'adresse IP du serveur : voir « YouTube refuse ce serveur » dans le README)"));
+		assert!(is_bot_check(&e));
+		let en = ytdlp_error(stderr, Lang::En);
+		assert_eq!(
+			en,
+			"[youtube] abc: Sign in to confirm you're not a bot (YouTube blocks the server's IP address: see \"YouTube \
+			 blocks the bot\" in the README)"
+		);
+		assert!(is_bot_check(&en), "detection does not depend on the language");
+		assert_eq!(ytdlp_error("", Lang::Fr), "erreur inconnue");
+		assert_eq!(ytdlp_error("", Lang::En), "unknown error");
+		assert_eq!(ytdlp_error("ERROR: Unsupported URL: x", Lang::Fr), "Unsupported URL: x (site non pris en charge)");
+		assert_eq!(ytdlp_error("ERROR: Unsupported URL: x", Lang::En), "Unsupported URL: x (site not supported)");
+		assert_eq!(
+			ytdlp_error("ERROR: [youtube] a: Video unavailable", Lang::En),
+			"[youtube] a: Video unavailable (private or unavailable video)"
+		);
+	}
+
+	/// English texts of this module, checked against French words.
+	#[test]
+	fn english_texts() {
+		use crate::i18n::tests::assert_english;
+		let e = std::io::Error::new(std::io::ErrorKind::NotFound, "not found");
+		let tools = ToolsConfig::default();
+		for t in [
+			no_result("daft punk", Lang::En),
+			launch_error(&tools, &e, Lang::En),
+			timeout_error(Lang::En),
+			wait_error(&e, Lang::En),
+			ytdlp_error("ERROR: [youtube] abc: Sign in to confirm you're not a bot", Lang::En),
+			ytdlp_error("ERROR: Private video", Lang::En),
+		] {
+			assert_english(&t);
+		}
+		assert_eq!(no_result("x", Lang::Fr), "aucun résultat pour « x ».");
+		assert_eq!(no_result("x", Lang::En), "no results for \"x\".");
+	}
+
+	#[tokio::test]
+	async fn empty_input() {
+		let http = reqwest::Client::new();
+		let cfg = Config::default();
+		assert_eq!(resolve("  ", &cfg, &http, Lang::Fr).await.unwrap_err(), "donne un lien ou une recherche.");
+		assert_eq!(resolve("  ", &cfg, &http, Lang::En).await.unwrap_err(), "give a link or a search.");
 	}
 }

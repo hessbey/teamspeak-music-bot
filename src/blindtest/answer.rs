@@ -5,6 +5,7 @@
 //! typos through on long names without accepting similar short words ("love" / "live").
 
 use super::meta::Answer;
+use crate::i18n::Lang;
 use crate::text::words;
 
 /// Maximum length of a guess, in characters.
@@ -241,18 +242,25 @@ pub fn answer_tokens(s: &str) -> Vec<String> {
 	result
 }
 
-/// Checks a guess before matching it. Returns its words, or the error message to show.
-pub fn check_guess(text: &str) -> Result<Vec<String>, String> {
+/// Checks a guess before matching it. Returns its words, or the error message to show (in
+/// `l`; only the message depends on the language, never the words).
+pub fn check_guess(text: &str, l: Lang) -> Result<Vec<String>, String> {
 	let text = text.trim();
 	if text.chars().count() > MAX_GUESS_CHARS {
-		return Err(format!("Réponse trop longue ({} caractères au plus).", MAX_GUESS_CHARS));
+		return Err(tr!(l,
+			en: format!("Answer too long ({} characters at most).", MAX_GUESS_CHARS),
+			fr: format!("Réponse trop longue ({} caractères au plus).", MAX_GUESS_CHARS),
+		));
 	}
 	let tokens = answer_tokens(text);
 	if tokens.is_empty() {
-		return Err("Écris une réponse.".into());
+		return Err(tr!(l, en: "Write an answer.", fr: "Écris une réponse.").into());
 	}
 	if tokens.len() > MAX_GUESS_WORDS {
-		return Err(format!("Réponse trop longue ({} mots au plus).", MAX_GUESS_WORDS));
+		return Err(tr!(l,
+			en: format!("Answer too long ({} words at most).", MAX_GUESS_WORDS),
+			fr: format!("Réponse trop longue ({} mots au plus).", MAX_GUESS_WORDS),
+		));
 	}
 	Ok(tokens)
 }
@@ -575,14 +583,19 @@ mod tests {
 
 	#[test]
 	fn guess_limits() {
-		assert_eq!(check_guess("  Get Lucky ").unwrap(), ["get", "lucky"]);
-		assert!(check_guess("   ").is_err());
-		assert!(check_guess("?!").is_err());
-		assert_eq!(check_guess(&"a".repeat(81)).unwrap_err(), "Réponse trop longue (80 caractères au plus).");
-		assert!(check_guess(&"a".repeat(80)).is_ok());
+		assert_eq!(check_guess("  Get Lucky ", Lang::Fr).unwrap(), ["get", "lucky"]);
+		assert_eq!(check_guess("  Get Lucky ", Lang::En).unwrap(), ["get", "lucky"], "same words in every language");
+		assert!(check_guess("   ", Lang::Fr).is_err());
+		assert!(check_guess("?!", Lang::Fr).is_err());
+		assert_eq!(check_guess("?!", Lang::Fr).unwrap_err(), "Écris une réponse.");
+		assert_eq!(check_guess("?!", Lang::En).unwrap_err(), "Write an answer.");
+		assert_eq!(check_guess(&"a".repeat(81), Lang::Fr).unwrap_err(), "Réponse trop longue (80 caractères au plus).");
+		assert_eq!(check_guess(&"a".repeat(81), Lang::En).unwrap_err(), "Answer too long (80 characters at most).");
+		assert!(check_guess(&"a".repeat(80), Lang::Fr).is_ok());
 		let eleven = "un deux trois quatre cinq six sept huit neuf dix onze";
-		assert_eq!(check_guess(eleven).unwrap_err(), "Réponse trop longue (10 mots au plus).");
-		assert!(check_guess("a b c d e f g h i j").is_ok());
+		assert_eq!(check_guess(eleven, Lang::Fr).unwrap_err(), "Réponse trop longue (10 mots au plus).");
+		assert_eq!(check_guess(eleven, Lang::En).unwrap_err(), "Answer too long (10 words at most).");
+		assert!(check_guess("a b c d e f g h i j", Lang::Fr).is_ok());
 		// `matches` also rejects guesses that are too long.
 		let targets = [t(Kind::Title, "Get Lucky")];
 		assert_eq!(matches("get lucky a a a a a a a a a", &targets, &[]), GuessOutcome::default());

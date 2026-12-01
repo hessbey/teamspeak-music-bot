@@ -7,6 +7,8 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::Lang;
+
 /// Name recorded for what is started from the dashboard (excluded from the people rankings).
 pub const DASHBOARD_REQUESTER: &str = "Tableau de bord";
 
@@ -361,53 +363,69 @@ pub fn compute(entries: &[Entry], now: u64, days: u64) -> StatsView {
 	}
 }
 
-fn fmt_hours(secs: u64) -> String {
+/// Long duration: "3 h 25 min" / "42 min" (en), "3 h 25" / "42 min" (fr), like the dashboard.
+fn fmt_hours(secs: u64, l: Lang) -> String {
 	let h = secs / 3600;
 	let m = (secs % 3600) / 60;
 	if h > 0 {
-		format!("{} h {:02}", h, m)
+		tr!(l, en: format!("{} h {} min", h, m), fr: format!("{} h {:02}", h, m))
 	} else {
 		format!("{} min", m)
 	}
 }
 
-/// Short summary for the `!stats` command.
-pub fn chat_summary(v: &StatsView, prefix: &str, _l: crate::i18n::Lang) -> String {
+/// Short summary for the `!stats` command, in `l`.
+pub fn chat_summary(v: &StatsView, prefix: &str, l: Lang) -> String {
 	use crate::text::escape;
 	if v.all_time.plays == 0 {
-		return format!("Aucune statistique pour l'instant : lance un titre avec {}play.", prefix);
+		return tr!(l,
+			en: format!("No statistics yet: play a track with {}play.", prefix),
+			fr: format!("Aucune statistique pour l'instant : lance un titre avec {}play.", prefix),
+		);
 	}
-	let mut out = format!(
-		"[b]Statistiques[/b] — depuis le début : {} titre(s) joué(s), {} d'écoute.\n[b]{} derniers jours :[/b] {} titre(s), {}, {} passé(s).",
-		v.all_time.plays,
-		fmt_hours(v.all_time.listened_secs),
-		v.days,
-		v.period.plays,
-		fmt_hours(v.period.listened_secs),
-		v.period.skips
+	let tracks = |n: u64| l.plural(n, "track", "tracks");
+	let mut out = tr!(l,
+		en: format!(
+			"[b]Statistics[/b] — all time: {} {} played, {} of listening.\n[b]Last {} days:[/b] {} {}, {}, {} skipped.",
+			v.all_time.plays,
+			tracks(v.all_time.plays),
+			fmt_hours(v.all_time.listened_secs, l),
+			v.days,
+			v.period.plays,
+			tracks(v.period.plays),
+			fmt_hours(v.period.listened_secs, l),
+			v.period.skips
+		),
+		fr: format!(
+			"[b]Statistiques[/b] — depuis le début : {} titre(s) joué(s), {} d'écoute.\n[b]{} derniers jours :[/b] {} titre(s), {}, {} passé(s).",
+			v.all_time.plays,
+			fmt_hours(v.all_time.listened_secs, l),
+			v.days,
+			v.period.plays,
+			fmt_hours(v.period.listened_secs, l),
+			v.period.skips
+		),
 	);
 	if !v.top_tracks.is_empty() {
-		out.push_str("\n[b]Les plus joués :[/b]");
+		out.push_str(tr!(l, en: "\n[b]Most played:[/b]", fr: "\n[b]Les plus joués :[/b]"));
 		for (i, t) in v.top_tracks.iter().take(5).enumerate() {
 			out.push_str(&format!("\n{}. {} ({}×)", i + 1, escape(&t.title), t.plays));
 		}
 	}
 	if let Some(u) = v.users.first().filter(|u| u.listened_secs > 0) {
-		out.push_str(&format!(
-			"\n[b]Plus grand auditeur :[/b] {} ({} d'écoute, {} titre(s) entendu(s))",
-			escape(&u.name),
-			fmt_hours(u.listened_secs),
-			u.tracks_heard
+		let (name, time) = (escape(&u.name), fmt_hours(u.listened_secs, l));
+		out.push_str(&tr!(l,
+			en: format!("\n[b]Top listener:[/b] {} ({} of listening, {} {} heard)", name, time, u.tracks_heard, tracks(u.tracks_heard)),
+			fr: format!("\n[b]Plus grand auditeur :[/b] {} ({} d'écoute, {} titre(s) entendu(s))", name, time, u.tracks_heard),
 		));
 	}
 	// Taken from `top_requesters`, which, unlike `users`, is not limited to the 200 biggest
 	// listeners.
 	if let Some(p) = v.top_requesters.first() {
-		out.push_str(&format!(
-			"\n[b]Plus gros DJ :[/b] {} ({} titre(s) demandé(s), {})",
-			escape(&p.name),
-			p.plays,
-			fmt_hours(p.secs)
+		let (name, time) = (escape(&p.name), fmt_hours(p.secs, l));
+		out.push_str(&tr!(l,
+			en: format!("\n[b]Top DJ:[/b] {} ({} {} requested, {})", name, p.plays, tracks(p.plays), time),
+			fr: format!("\n[b]Plus gros DJ :[/b] {} ({} titre(s) demandé(s), {})", name, p.plays, time),
 		));
 	}
 	out
@@ -504,6 +522,9 @@ mod tests {
 		let text = chat_summary(&v, "!", crate::i18n::Lang::Fr);
 		assert!(text.contains("Plus grand auditeur :[/b] Merlin (7 min d'écoute, 4 titre(s)"), "{}", text);
 		assert!(text.contains("Plus gros DJ :[/b] Arthur (2 titre(s)"), "{}", text);
+		let en = chat_summary(&v, "!", crate::i18n::Lang::En);
+		assert!(en.contains("Top listener:[/b] Merlin (7 min of listening, 4 tracks heard)"), "{}", en);
+		assert!(en.contains("Top DJ:[/b] Arthur (2 tracks requested"), "{}", en);
 	}
 
 	#[test]
@@ -604,6 +625,29 @@ mod tests {
 		assert_eq!(v.events.len(), 4);
 		assert_eq!(v.recent[0].title, "Titre B");
 		assert!(chat_summary(&v, "!", crate::i18n::Lang::Fr).contains("Les plus joués"));
+		assert!(chat_summary(&v, "!", crate::i18n::Lang::En).contains("Most played"));
+	}
+
+	#[test]
+	fn english_summary() {
+		use crate::i18n::{tests::assert_english, Lang};
+		let empty = compute(&[], 100_000_000, 30);
+		assert_eq!(chat_summary(&empty, "!", Lang::En), "No statistics yet: play a track with !play.");
+		assert_eq!(chat_summary(&empty, "!", Lang::Fr), "Aucune statistique pour l'instant : lance un titre avec !play.");
+		let now = 100_000_000;
+		let entries = vec![
+			heard(e(now - 7300, "A", "Arthur", 3725, "fini"), &[("Arthur", 3725)]),
+			e(now - 100, "B", "Lancelot", 60, "passe"),
+		];
+		let v = compute(&entries, now, 30);
+		let en = chat_summary(&v, "!", Lang::En);
+		assert_english(&en);
+		assert!(en.starts_with("[b]Statistics[/b] — all time: 2 tracks played, 1 h 3 min of listening."), "{}", en);
+		assert!(en.contains("[b]Last 30 days:[/b] 2 tracks, 1 h 3 min, 1 skipped."), "{}", en);
+		let fr = chat_summary(&v, "!", Lang::Fr);
+		assert!(fr.starts_with("[b]Statistiques[/b] — depuis le début : 2 titre(s) joué(s), 1 h 03 d'écoute."), "{}", fr);
+		assert_eq!(fmt_hours(59, Lang::En), "0 min");
+		assert_eq!(fmt_hours(3600, Lang::Fr), "1 h 00");
 	}
 
 	#[test]

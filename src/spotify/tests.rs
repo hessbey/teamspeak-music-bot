@@ -27,7 +27,7 @@ fn embed_track() {
 			"artists": [{"name": "Rick Astley"}]
 		}}}}}})
 	);
-	let r = parse_embed(&page, &Link { kind: Kind::Track, id: id.into() }, 10).unwrap();
+	let r = parse_embed(&page, &Link { kind: Kind::Track, id: id.into() }, 10, Lang::Fr).unwrap();
 	assert_eq!(r.tracks.len(), 1);
 	assert_eq!(r.tracks[0].title, "Rick Astley - Never Gonna Give You Up");
 	assert_eq!(r.tracks[0].duration, Some(214));
@@ -73,7 +73,7 @@ fn embed_playlist() {
 		]
 	});
 	let link = Link { kind: Kind::Playlist, id: "x".into() };
-	let r = parse_entity(&entity, &link, 10).unwrap();
+	let r = parse_entity(&entity, &link, 10, Lang::Fr).unwrap();
 	assert_eq!(r.collection.as_deref(), Some("Ma playlist"));
 	// Unplayable track and podcast episode are skipped.
 	assert_eq!(r.tracks.len(), 2);
@@ -82,7 +82,7 @@ fn embed_playlist() {
 	assert_eq!(r.tracks[0].meta.as_ref().unwrap().artists, ["Artiste A", "Artiste B"]);
 	assert_eq!(r.tracks[0].meta.as_ref().unwrap().track.as_deref(), Some("Titre 1"));
 	assert_eq!(r.tracks[0].link.as_deref(), Some("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"));
-	let r = parse_entity(&entity, &link, 1).unwrap();
+	let r = parse_entity(&entity, &link, 1, Lang::Fr).unwrap();
 	assert_eq!(r.tracks.len(), 1);
 	assert!(r.truncated);
 }
@@ -94,7 +94,7 @@ fn embed_album_truncated_at_100() {
 		.map(|i| json!({"uri": "spotify:track:4uLU6hMCjMI75M1A2tKUQC", "title": format!("T{}", i), "subtitle": "A"}))
 		.collect();
 	let entity = json!({"type": "album", "name": "Coffret", "trackList": list});
-	let r = parse_entity(&entity, &Link { kind: Kind::Album, id: "x".into() }, 300).unwrap();
+	let r = parse_entity(&entity, &Link { kind: Kind::Album, id: "x".into() }, 300, Lang::Fr).unwrap();
 	assert_eq!(r.tracks.len(), 100);
 	assert!(r.truncated);
 }
@@ -106,7 +106,7 @@ fn visitor_token_from_embed() {
 	assert_eq!(token, "BQ_faux_jeton_visiteur_pour_les_tests_0123456789");
 	assert_eq!(exp, Some(1_796_064_401_840));
 	// The same page still gives the name and the first tracks.
-	let r = parse_embed(html, &Link { kind: Kind::Playlist, id: "37i9dQZF1DX4UtSsGT1Sbe".into() }, 300).unwrap();
+	let r = parse_embed(html, &Link { kind: Kind::Playlist, id: "37i9dQZF1DX4UtSsGT1Sbe".into() }, 300, Lang::Fr).unwrap();
 	assert_eq!(r.collection.as_deref(), Some("All Out 80s"));
 	assert_eq!(r.tracks.len(), 3);
 	assert!(!r.truncated);
@@ -121,7 +121,7 @@ fn visitor_token_from_embed() {
 #[test]
 fn visitor_playlist_page() {
 	let v: Value = serde_json::from_str(include_str!("testdata/pathfinder_playlist.json")).unwrap();
-	let page = visitor::parse_page(&v, visitor::Op::Playlist).unwrap();
+	let page = visitor::parse_page(&v, visitor::Op::Playlist, Lang::Fr).unwrap();
 	assert_eq!(page.name.as_deref(), Some("All Out 80s"));
 	assert_eq!(page.total, Some(150));
 	assert_eq!(page.offset, Some(100));
@@ -155,9 +155,53 @@ fn visitor_playlist_page() {
 
 	let missing = json!({"data": {"playlistV2": {"__typename": "NotFound", "message": "x"}}});
 	assert_eq!(
-		visitor::parse_page(&missing, visitor::Op::Playlist).unwrap_err(),
+		visitor::parse_page(&missing, visitor::Op::Playlist, Lang::Fr).unwrap_err(),
 		"cette playlist Spotify n'existe pas ou est privée."
 	);
+	assert_eq!(
+		visitor::parse_page(&missing, visitor::Op::Playlist, Lang::En).unwrap_err(),
+		"this Spotify playlist does not exist or is private."
+	);
+}
+
+/// English errors of the public pages and the web player reader.
+#[test]
+fn english_errors() {
+	use crate::i18n::tests::assert_english;
+	let link = Link { kind: Kind::Playlist, id: "37i9dQZF1DX4UtSsGT1Sbe".into() };
+	let album = json!({"data": {"albumUnion": {"__typename": "NotFound"}}});
+	let odd = json!({"data": {"playlistV2": {"__typename": "Podcast"}}});
+	let empty = json!({"data": {"playlistV2": {"__typename": "Playlist"}}});
+	let texts = [
+		parse_embed("<html></html>", &link, 10, Lang::En).unwrap_err(),
+		parse_embed(r#"<script id="__NEXT_DATA__">{"props": {}}</script>"#, &link, 10, Lang::En).unwrap_err(),
+		parse_entity(&json!({"name": "x"}), &link, 10, Lang::En).unwrap_err(),
+		parse_entity(&json!({"name": ""}), &Link { kind: Kind::Track, id: "x".into() }, 10, Lang::En).unwrap_err(),
+		visitor::parse_page(&json!({}), visitor::Op::Playlist, Lang::En).unwrap_err(),
+		visitor::parse_page(&album, visitor::Op::Album, Lang::En).unwrap_err(),
+		visitor::parse_page(&odd, visitor::Op::Playlist, Lang::En).unwrap_err(),
+		visitor::parse_page(&empty, visitor::Op::Playlist, Lang::En).unwrap_err(),
+		embed::answered(reqwest::StatusCode::BAD_GATEWAY, Lang::En),
+		embed::unreadable("eof", Lang::En),
+	];
+	for t in &texts {
+		assert_english(t);
+	}
+	assert_eq!(texts[0], "unexpected Spotify page format (__NEXT_DATA__ missing).");
+	assert_eq!(
+		parse_embed("<html></html>", &link, 10, Lang::Fr).unwrap_err(),
+		"format de page Spotify inattendu (__NEXT_DATA__ absent)."
+	);
+	assert_eq!(embed::answered(reqwest::StatusCode::BAD_GATEWAY, Lang::Fr), "Spotify a répondu 502 Bad Gateway");
+}
+
+#[tokio::test]
+async fn podcasts_refused() {
+	let http = reqwest::Client::new();
+	let cfg = Config::default();
+	let show = Link { kind: Kind::Show, id: "x".into() };
+	assert_eq!(resolve(&show, &cfg, &http, Lang::En).await.unwrap_err(), "Spotify podcasts are not supported.");
+	assert_eq!(resolve(&show, &cfg, &http, Lang::Fr).await.unwrap_err(), "les podcasts Spotify ne sont pas pris en charge.");
 }
 
 #[test]
@@ -176,7 +220,7 @@ fn visitor_restricted_and_local() {
 			"uri": "spotify:track:4uLU6hMCjMI75M1A2tKUQC", "name": "Retiré",
 			"artists": {"items": []}, "playability": {"playable": false, "reason": "NOT_AVAILABLE"}}}}
 	]}}}});
-	let page = visitor::parse_page(&v, visitor::Op::Playlist).unwrap();
+	let page = visitor::parse_page(&v, visitor::Op::Playlist, Lang::Fr).unwrap();
 	assert_eq!((page.offset, page.total, page.items), (Some(0), Some(3), 3));
 	let titles: Vec<&str> = page.tracks.iter().map(|t| t.title.as_str()).collect();
 	assert_eq!(titles, ["Artiste - Bloqué ici", "Juice WRLD - No Hook"]);
@@ -204,7 +248,7 @@ fn visitor_album_page() {
 		{"uid": "b", "track": {"uri": "spotify:track:4uLU6hMCjMI75M1A2tKUQC", "name": "Retiré",
 			"artists": {"items": []}, "playability": {"playable": false}}}
 	]}}}});
-	let page = visitor::parse_page(&v, visitor::Op::Album).unwrap();
+	let page = visitor::parse_page(&v, visitor::Op::Album, Lang::Fr).unwrap();
 	assert_eq!(page.name.as_deref(), Some("Coffret"));
 	assert_eq!((page.total, page.items, page.tracks.len()), (Some(150), 2, 1));
 	assert_eq!(page.tracks[0].title, "Orchestre, Chef X - Concerto");
@@ -301,8 +345,8 @@ async fn spotify_live_recovery() {
 	let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap();
 	let link = parse_link("spotify:playlist:37i9dQZF1DX4UtSsGT1Sbe").unwrap();
 	visitor::force(visitor::Op::Playlist, &"1".repeat(64), "BQ_faux_jeton_refuse").await;
-	let html = embed_page(&link, &http, false).await.unwrap();
-	let r = visitor::fetch(&link, &http, 5000, &html).await.unwrap();
+	let html = embed_page(&link, &http, false, Lang::Fr).await.unwrap();
+	let r = visitor::fetch(&link, &http, 5000, &html, Lang::Fr).await.unwrap();
 	println!("after retries: {} tracks, incomplete: {}", r.tracks.len(), r.truncated);
 	// The playlist is edited by Spotify: only check that more than one page (100 tracks) came back.
 	assert!(r.tracks.len() > 100, "{} tracks", r.tracks.len());
@@ -321,7 +365,7 @@ async fn spotify_live() {
 	for id in ids.split_whitespace() {
 		let link = parse_link(&format!("spotify:{}", id)).unwrap();
 		let t = Instant::now();
-		let r = resolve(&link, &cfg, &http).await.unwrap();
+		let r = resolve(&link, &cfg, &http, Lang::Fr).await.unwrap();
 		println!(
 			"{} \"{}\": {} tracks in {:.1} s, incomplete: {}\n  first: {}\n  last: {}",
 			id,

@@ -99,16 +99,27 @@ pub fn edit_refusal(added_by: Option<&AddedBy>, l: Lang) -> String {
 }
 
 /// Refused re-import of a link already in the library.
-fn update_refusal(p: &Playlist) -> String {
+fn update_refusal(p: &Playlist, l: Lang) -> String {
 	match &p.added_by {
-		Some(a) => format!(
-			"déjà dans la bibliothèque (« {} ») : seuls les administrateurs du bot et {}, qui l'a ajoutée, peuvent la mettre à jour.",
-			p.name, a.name
+		Some(a) => tr!(l,
+			en: format!(
+				"already in the library (\"{}\"): only the bot administrators and {}, who added it, can update it.",
+				p.name, a.name
+			),
+			fr: format!(
+				"déjà dans la bibliothèque (« {} ») : seuls les administrateurs du bot et {}, qui l'a ajoutée, peuvent la mettre à jour.",
+				p.name, a.name
+			),
 		),
-		None => {
-			format!("déjà dans la bibliothèque (« {} ») : seuls les administrateurs du bot peuvent la mettre à jour.", p.name)
-		}
+		None => tr!(l,
+			en: format!("already in the library (\"{}\"): only the bot administrators can update it.", p.name),
+			fr: format!("déjà dans la bibliothèque (« {} ») : seuls les administrateurs du bot peuvent la mettre à jour.", p.name),
+		),
 	}
+}
+
+fn msg_not_found(l: Lang) -> &'static str {
+	tr!(l, en: "playlist not found.", fr: "playlist introuvable.")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -203,24 +214,34 @@ struct Data {
 
 /// New playlist refused: library full; for a member, also the last slots (kept for the
 /// administrators) and more than `MAX_MEMBER_PLAYLISTS` playlists in their name.
-fn add_refusal(data: &Data, by: &Editor) -> Option<String> {
+fn add_refusal(data: &Data, by: &Editor, l: Lang) -> Option<String> {
 	let n = data.playlists.len();
 	if n >= MAX_PLAYLISTS {
-		return Some(format!("la bibliothèque est pleine ({} playlists).", MAX_PLAYLISTS));
+		return Some(tr!(l,
+			en: format!("the library is full ({} playlists).", MAX_PLAYLISTS),
+			fr: format!("la bibliothèque est pleine ({} playlists).", MAX_PLAYLISTS),
+		));
 	}
 	if by.admin {
 		return None;
 	}
 	if n >= MAX_PLAYLISTS - ADMIN_RESERVED {
 		return Some(
-			"la bibliothèque est presque pleine : seuls les administrateurs du bot peuvent encore ajouter des playlists.".into(),
+			tr!(l,
+				en: "the library is almost full: only the bot administrators can still add playlists.",
+				fr: "la bibliothèque est presque pleine : seuls les administrateurs du bot peuvent encore ajouter des playlists.",
+			)
+			.into(),
 		);
 	}
 	let mine = data.playlists.iter().filter(|p| is_adder(by.uid.as_deref(), p.added_by.as_ref())).count();
 	if mine >= MAX_MEMBER_PLAYLISTS {
-		return Some(format!(
-			"tu as déjà ajouté {} playlists : supprimes-en une avant d'en ajouter une autre.",
-			MAX_MEMBER_PLAYLISTS
+		return Some(tr!(l,
+			en: format!("you have already added {} playlists: delete one before adding another.", MAX_MEMBER_PLAYLISTS),
+			fr: format!(
+				"tu as déjà ajouté {} playlists : supprimes-en une avant d'en ajouter une autre.",
+				MAX_MEMBER_PLAYLISTS
+			),
 		));
 	}
 	None
@@ -308,12 +329,19 @@ pub fn source_of_track(t: &TrackInfo) -> &'static str {
 
 /// Refuses an update that would make a playlist shrink sharply (partial result from a struggling
 /// site): better to keep the old list than to lose tracks without noticing.
-fn check_not_shrunk(old: usize, new: usize) -> Result<(), String> {
+fn check_not_shrunk(old: usize, new: usize, l: Lang) -> Result<(), String> {
 	if old > 5 && new < old / 2 {
-		return Err(format!(
-			"la source n'a renvoyé que {} titre(s) sur {} : mise à jour annulée par précaution (réessaie plus tard, \
-			 ou supprime puis réimporte la playlist si elle a vraiment rétréci).",
-			new, old
+		return Err(tr!(l,
+			en: format!(
+				"the source returned only {} of {} tracks: update cancelled as a precaution (try again later, \
+				 or delete and import the playlist again if it really got shorter).",
+				new, old
+			),
+			fr: format!(
+				"la source n'a renvoyé que {} titre(s) sur {} : mise à jour annulée par précaution (réessaie plus tard, \
+				 ou supprime puis réimporte la playlist si elle a vraiment rétréci).",
+				new, old
+			),
 		));
 	}
 	Ok(())
@@ -321,12 +349,19 @@ fn check_not_shrunk(old: usize, new: usize) -> Result<(), String> {
 
 /// Refuses to replace a playlist with a partially read list (struggling site) shorter than the
 /// one already saved: retrying later will fetch it in full.
-fn check_complete(old: usize, new: usize, in_part: bool) -> Result<(), String> {
+fn check_complete(old: usize, new: usize, in_part: bool, l: Lang) -> Result<(), String> {
 	if in_part && new < old {
-		return Err(format!(
-			"la source n'a pu être lue qu'en partie ({} titre(s) sur les {} enregistrés) : mise à jour annulée, \
-			 l'ancienne liste est gardée. Réessaie plus tard.",
-			new, old
+		return Err(tr!(l,
+			en: format!(
+				"the source could only be read in part ({} of the {} saved tracks): update cancelled, \
+				 the old list is kept. Try again later.",
+				new, old
+			),
+			fr: format!(
+				"la source n'a pu être lue qu'en partie ({} titre(s) sur les {} enregistrés) : mise à jour annulée, \
+				 l'ancienne liste est gardée. Réessaie plus tard.",
+				new, old
+			),
 		));
 	}
 	Ok(())
@@ -378,10 +413,12 @@ pub fn canonical_url(url: &str) -> String {
 	url.split('#').next().unwrap_or(url).to_string()
 }
 
-fn clean_name(name: &str) -> String {
+/// Name saved for a playlist (control characters removed, 100 characters at most); an empty
+/// name gets a default one in `l` (the language of whoever names it).
+fn clean_name(name: &str, l: Lang) -> String {
 	let n: String = name.chars().filter(|c| !c.is_control()).collect();
 	let n = n.trim();
-	let n = if n.is_empty() { "Playlist sans nom" } else { n };
+	let n = if n.is_empty() { tr!(l, en: "Untitled playlist", fr: "Playlist sans nom") } else { n };
 	crate::text::truncate(n, 100)
 }
 
@@ -439,8 +476,8 @@ impl Library {
 	}
 
 	/// Reason for refusing to add a new playlist for `by`, or `None`.
-	pub fn add_refusal(&self, by: &Editor, _l: Lang) -> Option<String> {
-		add_refusal(&self.data.lock().unwrap(), by)
+	pub fn add_refusal(&self, by: &Editor, l: Lang) -> Option<String> {
+		add_refusal(&self.data.lock().unwrap(), by, l)
 	}
 
 	/// Playlist imported from this link (canonical form).
@@ -453,35 +490,38 @@ impl Library {
 
 	/// Saves a playlist imported by `by`. If this link was already imported, the playlist is
 	/// updated, provided `by` may edit it. Returns the summary and `true` if it was just created.
-	pub fn import(&self, url: &str, name: Option<&str>, res: Resolved, by: &Editor, _l: Lang) -> Result<(Summary, bool), String> {
+	pub fn import(&self, url: &str, name: Option<&str>, res: Resolved, by: &Editor, l: Lang) -> Result<(Summary, bool), String> {
 		if res.tracks.is_empty() {
-			return Err("aucun titre trouvé.".into());
+			return Err(tr!(l, en: "no tracks found.", fr: "aucun titre trouvé.").into());
 		}
 		let in_part = res.read_in_part(MAX_TRACKS);
 		let mut tracks = res.tracks;
 		tracks.truncate(MAX_TRACKS);
-		let name = clean_name(name.filter(|n| !n.trim().is_empty()).or(res.collection.as_deref()).unwrap_or_else(|| {
-			if tracks.len() == 1 {
-				&tracks[0].title
-			} else {
-				"Playlist importée"
-			}
-		}));
+		let name = clean_name(
+			name.filter(|n| !n.trim().is_empty()).or(res.collection.as_deref()).unwrap_or_else(|| {
+				if tracks.len() == 1 {
+					&tracks[0].title
+				} else {
+					tr!(l, en: "Imported playlist", fr: "Playlist importée")
+				}
+			}),
+			l,
+		);
 		let mut data = self.data.lock().unwrap();
 		let t = now();
 		if let Some(p) = data.playlists.iter_mut().find(|p| !url.is_empty() && p.source_url == url) {
 			if !by.may_edit(p.added_by.as_ref()) {
-				return Err(update_refusal(p));
+				return Err(update_refusal(p, l));
 			}
-			check_complete(p.tracks.len(), tracks.len(), in_part)?;
-			check_not_shrunk(p.tracks.len(), tracks.len())?;
+			check_complete(p.tracks.len(), tracks.len(), in_part, l)?;
+			check_not_shrunk(p.tracks.len(), tracks.len(), l)?;
 			p.tracks = tracks;
 			p.updated_at = t;
 			let s = p.summary().seen_by(by.uid.as_deref());
 			self.save(&data);
 			return Ok((s, false));
 		}
-		if let Some(e) = add_refusal(&data, by) {
+		if let Some(e) = add_refusal(&data, by, l) {
 			return Err(e);
 		}
 		let p = Playlist {
@@ -501,14 +541,18 @@ impl Library {
 	}
 
 	/// Replaces the tracks of a playlist (resync).
-	pub fn replace_tracks(&self, id: &str, res: Resolved, _l: Lang) -> Result<Summary, String> {
+	pub fn replace_tracks(&self, id: &str, res: Resolved, l: Lang) -> Result<Summary, String> {
 		if res.tracks.is_empty() {
-			return Err("la source ne contient plus aucun titre lisible.".into());
+			return Err(tr!(l,
+				en: "the source no longer has any readable track.",
+				fr: "la source ne contient plus aucun titre lisible.",
+			)
+			.into());
 		}
 		let mut data = self.data.lock().unwrap();
-		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or("playlist introuvable.")?;
-		check_complete(p.tracks.len(), res.tracks.len(), res.read_in_part(MAX_TRACKS))?;
-		check_not_shrunk(p.tracks.len(), res.tracks.len())?;
+		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or(msg_not_found(l))?;
+		check_complete(p.tracks.len(), res.tracks.len(), res.read_in_part(MAX_TRACKS), l)?;
+		check_not_shrunk(p.tracks.len(), res.tracks.len(), l)?;
 		p.tracks = res.tracks;
 		p.tracks.truncate(MAX_TRACKS);
 		p.updated_at = now();
@@ -517,19 +561,19 @@ impl Library {
 		Ok(s)
 	}
 
-	pub fn rename(&self, id: &str, name: &str, _l: Lang) -> Result<Summary, String> {
+	pub fn rename(&self, id: &str, name: &str, l: Lang) -> Result<Summary, String> {
 		let mut data = self.data.lock().unwrap();
-		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or("playlist introuvable.")?;
-		p.name = clean_name(name);
+		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or(msg_not_found(l))?;
+		p.name = clean_name(name, l);
 		p.updated_at = now();
 		let s = p.summary();
 		self.save(&data);
 		Ok(s)
 	}
 
-	pub fn delete(&self, id: &str, _l: Lang) -> Result<String, String> {
+	pub fn delete(&self, id: &str, l: Lang) -> Result<String, String> {
 		let mut data = self.data.lock().unwrap();
-		let pos = data.playlists.iter().position(|p| p.id == id).ok_or("playlist introuvable.")?;
+		let pos = data.playlists.iter().position(|p| p.id == id).ok_or(msg_not_found(l))?;
 		let p = data.playlists.remove(pos);
 		self.save(&data);
 		Ok(p.name)
@@ -628,10 +672,10 @@ mod tests {
 
 	#[test]
 	fn shrink_guard() {
-		assert!(check_not_shrunk(100, 100).is_ok());
-		assert!(check_not_shrunk(100, 60).is_ok());
-		assert!(check_not_shrunk(100, 1).is_err());
-		assert!(check_not_shrunk(4, 1).is_ok());
+		assert!(check_not_shrunk(100, 100, Lang::Fr).is_ok());
+		assert!(check_not_shrunk(100, 60, Lang::Fr).is_ok());
+		assert!(check_not_shrunk(100, 1, Lang::Fr).is_err());
+		assert!(check_not_shrunk(4, 1, Lang::Fr).is_ok());
 	}
 
 	fn member(uid: &str, name: &str) -> Editor {
@@ -876,6 +920,78 @@ mod tests {
 		assert_eq!(source_of("https://soundcloud.com/a/sets/b"), "soundcloud");
 		assert_eq!(source_of("https://example.com/a.mp3"), "autre");
 	}
+
+	/// English texts: the main refusals and messages, checked against French words.
+	#[test]
+	fn english_texts() {
+		use crate::i18n::tests::assert_english;
+		let (dir, path) = temp_path();
+		let lib = Library::load(&path);
+		let url = "https://www.youtube.com/playlist?list=PLen";
+		let arthur = member("u1", "Arthur");
+		lib.import(url, None, resolved(&["a", "b"]), &arthur, Lang::En).unwrap();
+		let e = lib.import(url, None, resolved(&["c"]), &member("u2", "Perceval"), Lang::En).unwrap_err();
+		assert_eq!(
+			e,
+			"already in the library (\"Taverne\"): only the bot administrators and Arthur, who added it, can update it."
+		);
+		let (q, _) = lib.import("", Some("  "), resolved(&["x", "y"]), &Editor::owner(), Lang::En).unwrap();
+		assert_eq!(q.name, "Taverne");
+		let none = Resolved { collection: None, ..resolved(&["x", "y"]) };
+		let (unnamed, _) = lib.import("", None, none, &Editor::owner(), Lang::En).unwrap();
+		assert_eq!(unnamed.name, "Imported playlist");
+		assert_eq!(lib.rename(&unnamed.id, " ", Lang::En).unwrap().name, "Untitled playlist");
+		assert_eq!(lib.rename(&unnamed.id, " ", Lang::Fr).unwrap().name, "Playlist sans nom");
+		assert_eq!(lib.delete("missing", Lang::En).unwrap_err(), "playlist not found.");
+		assert_eq!(lib.delete("missing", Lang::Fr).unwrap_err(), "playlist introuvable.");
+		let ok = ImportResult {
+			url: url.into(),
+			ok: true,
+			created: true,
+			truncated: false,
+			partial: false,
+			playlist: Some(q.clone()),
+			error: None,
+		};
+		let failed = ImportResult::failed("https://x.example".into(), e.clone());
+		let en = import_message(&[ok, failed], Lang::En);
+		assert!(en.starts_with("[b]Imported[/b] \"Taverne\": 2 tracks."), "{}", en);
+		let mut texts = vec![
+			en,
+			import_message(&[], Lang::En),
+			e,
+			check_not_shrunk(100, 1, Lang::En).unwrap_err(),
+			check_complete(150, 100, true, Lang::En).unwrap_err(),
+			incomplete_note(true, true, Lang::En),
+			incomplete_note(true, false, Lang::En),
+			edit_refusal(Some(&AddedBy { uid: "u1".into(), name: "Arthur".into() }), Lang::En),
+			check_link_count(&arthur, 9, Lang::En).unwrap_err(),
+			msg_import_busy(Lang::En).into(),
+			msg_import_running(Lang::En).into(),
+		];
+		let mut full = Data::default();
+		for i in 0..MAX_PLAYLISTS {
+			full.playlists.push(Playlist {
+				id: i.to_string(),
+				name: "P".into(),
+				source_url: String::new(),
+				source: "file".into(),
+				imported_at: 0,
+				updated_at: 0,
+				tracks: Vec::new(),
+				added_by: Some(AddedBy { uid: "u1".into(), name: "Arthur".into() }),
+			});
+		}
+		texts.push(add_refusal(&full, &arthur, Lang::En).unwrap());
+		full.playlists.truncate(MAX_PLAYLISTS - ADMIN_RESERVED);
+		texts.push(add_refusal(&full, &arthur, Lang::En).unwrap());
+		full.playlists.truncate(MAX_MEMBER_PLAYLISTS);
+		texts.push(add_refusal(&full, &arthur, Lang::En).unwrap());
+		for t in &texts {
+			assert_english(t);
+		}
+		let _ = std::fs::remove_dir_all(&dir);
+	}
 }
 
 // ---------- Import (dashboard and chat) ----------
@@ -929,14 +1045,14 @@ pub async fn import_urls(
 			continue;
 		}
 		if !crate::resolve::is_url(&url) && !url.to_ascii_lowercase().starts_with("spotify:") {
-			out.push(ImportResult::failed(url, "ce n'est pas un lien.".into()));
+			out.push(ImportResult::failed(url, tr!(l, en: "this is not a link.", fr: "ce n'est pas un lien.").into()));
 			continue;
 		}
 		let url = canonical_url(&url);
 		// Link already imported by someone else, or no room left for a new playlist: refused
 		// without querying the site.
 		let refusal = match lib.by_url(&url) {
-			Some(p) => (!by.may_edit(p.added_by.as_ref())).then(|| update_refusal(&p)),
+			Some(p) => (!by.may_edit(p.added_by.as_ref())).then(|| update_refusal(&p, l)),
 			None => lib.add_refusal(by, l),
 		};
 		if let Some(e) = refusal {
@@ -981,9 +1097,13 @@ pub async fn sync(
 	lib: &Library,
 	l: Lang,
 ) -> Result<Synced, String> {
-	let p = lib.get(id).ok_or("playlist introuvable.")?;
+	let p = lib.get(id).ok_or(msg_not_found(l))?;
 	if p.source_url.is_empty() {
-		return Err("cette playlist n'a pas de lien d'origine (créée depuis la file d'attente).".into());
+		return Err(tr!(l,
+			en: "this playlist has no original link (created from the queue).",
+			fr: "cette playlist n'a pas de lien d'origine (créée depuis la file d'attente).",
+		)
+		.into());
 	}
 	let res = crate::resolve::resolve(&p.source_url, &import_config(cfg), http, l).await?;
 	let (truncated, partial) = (res.truncated, res.read_in_part(MAX_TRACKS));
@@ -996,20 +1116,36 @@ pub fn import_message(results: &[ImportResult], l: Lang) -> String {
 	let mut lines = Vec::new();
 	for r in results {
 		match (&r.playlist, &r.error) {
-			(Some(p), _) => lines.push(format!(
-				"[b]{}[/b] « {} » : {} titre(s).{}",
-				if r.created { "Importée" } else { "Mise à jour" },
-				escape(&p.name),
-				p.count,
-				incomplete_note(r.truncated, r.partial, l)
-			)),
+			(Some(p), _) => {
+				let (name, note) = (escape(&p.name), incomplete_note(r.truncated, r.partial, l));
+				lines.push(tr!(l,
+					en: format!(
+						"[b]{}[/b] \"{}\": {} {}.{}",
+						if r.created { "Imported" } else { "Updated" },
+						name,
+						p.count,
+						l.plural(p.count as u64, "track", "tracks"),
+						note
+					),
+					fr: format!(
+						"[b]{}[/b] « {} » : {} titre(s).{}",
+						if r.created { "Importée" } else { "Mise à jour" },
+						name,
+						p.count,
+						note
+					),
+				))
+			}
 			// The reason may quote a playlist name or a nickname: it is escaped too.
-			(None, Some(e)) => lines.push(format!("[color=red]Échec[/color] {} : {}", escape(&r.url), escape(e))),
+			(None, Some(e)) => lines.push(tr!(l,
+				en: format!("[color=red]Failed[/color] {}: {}", escape(&r.url), escape(e)),
+				fr: format!("[color=red]Échec[/color] {} : {}", escape(&r.url), escape(e)),
+			)),
 			_ => {}
 		}
 	}
 	if lines.is_empty() {
-		"Aucun lien à importer.".into()
+		tr!(l, en: "No link to import.", fr: "Aucun lien à importer.").into()
 	} else {
 		lines.join("\n")
 	}

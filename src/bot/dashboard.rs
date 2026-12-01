@@ -341,7 +341,7 @@ impl Bot {
 			s.listening = self.listening.clone();
 		}
 		if self.player.is_blind() || brief.is_some() {
-			mask_for_blind(&mut s, brief.as_ref(), &self.player);
+			mask_for_blind(&mut s, brief.as_ref(), &self.player, self.cfg.lang());
 		}
 		s.blindtest = brief;
 		*self.snapshot.write().unwrap() = s;

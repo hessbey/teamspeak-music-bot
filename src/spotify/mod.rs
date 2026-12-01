@@ -18,6 +18,7 @@ use serde_json::Value;
 use tokio::sync::Mutex;
 
 use crate::config::Config;
+use crate::i18n::Lang;
 use crate::resolve::{Resolved, Source, TrackInfo, TrackMeta};
 
 mod api;
@@ -98,13 +99,11 @@ pub fn is_short_link(s: &str) -> bool {
 	l.starts_with("https://spotify.link/") || l.starts_with("http://spotify.link/") || l.starts_with("https://spotify.app.link/")
 }
 
-pub async fn expand_short_link(s: &str, http: &reqwest::Client) -> Result<Link, String> {
-	let resp = http
-		.get(s.trim())
-		.header("User-Agent", USER_AGENT)
-		.send()
-		.await
-		.map_err(|e| format!("lien Spotify injoignable : {}", crate::text::error_chain(&e)))?;
+pub async fn expand_short_link(s: &str, http: &reqwest::Client, l: Lang) -> Result<Link, String> {
+	let resp = http.get(s.trim()).header("User-Agent", USER_AGENT).send().await.map_err(|e| {
+		let e = crate::text::error_chain(&e);
+		tr!(l, en: format!("Spotify link unreachable: {}", e), fr: format!("lien Spotify injoignable : {}", e))
+	})?;
 	if let Some(l) = parse_link(resp.url().as_str()) {
 		return Ok(l);
 	}
@@ -112,14 +111,19 @@ pub async fn expand_short_link(s: &str, http: &reqwest::Client) -> Result<Link, 
 	static IN_PAGE: OnceLock<Regex> = OnceLock::new();
 	let re = IN_PAGE
 		.get_or_init(|| Regex::new(r"open\.spotify\.com/(track|album|playlist|artist|episode|show)/([A-Za-z0-9]{22})").unwrap());
-	re.captures(&body)
-		.and_then(|c| Some(Link { kind: Kind::from_str(&c[1])?, id: c[2].to_string() }))
-		.ok_or_else(|| "impossible de lire ce lien Spotify raccourci.".to_string())
+	re.captures(&body).and_then(|c| Some(Link { kind: Kind::from_str(&c[1])?, id: c[2].to_string() })).ok_or_else(|| {
+		tr!(l, en: "could not read this short Spotify link.", fr: "impossible de lire ce lien Spotify raccourci.").to_string()
+	})
 }
 
-pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client) -> Result<Resolved, String> {
+/// Tracks of a Spotify link. Errors are written in `l`.
+pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client, l: Lang) -> Result<Resolved, String> {
 	if matches!(link.kind, Kind::Episode | Kind::Show) {
-		return Err("les podcasts Spotify ne sont pas pris en charge.".into());
+		return Err(tr!(l,
+			en: "Spotify podcasts are not supported.",
+			fr: "les podcasts Spotify ne sont pas pris en charge.",
+		)
+		.into());
 	}
 	let max = cfg.bot.max_playlist;
 	let has_key = !cfg.spotify.client_id.is_empty() && !cfg.spotify.client_secret.is_empty();
@@ -130,14 +134,14 @@ pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client) -> Resul
 	// owner's playlists, reading without a key is more reliable).
 	let key_first = has_key && link.kind != Kind::Playlist;
 	if key_first {
-		if let Some(r) = by_api(link, cfg, http, max, 0).await {
+		if let Some(r) = by_api(link, cfg, http, max, 0, l).await {
 			return Ok(r);
 		}
 	}
 
-	let html = embed_page(link, http, false).await;
+	let html = embed_page(link, http, false, l).await;
 	let mut parsed = match &html {
-		Ok(h) => parse_embed(h, link, max),
+		Ok(h) => parse_embed(h, link, max, l),
 		Err(e) => Err(e.clone()),
 	};
 
@@ -151,7 +155,7 @@ pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client) -> Resul
 			Err(_) => true,
 		};
 		if needed {
-			match visitor::fetch(link, http, max, h).await {
+			match visitor::fetch(link, http, max, h, l).await {
 				Ok(mut r) if !r.tracks.is_empty() => {
 					if let Some(name) = parsed.as_ref().ok().and_then(|p| p.collection.clone()) {
 						r.collection = Some(name);
@@ -160,8 +164,8 @@ pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client) -> Resul
 				}
 				// List read to the end without a single track (only podcasts, for example): the
 				// public page will not give more.
-				Ok(r) if !r.truncated => parsed = Err(NO_TRACK.to_string()),
-				Ok(_) => full_err = Some(NO_TRACK.to_string()),
+				Ok(r) if !r.truncated => parsed = Err(no_track(l).to_string()),
+				Ok(_) => full_err = Some(no_track(l).to_string()),
 				Err(e) => full_err = Some(e),
 			}
 		}
@@ -183,35 +187,37 @@ pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client) -> Resul
 		Ok(r) if !r.tracks.is_empty() => {
 			// Full read failed: last resort, the official API if a key is configured.
 			if has_key && !key_first && full && r.tracks.len() < max {
-				if let Some(a) = by_api(link, cfg, http, max, r.tracks.len()).await {
+				if let Some(a) = by_api(link, cfg, http, max, r.tracks.len(), l).await {
 					return Ok(a);
 				}
 			}
 			return Ok(r);
 		}
-		Ok(_) => NO_TRACK.to_string(),
+		Ok(_) => no_track(l).to_string(),
 		// The public page of a missing list does not say why; the full read does.
 		Err(e) => full_err.unwrap_or(e),
 	};
 	if has_key && !key_first {
-		if let Some(r) = by_api(link, cfg, http, max, 0).await {
+		if let Some(r) = by_api(link, cfg, http, max, 0, l).await {
 			return Ok(r);
 		}
 	}
 	if link.kind == Kind::Track && embed_failed {
 		// Last resort for a single track: the public oEmbed endpoint (title only).
 		tracing::warn!("Spotify page: {}; trying oEmbed", err);
-		return oembed_track(link, http).await.map_err(|e2| format!("{} / {}", err, e2));
+		return oembed_track(link, http, l).await.map_err(|e2| format!("{} / {}", err, e2));
 	}
 	Err(err)
 }
 
-const NO_TRACK: &str = "aucun titre lisible dans ce lien Spotify.";
+fn no_track(l: Lang) -> &'static str {
+	tr!(l, en: "no readable track in this Spotify link.", fr: "aucun titre lisible dans ce lien Spotify.")
+}
 
 /// Result of the official API if it brings more than `than` tracks (otherwise the reason is
 /// logged).
-async fn by_api(link: &Link, cfg: &Config, http: &reqwest::Client, max: usize, than: usize) -> Option<Resolved> {
-	match api::resolve(link, cfg, http, max).await {
+async fn by_api(link: &Link, cfg: &Config, http: &reqwest::Client, max: usize, than: usize, l: Lang) -> Option<Resolved> {
+	match api::resolve(link, cfg, http, max, l).await {
 		Ok(r) if r.tracks.len() > than => Some(r),
 		Ok(r) if r.tracks.is_empty() => {
 			tracing::warn!("Spotify API: no track for {}", link.url());

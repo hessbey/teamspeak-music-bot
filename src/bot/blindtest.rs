@@ -47,7 +47,8 @@ impl Bot {
 						let job = prepare::prepare(candidate, tools, round_secs, reveal_secs, tmp, game, slot);
 						let result = match time::timeout(PREPARE_TIMEOUT, job).await {
 							Ok(r) => r,
-							Err(_) => Err("préparation trop longue".to_string()),
+							// Only logged (debug level), like every preparation error.
+							Err(_) => Err("preparation took too long".to_string()),
 						};
 						let _ = tx.send(Internal::BlindPrepared { game, slot, result });
 					});
@@ -121,7 +122,8 @@ impl Bot {
 	/// Bot shutting down during a game: the result is recorded right away, then the interrupted
 	/// track is put back so that `stop()` records it with the right number of seconds.
 	pub(super) fn end_blind_for_shutdown(&mut self, con: Option<&mut Connection>) {
-		let fx = self.blind.lock().abort("Arrêt du bot.", Instant::now(), now_ms());
+		let reason = tr!(self.lang(), en: "The bot is shutting down.", fr: "Arrêt du bot.");
+		let fx = self.blind.lock().abort(reason, Instant::now(), now_ms());
 		self.blind_effects(con, fx, true);
 		self.player.abandon_blind();
 	}
@@ -144,10 +146,10 @@ impl Bot {
 
 /// During a blind test, nothing reveals the excerpt or the set-aside queue (which may contain
 /// the tracks of the playlist being played): only the number of tracks and their duration stay visible.
-pub(super) fn mask_for_blind(s: &mut Snapshot, brief: Option<&Brief>, player: &Player) {
+/// `l`: bot language (the Snapshot is shared by every viewer).
+pub(super) fn mask_for_blind(s: &mut Snapshot, brief: Option<&Brief>, player: &Player, l: Lang) {
 	let title = match brief {
-		Some(b) if b.phase == "lobby" => "Blind test — salle d'attente".to_string(),
-		Some(b) => format!("Blind test — manche {}/{}", b.round, b.rounds),
+		Some(b) => format!("Blind test — {}", b.stage(l)),
 		None => "Blind test".to_string(),
 	};
 	s.current =
@@ -192,20 +194,91 @@ pub(super) fn refused_during_game(cmd: &WebCmd, l: Lang) -> Option<&'static str>
 /// Reply to a TeamSpeak command during a blind test; `waiting`: tracks that will resume
 /// afterwards. `None`: the command is handled normally (volume, import, statistics…).
 pub(super) fn blind_command_reply(cmd: &str, brief: &Brief, waiting: usize, l: Lang) -> Option<String> {
-	let stage = brief.stage();
+	let stage = brief.stage(l);
 	if is_cmd(&[CMD_PLAY, CMD_PLAYNEXT, CMD_PLAYLIST], cmd) {
-		Some(format!("[color=orange]Blind test en cours[/color] ({}) : les demandes reprendront à la fin de la partie.", stage))
+		Some(tr!(l,
+			en: format!("[color=orange]Blind test running[/color] ({}): requests will resume after the game.", stage),
+			fr: format!(
+				"[color=orange]Blind test en cours[/color] ({}) : les demandes reprendront à la fin de la partie.",
+				stage
+			),
+		))
 	} else if is_cmd(&[CMD_SKIP, CMD_PAUSE, CMD_RESUME, CMD_STOP, CMD_CLEAR, CMD_SHUFFLE, CMD_REMOVE, CMD_LOOP, CMD_JOIN], cmd) {
 		Some(
-			"[color=orange]Blind test en cours[/color] : la partie se pilote depuis le tableau de bord (page Blind test).".into(),
+			tr!(l,
+				en: "[color=orange]Blind test running[/color]: the game is run from the dashboard (Blind test page).",
+				fr: "[color=orange]Blind test en cours[/color] : la partie se pilote depuis le tableau de bord (page Blind test).",
+			)
+			.into(),
 		)
 	} else if CMD_NP.contains(&cmd) {
-		Some(format!("Blind test en cours : {}. Réponds sur le tableau de bord (page Blind test).", stage))
+		Some(tr!(l,
+			en: format!("Blind test running: {}. Answer on the dashboard (Blind test page).", stage),
+			fr: format!("Blind test en cours : {}. Réponds sur le tableau de bord (page Blind test).", stage),
+		))
 	} else if CMD_QUEUE.contains(&cmd) {
-		Some(format!("Blind test en cours ({}) : {} titre(s) reprendront ensuite.", stage, waiting))
+		Some(tr!(l,
+			en: format!(
+				"Blind test running ({}): {} {} will resume afterwards.",
+				stage,
+				waiting,
+				l.plural(waiting as u64, "track", "tracks")
+			),
+			fr: format!("Blind test en cours ({}) : {} titre(s) reprendront ensuite.", stage, waiting),
+		))
 	} else if CMD_LYRICS.contains(&cmd) {
 		Some(blind::msg_no_lyrics(l).into())
 	} else {
 		None
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::i18n::tests::assert_english;
+
+	fn brief(phase: &'static str, round: u32) -> Brief {
+		Brief { phase, round, rounds: 10, launcher: "Arthur".into(), players: 2, playlists: vec![], round_secs: 30 }
+	}
+
+	/// Chat replies during a game, in English.
+	#[test]
+	fn english_replies() {
+		let b = brief("round", 3);
+		let reply = |cmd: &str, waiting: usize| blind_command_reply(cmd, &b, waiting, Lang::En).unwrap();
+		assert_eq!(
+			reply(CMD_PLAY[0], 0),
+			"[color=orange]Blind test running[/color] (round 3/10): requests will resume after the game."
+		);
+		assert_eq!(
+			reply(CMD_SKIP[0], 0),
+			"[color=orange]Blind test running[/color]: the game is run from the dashboard (Blind test page)."
+		);
+		assert_eq!(reply(CMD_NP[0], 0), "Blind test running: round 3/10. Answer on the dashboard (Blind test page).");
+		assert_eq!(reply(CMD_QUEUE[0], 12), "Blind test running (round 3/10): 12 tracks will resume afterwards.");
+		assert_eq!(reply(CMD_QUEUE[0], 1), "Blind test running (round 3/10): 1 track will resume afterwards.");
+		assert_eq!(reply(CMD_LYRICS[0], 0), "No lyrics during a blind test.");
+		let lobby = blind_command_reply(CMD_PLAY[0], &brief("lobby", 0), 0, Lang::En).unwrap();
+		assert_eq!(lobby, "[color=orange]Blind test running[/color] (lobby): requests will resume after the game.");
+		for c in [CMD_PLAY[0], CMD_SKIP[0], CMD_NP[0], CMD_QUEUE[0], CMD_LYRICS[0]] {
+			assert_english(&reply(c, 2));
+		}
+		assert_english(&lobby);
+	}
+
+	/// The masked state uses the language it is given (the bot language).
+	#[test]
+	fn english_mask() {
+		let (tx, _rx) = mpsc::unbounded_channel();
+		let mut player = Player::new(crate::config::AudioConfig::default(), crate::config::ToolsConfig::default(), tx).unwrap();
+		player.begin_blind();
+		let mut s = Snapshot::default();
+		mask_for_blind(&mut s, Some(&brief("round", 3)), &player, Lang::En);
+		assert_eq!(s.current.as_ref().unwrap().title, "Blind test — round 3/10");
+		mask_for_blind(&mut s, Some(&brief("lobby", 0)), &player, Lang::En);
+		assert_eq!(s.current.as_ref().unwrap().title, "Blind test — lobby");
+		mask_for_blind(&mut s, Some(&brief("lobby", 0)), &player, Lang::Fr);
+		assert_eq!(s.current.as_ref().unwrap().title, "Blind test — salle d'attente");
 	}
 }

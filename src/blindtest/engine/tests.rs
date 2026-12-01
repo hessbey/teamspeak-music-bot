@@ -73,7 +73,8 @@ struct T {
 impl T {
 	fn new() -> Self {
 		let now = Instant::now();
-		// The engine speaks French in these tests (texts not translated yet are French).
+		// The engine speaks French in these tests: they check the French texts byte for byte
+		// (`english_game` covers English).
 		let mut e = Engine::default();
 		e.set_lang(Lang::Fr);
 		Self {
@@ -224,7 +225,7 @@ fn full_game() {
 	assert!(t.says()[0].starts_with("[b]Blind test dans 2 minutes ![/b] 2 manche(s) de 30 s, lancé par Arthur."));
 	assert_eq!(t.phase(), "lobby");
 	let b = t.e.brief().unwrap();
-	assert_eq!((b.phase, b.round, b.rounds, b.players, b.stage()), ("lobby", 0, 2, 1, "salle d'attente".to_string()));
+	assert_eq!((b.phase, b.round, b.rounds, b.players, b.stage(Lang::Fr)), ("lobby", 0, 2, 1, "salle d'attente".to_string()));
 	t.serve();
 	t.tick();
 	assert!(t.poll(&arthur()).first_ready);
@@ -235,7 +236,7 @@ fn full_game() {
 	t.run(3_000, &[arthur()]);
 	assert_eq!(t.phase(), "round");
 	assert!(t.has(|f| matches!(f, Effect::StartExcerpt { .. })));
-	assert_eq!(t.e.brief().unwrap().stage(), "manche 1/2");
+	assert_eq!(t.e.brief().unwrap().stage(Lang::Fr), "manche 1/2");
 	t.take();
 	// Ends when time runs out.
 	t.run(30_000, &[arthur()]);
@@ -574,7 +575,7 @@ fn launcher_absence() {
 	t.run(1_100, &[merlin()]);
 	let v = t.poll(&merlin());
 	assert!(v.can_control);
-	assert!(v.feed.iter().any(|f| f.text == MSG_LAUNCHER_GONE));
+	assert!(v.feed.iter().any(|f| f.text == msg_launcher_gone(Lang::Fr)));
 	let (now, wall) = (t.now, t.wall());
 	assert!(t.e.skip(&actor(merlin(), false, false), &SkipAt::default(), now, wall, Lang::Fr).is_ok());
 	// The launcher comes back.
@@ -827,11 +828,137 @@ fn locks_and_brief() {
 
 #[test]
 fn formatting() {
-	assert_eq!(fmt_points(1240), "1 240");
-	assert_eq!(fmt_points(980), "980");
-	assert_eq!(fmt_points(1_000_000), "1 000 000");
-	assert_eq!(fmt_wait(120), "2 minutes");
-	assert_eq!(fmt_wait(60), "1 minute");
-	assert_eq!(fmt_wait(30), "30 secondes");
-	assert_eq!(fmt_wait(90), "1 min 30");
+	assert_eq!(fmt_points(1240, Lang::Fr), "1 240");
+	assert_eq!(fmt_points(980, Lang::Fr), "980");
+	assert_eq!(fmt_points(1_000_000, Lang::Fr), "1 000 000");
+	assert_eq!(fmt_wait(120, Lang::Fr), "2 minutes");
+	assert_eq!(fmt_wait(60, Lang::Fr), "1 minute");
+	assert_eq!(fmt_wait(30, Lang::Fr), "30 secondes");
+	assert_eq!(fmt_wait(90, Lang::Fr), "1 min 30");
+	assert_eq!(fmt_points(1_000_000, Lang::En), "1,000,000");
+	assert_eq!(fmt_points(980, Lang::En), "980");
+	assert_eq!(fmt_wait(30, Lang::En), "30 seconds");
+	assert_eq!(fmt_wait(1, Lang::En), "1 second");
+	assert_eq!(fmt_wait(120, Lang::En), "2 minutes");
+	assert_eq!(fmt_wait(90, Lang::En), "1 min 30");
+	let en: Vec<String> = [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111].iter().map(|&r| ordinal(r, Lang::En)).collect();
+	assert_eq!(en, ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "101st", "111th"]);
+	assert_eq!((ordinal(1, Lang::Fr), ordinal(2, Lang::Fr)), ("1er".to_string(), "2e".to_string()));
+	assert_eq!(kind_label(Kind::Feat, Lang::Fr), "un featuring");
+	assert_eq!(kind_label(Kind::Feat, Lang::En), "a featured artist");
+}
+
+/// The engine in English: chat lines, feed and end of game in the bot language, answers to
+/// requests in the request language. Every text is checked against French words.
+#[test]
+fn english_game() {
+	use crate::i18n::tests::assert_english;
+	let mut t = T::new();
+	t.e.set_lang(Lang::En);
+	let pool = (0..10).map(candidate).collect();
+	let (now, wall) = (t.now, t.wall());
+	let (_, fx) = t.e.start(settings(2, 90), pool, launcher(UID_A, "Arthur"), now, wall, Lang::En).unwrap();
+	t.fx.extend(fx);
+	assert_eq!(
+		t.says()[0],
+		"[b]Blind test in 1 min 30![/b] 2 rounds of 30 s, started by Arthur. Join the game on the dashboard, \"Blind test\" \
+		 page. The music will resume afterwards."
+	);
+	let mut texts: Vec<String> = Vec::new();
+	let joined = t.e.join(&merlin(), "Merlin", &[], now, wall, Lang::En).unwrap();
+	assert_eq!(joined, "You are playing as \"Merlin\".");
+	texts.push(joined);
+	let err = |r: Result<String, WebError>| r.unwrap_err().message;
+	texts.push(err(t.e.join(&perceval(), "merlin", &[], now, wall, Lang::En)));
+	texts.push(err(t.e.join(&perceval(), "lancelot", &[fold("Lancelot")], now, wall, Lang::En)));
+	texts.push(err(t.e.join(&perceval(), "", &[], now, wall, Lang::En)));
+	texts.push(t.e.guess(&perceval(), "x", now, wall, Lang::En).unwrap_err().message);
+	texts.push(t.e.guess(&merlin(), "x", now, wall, Lang::En).unwrap_err().message);
+	let merlin_skip = |t: &mut T| {
+		let (now, wall) = (t.now, t.wall());
+		t.e.skip(&actor(merlin(), false, false), &SkipAt::default(), now, wall, Lang::En).unwrap_err().message
+	};
+	texts.push(merlin_skip(&mut t));
+	texts.push(t.e.stop(&actor(merlin(), false, false), now, wall, Lang::En).unwrap_err().message);
+	let stale = SkipAt { round: Some(3), phase: None };
+	texts.push(t.e.skip(&actor(arthur(), false, false), &stale, now, wall, Lang::En).unwrap_err().message);
+	assert_eq!(t.e.brief().unwrap().stage(Lang::En), "lobby");
+	let (msg, fx) = t.e.skip(&actor(arthur(), false, false), &SkipAt::default(), now, wall, Lang::En).unwrap();
+	assert_eq!(msg, "Here we go!");
+	t.fx.extend(fx);
+	t.until("round", &[arthur(), merlin()]);
+	assert_eq!(t.e.brief().unwrap().stage(Lang::En), "round 1/2");
+	let (now, wall) = (t.now, t.wall());
+	texts.push(t.e.skip(&actor(arthur(), false, false), &SkipAt::default(), now, wall, Lang::En).unwrap_err().message);
+	assert!(t.e.guess(&merlin(), "daft punk", now, wall, Lang::En).unwrap().ok);
+	texts.push(t.e.guess(&merlin(), "?!", now, wall, Lang::En).unwrap_err().message);
+	texts.push(t.e.guess(&merlin(), "lucky", now, wall, Lang::En).unwrap_err().message);
+	t.run(30_000, &[arthur(), merlin()]);
+	assert_eq!(t.phase(), "reveal");
+	let (now, wall) = (t.now, t.wall());
+	texts.push(t.e.guess(&merlin(), "get lucky", now, wall, Lang::En).unwrap_err().message);
+	let reveal = t.says().into_iter().find(|s| s.starts_with("Round 1/2")).unwrap();
+	assert!(
+		reveal.starts_with("Round 1/2: [b]Daft Punk — Get Lucky[/b] (feat. Pharrell Williams). Leading: Merlin ("),
+		"{}",
+		reveal
+	);
+	let feed: Vec<String> = t.poll(&arthur()).feed.into_iter().map(|f| f.text).collect();
+	assert_eq!(feed[0], "Game started by Arthur.");
+	assert!(feed.contains(&"Merlin joined the game.".to_string()), "{:?}", feed);
+	assert!(feed.contains(&"Arthur started the game.".to_string()), "{:?}", feed);
+	assert!(feed.contains(&"Merlin found the artist (1st).".to_string()), "{:?}", feed);
+	let fx = t.e.stop(&actor(arthur(), false, false), now, wall, Lang::En).unwrap();
+	t.fx.extend(fx);
+	let end = t.says().into_iter().find(|s| s.starts_with("[b]Blind test stopped.[/b]")).unwrap();
+	assert!(end.starts_with("[b]Blind test stopped.[/b] Game stopped by Arthur. 1. Merlin ("), "{}", end);
+	assert!(end.ends_with("Full leaderboard on the dashboard."), "{}", end);
+	let v = t.poll(&arthur());
+	assert_eq!(v.last_result.unwrap().reason.as_deref(), Some("Game stopped by Arthur."));
+	texts.extend(t.says());
+	texts.extend(feed);
+	texts.extend(
+		[
+			msg_running(Lang::En),
+			msg_already(Lang::En),
+			msg_no_lyrics(Lang::En),
+			msg_no_game(Lang::En),
+			msg_disconnected(Lang::En),
+			msg_import_locked(Lang::En),
+			msg_name_taken(Lang::En),
+			msg_name_other(Lang::En),
+			msg_launcher_gone(Lang::En),
+		]
+		.map(String::from),
+	);
+	for s in &texts {
+		assert_english(s);
+	}
+	assert!(texts.contains(&"Only the host and the bot administrators can skip the round.".to_string()));
+	assert!(texts.contains(&"Wait a few seconds before skipping the round.".to_string()));
+	assert!(texts.contains(&"The round is over.".to_string()));
+}
+
+/// End reasons decided by the engine itself, in English.
+#[test]
+fn english_endings() {
+	use crate::i18n::tests::assert_english;
+	let mut t = T::new();
+	t.e.set_lang(Lang::En);
+	t.start(3, 0, 10);
+	t.listeners = Some(0);
+	t.run(31_000, &[arthur()]);
+	let v = t.poll(&arthur());
+	assert_eq!(v.message.as_deref(), Some("Nobody is left in the bot's channel."));
+	let end = t.says().into_iter().find(|s| s.starts_with("[b]Blind test stopped")).unwrap();
+	assert_eq!(end, "[b]Blind test stopped.[/b] Nobody is left in the bot's channel.");
+	assert_english(&end);
+	// Language changed during a game: the next lines follow it.
+	let mut t = T::new();
+	t.start(3, 60, 10);
+	t.e.set_lang(Lang::En);
+	let (now, wall) = (t.now, t.wall());
+	t.e.join(&merlin(), "Merlin", &[], now, wall, Lang::Fr).unwrap();
+	let feed: Vec<String> = t.poll(&arthur()).feed.into_iter().map(|f| f.text).collect();
+	assert_eq!(feed, ["Partie lancée par Arthur.", "Merlin joined the game."]);
 }

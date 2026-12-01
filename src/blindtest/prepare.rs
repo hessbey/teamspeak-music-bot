@@ -9,12 +9,16 @@ use serde_json::Value;
 use super::engine::Candidate;
 use super::meta::{self, Answer};
 use crate::config::ToolsConfig;
+use crate::i18n::Lang;
 use crate::resolve::{self, Source, TrackInfo, YtDetails};
 
 /// Longer tracks are rejected (mixes, full albums), in seconds.
 pub const MAX_DURATION: u64 = 900;
 /// Margin required on top of the round and the reveal (the start and end of the track are avoided).
 const MARGIN: u64 = 25;
+/// Language of the preparation errors: they are only logged (debug level, the regular log never
+/// reveals a track), so they stay in English like the rest of the log.
+const LOG_LANG: Lang = Lang::En;
 
 /// Excerpt ready to be decoded.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,14 +63,14 @@ pub fn media_duration(details: Option<&YtDetails>, soundcloud: Option<u64>, info
 /// Checks that a duration suits an excerpt of `l` seconds (round + reveal).
 pub fn usable_duration(d: Option<u64>, is_live: bool, l: u64) -> Result<u64, String> {
 	if is_live {
-		return Err("direct".into());
+		return Err("live stream".into());
 	}
-	let d = d.ok_or("durée inconnue")?;
+	let d = d.ok_or("unknown duration")?;
 	if d > MAX_DURATION {
-		return Err(format!("trop long ({} s)", d));
+		return Err(format!("too long ({} s)", d));
 	}
 	if d < l + MARGIN {
-		return Err(format!("trop court ({} s)", d));
+		return Err(format!("too short ({} s)", d));
 	}
 	Ok(d)
 }
@@ -98,10 +102,10 @@ struct Media {
 
 /// SoundCloud search (used when YouTube blocks the server).
 async fn soundcloud(tools: &ToolsConfig, query: &str, info: &TrackInfo) -> Result<Media, String> {
-	let t = resolve::search_best_info(tools, "scsearch5", &resolve::soundcloud_query(query), info.duration).await?;
+	let t = resolve::search_best_info(tools, "scsearch5", &resolve::soundcloud_query(query), info.duration, LOG_LANG).await?;
 	let url = match t.source {
 		Source::Url(u) => u,
-		Source::Search { .. } => return Err("aucun résultat SoundCloud".into()),
+		Source::Search { .. } => return Err("no SoundCloud result".into()),
 	};
 	Ok(Media { url, json: None, soundcloud_duration: t.duration })
 }
@@ -123,7 +127,7 @@ async fn find_media(tools: &ToolsConfig, info: &TrackInfo) -> Result<Media, Stri
 			if resolve::youtube_blocked() && fallback {
 				return soundcloud(tools, query, info).await;
 			}
-			match resolve::find_track_detailed(tools, query, *duration, isrc.as_deref()).await {
+			match resolve::find_track_detailed(tools, query, *duration, isrc.as_deref(), LOG_LANG).await {
 				Ok(f) => Ok(Media { url: f.url, json: f.json, soundcloud_duration: None }),
 				Err(e) if resolve::is_bot_check(&e) => after_bot_check(tools, e, query, info).await,
 				Err(e) => Err(e),
@@ -133,7 +137,7 @@ async fn find_media(tools: &ToolsConfig, info: &TrackInfo) -> Result<Media, Stri
 			if resolve::is_youtube_url(u) && resolve::youtube_blocked() && fallback {
 				return soundcloud(tools, &info.title, info).await;
 			}
-			match resolve::video_details(tools, u).await {
+			match resolve::video_details(tools, u, LOG_LANG).await {
 				Ok(j) => Ok(Media { url: u.clone(), json: Some(j), soundcloud_duration: None }),
 				Err(e) if resolve::is_bot_check(&e) => after_bot_check(tools, e, &info.title, info).await,
 				Err(e) => {
@@ -162,7 +166,7 @@ pub async fn prepare(
 	let info = &candidate.info;
 	let media = find_media(&tools, info).await?;
 	let details = media.json.as_ref().map(YtDetails::from_json);
-	let answer = meta::answer_for(info, details.as_ref()).ok_or("titre inexploitable")?;
+	let answer = meta::answer_for(info, details.as_ref()).ok_or("unusable title")?;
 	let d = media_duration(details.as_ref(), media.soundcloud_duration, info.duration);
 	let d = usable_duration(d, details.as_ref().is_some_and(|x| x.is_live), l)?;
 	let start = excerpt_start(d, l, &mut rand::rng());
@@ -227,7 +231,7 @@ mod tests {
 		assert_eq!(usable_duration(Some(900), false, 75), Ok(900));
 		assert!(usable_duration(Some(901), false, 35).is_err());
 		assert!(usable_duration(None, false, 35).is_err(), "unknown duration");
-		assert!(usable_duration(Some(200), true, 35).is_err(), "direct");
+		assert!(usable_duration(Some(200), true, 35).is_err(), "live stream");
 	}
 
 	#[test]

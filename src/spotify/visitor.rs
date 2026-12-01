@@ -84,7 +84,8 @@ static LOOKUP: Mutex<Option<Instant>> = Mutex::const_new(None);
 
 /// Visitor token of an embed page, with its expiry time (milliseconds since 1970).
 pub(super) fn token_from_html(html: &str) -> Option<(String, Option<u64>)> {
-	if let Ok(data) = next_data(html) {
+	// The error text is not used: any language.
+	if let Ok(data) = next_data(html, Lang::En) {
 		if let Some(session) = data.pointer("/props/pageProps/state/settings/session") {
 			let token = session.get("accessToken").and_then(Value::as_str).map(str::trim).unwrap_or("");
 			if !token.is_empty() {
@@ -127,13 +128,30 @@ async fn token(html: &str) -> Option<String> {
 	guard.current.as_ref().filter(|s| s.expires > Instant::now() + TOKEN_MARGIN).map(|s| s.value.clone())
 }
 
+/// "Spotify refused the visitor token" in `l`.
+fn token_refused(l: Lang) -> String {
+	tr!(l, en: "Spotify refused the visitor token", fr: "Spotify a refusé le jeton visiteur").into()
+}
+
+/// "request refused by Spotify (web player changed)" in `l`.
+fn query_refused(l: Lang) -> String {
+	tr!(l,
+		en: "request refused by Spotify (web player changed)",
+		fr: "requête refusée par Spotify (lecteur web modifié)",
+	)
+	.into()
+}
+
 /// New token, read from a fresh copy of the embed page (the previous one was rejected).
-async fn refresh(link: &Link, http: &reqwest::Client, refused: &str) -> Result<String, String> {
-	let html = embed_page(link, http, true).await?;
-	let (value, exp) = token_from_html(&html).ok_or("jeton visiteur absent de la page Spotify")?;
+async fn refresh(link: &Link, http: &reqwest::Client, refused: &str, l: Lang) -> Result<String, String> {
+	let html = embed_page(link, http, true, l).await?;
+	let (value, exp) = token_from_html(&html).ok_or(tr!(l,
+		en: "visitor token missing from the Spotify page",
+		fr: "jeton visiteur absent de la page Spotify",
+	))?;
 	let mut guard = SESSION.lock().await;
 	if value == refused || guard.refused.as_deref() == Some(value.as_str()) {
-		return Err("Spotify a refusé le jeton visiteur".into());
+		return Err(token_refused(l));
 	}
 	guard.current = Some(Session { value: value.clone(), expires: expiry(exp) });
 	Ok(value)
@@ -168,7 +186,8 @@ pub(super) fn hash_from_script(js: &str, op: Op) -> Option<String> {
 }
 
 /// Downloads a text, stopping beyond `limit` bytes.
-async fn download(http: &reqwest::Client, url: &str, limit: usize, timeout: Duration) -> Result<String, String> {
+async fn download(http: &reqwest::Client, url: &str, limit: usize, timeout: Duration, l: Lang) -> Result<String, String> {
+	let too_large = || tr!(l, en: format!("{} too large", url), fr: format!("{} trop volumineux", url));
 	let mut resp = http
 		.get(url)
 		.header("User-Agent", USER_AGENT)
@@ -178,12 +197,12 @@ async fn download(http: &reqwest::Client, url: &str, limit: usize, timeout: Dura
 		.and_then(|r| r.error_for_status())
 		.map_err(|e| crate::text::error_chain(&e))?;
 	if resp.content_length().is_some_and(|n| n as usize > limit) {
-		return Err(format!("{} trop volumineux", url));
+		return Err(too_large());
 	}
 	let mut body = Vec::new();
 	while let Some(chunk) = resp.chunk().await.map_err(|e| crate::text::error_chain(&e.without_url()))? {
 		if body.len() + chunk.len() > limit {
-			return Err(format!("{} trop volumineux", url));
+			return Err(too_large());
 		}
 		body.extend_from_slice(&chunk);
 	}
@@ -192,26 +211,28 @@ async fn download(http: &reqwest::Client, url: &str, limit: usize, timeout: Dura
 
 /// Finds the query hash in the web player script, at most once per `LOOKUP_PAUSE`
 /// (the result is used by every following import).
-async fn learn_hash(op: Op, http: &reqwest::Client, refused: &str) -> Result<String, String> {
+async fn learn_hash(op: Op, http: &reqwest::Client, refused: &str, l: Lang) -> Result<String, String> {
 	let mut last = LOOKUP.lock().await;
 	if last.is_some_and(|t| t.elapsed() < LOOKUP_PAUSE) {
 		// A recent lookup (possibly while waiting for the lock) may have found a better one.
 		let h = current_hash(op).await;
-		return if h != refused { Ok(h) } else { Err("requête refusée par Spotify (lecteur web modifié)".into()) };
+		return if h != refused { Ok(h) } else { Err(query_refused(l)) };
 	}
 	*last = Some(Instant::now());
-	let home = download(http, HOME_URL, HOME_MAX, QUERY_TIMEOUT).await?;
-	let url = script_url(&home).ok_or("script du lecteur web introuvable")?;
-	let js = download(http, &url, SCRIPT_MAX, SCRIPT_TIMEOUT).await?;
+	let home = download(http, HOME_URL, HOME_MAX, QUERY_TIMEOUT, l).await?;
+	let url = script_url(&home).ok_or(tr!(l, en: "web player script not found", fr: "script du lecteur web introuvable"))?;
+	let js = download(http, &url, SCRIPT_MAX, SCRIPT_TIMEOUT, l).await?;
 	let mut hashes = HASHES.lock().await;
 	for o in [Op::Playlist, Op::Album] {
 		if let Some(h) = hash_from_script(&js, o) {
 			hashes[o.index()] = Some(h);
 		}
 	}
-	let found = hashes[op.index()].clone().ok_or("requête introuvable dans le lecteur web")?;
+	let found = hashes[op.index()]
+		.clone()
+		.ok_or(tr!(l, en: "request not found in the web player", fr: "requête introuvable dans le lecteur web"))?;
 	if found == refused {
-		return Err("requête refusée par Spotify (lecteur web modifié)".into());
+		return Err(query_refused(l));
 	}
 	tracing::info!("Spotify: found a new hash for {} in the web player", op.name());
 	Ok(found)
@@ -230,7 +251,15 @@ pub(super) fn is_hash_error(body: &str) -> bool {
 	l.contains("persistedquerynotfound") || l.contains("invalid query hash") || l.contains("persisted query")
 }
 
-async fn query(http: &reqwest::Client, token: &str, op: Op, hash: &str, uri: &str, offset: usize) -> Result<Value, QueryError> {
+async fn query(
+	http: &reqwest::Client,
+	token: &str,
+	op: Op,
+	hash: &str,
+	uri: &str,
+	offset: usize,
+	l: Lang,
+) -> Result<Value, QueryError> {
 	let body = serde_json::json!({
 		"variables": op.variables(uri, offset, PAGE),
 		"operationName": op.name(),
@@ -248,12 +277,9 @@ async fn query(http: &reqwest::Client, token: &str, op: Op, hash: &str, uri: &st
 		.body(body.to_string())
 		.send()
 		.await
-		.map_err(|e| QueryError::Other(format!("Spotify injoignable : {}", crate::text::error_chain(&e))))?;
+		.map_err(|e| QueryError::Other(unreachable(&e, l)))?;
 	let status = resp.status();
-	let text = resp
-		.text()
-		.await
-		.map_err(|e| QueryError::Other(format!("réponse Spotify illisible : {}", crate::text::error_chain(&e.without_url()))))?;
+	let text = resp.text().await.map_err(|e| QueryError::Other(unreadable(&crate::text::error_chain(&e.without_url()), l)))?;
 	if status == reqwest::StatusCode::UNAUTHORIZED {
 		return Err(QueryError::Token);
 	}
@@ -261,15 +287,16 @@ async fn query(http: &reqwest::Client, token: &str, op: Op, hash: &str, uri: &st
 		return Err(QueryError::Hash);
 	}
 	if !status.is_success() {
-		return Err(QueryError::Other(format!("Spotify a répondu {}", status)));
+		return Err(QueryError::Other(answered(status, l)));
 	}
-	let v: Value = serde_json::from_str(&text).map_err(|e| QueryError::Other(format!("réponse Spotify illisible : {}", e)))?;
+	let v: Value = serde_json::from_str(&text).map_err(|e| QueryError::Other(unreadable(&e.to_string(), l)))?;
 	if v.get("data").is_none_or(Value::is_null) {
 		if is_hash_error(&text) {
 			return Err(QueryError::Hash);
 		}
-		let msg = v.pointer("/errors/0/message").and_then(Value::as_str).unwrap_or("réponse vide");
-		return Err(QueryError::Other(format!("Spotify : {}", msg)));
+		let msg =
+			v.pointer("/errors/0/message").and_then(Value::as_str).unwrap_or(tr!(l, en: "empty answer", fr: "réponse vide"));
+		return Err(QueryError::Other(tr!(l, en: format!("Spotify: {}", msg), fr: format!("Spotify : {}", msg))));
 	}
 	Ok(v)
 }
@@ -324,25 +351,36 @@ fn local_track(d: &Value) -> Option<TrackInfo> {
 	make_track(name, &artists, duration, None)
 }
 
-pub(super) fn parse_page(v: &Value, op: Op) -> Result<Page, String> {
+pub(super) fn parse_page(v: &Value, op: Op, l: Lang) -> Result<Page, String> {
 	let (root, expected, list, item) = match op {
 		Op::Playlist => ("/data/playlistV2", "Playlist", "/content", "/itemV2"),
 		Op::Album => ("/data/albumUnion", "Album", "/tracksV2", "/track"),
 	};
-	let root = v.pointer(root).ok_or("format de réponse Spotify inattendu")?;
+	let bad_format = tr!(l, en: "unexpected Spotify answer format", fr: "format de réponse Spotify inattendu");
+	let no_list = tr!(l, en: "track list missing from the Spotify answer", fr: "liste de titres absente de la réponse Spotify");
+	let root = v.pointer(root).ok_or(bad_format)?;
 	match root.get("__typename").and_then(Value::as_str) {
 		Some(t) if t == expected => {}
 		Some("NotFound") => {
 			return Err(match op {
-				Op::Playlist => "cette playlist Spotify n'existe pas ou est privée.".into(),
-				Op::Album => "cet album Spotify n'existe pas.".into(),
+				Op::Playlist => tr!(l,
+					en: "this Spotify playlist does not exist or is private.",
+					fr: "cette playlist Spotify n'existe pas ou est privée.",
+				)
+				.into(),
+				Op::Album => tr!(l, en: "this Spotify album does not exist.", fr: "cet album Spotify n'existe pas.").into(),
 			});
 		}
-		Some(t) => return Err(format!("réponse Spotify inattendue ({})", t)),
-		None => return Err("format de réponse Spotify inattendu".into()),
+		Some(t) => {
+			return Err(tr!(l,
+				en: format!("unexpected Spotify answer ({})", t),
+				fr: format!("réponse Spotify inattendue ({})", t),
+			))
+		}
+		None => return Err(bad_format.into()),
 	}
-	let list = root.pointer(list).ok_or("liste de titres absente de la réponse Spotify")?;
-	let items = list.get("items").and_then(Value::as_array).ok_or("liste de titres absente de la réponse Spotify")?;
+	let list = root.pointer(list).ok_or(no_list)?;
+	let items = list.get("items").and_then(Value::as_array).ok_or(no_list)?;
 	let tracks = items
 		.iter()
 		.filter_map(|i| i.pointer(item))
@@ -433,6 +471,8 @@ struct Reader<'a> {
 	hash: String,
 	token_retried: bool,
 	hash_retried: bool,
+	/// Language of the errors.
+	l: Lang,
 }
 
 impl Reader<'_> {
@@ -440,24 +480,24 @@ impl Reader<'_> {
 	/// only once for the whole read.
 	async fn page(&mut self, offset: usize) -> Result<Page, String> {
 		let v = loop {
-			match query(self.http, &self.token, self.op, &self.hash, &self.uri, offset).await {
+			match query(self.http, &self.token, self.op, &self.hash, &self.uri, offset, self.l).await {
 				Ok(v) => break v,
 				Err(QueryError::Token) if !self.token_retried => {
 					self.token_retried = true;
 					forget(&self.token).await;
-					self.token = refresh(self.link, self.http, &self.token).await?;
+					self.token = refresh(self.link, self.http, &self.token, self.l).await?;
 				}
 				Err(QueryError::Hash) if !self.hash_retried => {
 					self.hash_retried = true;
-					self.hash = learn_hash(self.op, self.http, &self.hash).await?;
+					self.hash = learn_hash(self.op, self.http, &self.hash, self.l).await?;
 				}
-				Err(QueryError::Token) => return Err("Spotify a refusé le jeton visiteur".into()),
-				Err(QueryError::Hash) => return Err("requête refusée par Spotify (lecteur web modifié)".into()),
+				Err(QueryError::Token) => return Err(token_refused(self.l)),
+				Err(QueryError::Hash) => return Err(query_refused(self.l)),
 				Err(QueryError::Other(e)) => return Err(e),
 			}
 		};
 		self.token_retried = false;
-		parse_page(&v, self.op)
+		parse_page(&v, self.op, self.l)
 	}
 }
 
@@ -465,11 +505,11 @@ impl Reader<'_> {
 /// `html` is the already downloaded embed page, which provides the visitor token. If a page
 /// fails after the first one, the tracks already read are kept and the list is marked
 /// incomplete.
-pub(super) async fn fetch(link: &Link, http: &reqwest::Client, max: usize, html: &str) -> Result<Resolved, String> {
-	let op = Op::of(link.kind).ok_or("type de lien non pris en charge")?;
+pub(super) async fn fetch(link: &Link, http: &reqwest::Client, max: usize, html: &str, l: Lang) -> Result<Resolved, String> {
+	let op = Op::of(link.kind).ok_or(tr!(l, en: "link type not supported", fr: "type de lien non pris en charge"))?;
 	let token = match token(html).await {
 		Some(t) => t,
-		None => refresh(link, http, "").await?,
+		None => refresh(link, http, "", l).await?,
 	};
 	let mut reader = Reader {
 		link,
@@ -480,19 +520,26 @@ pub(super) async fn fetch(link: &Link, http: &reqwest::Client, max: usize, html:
 		hash: current_hash(op).await,
 		token_retried: false,
 		hash_retried: false,
+		l,
 	};
 	let mut all = Collect::default();
 	for n in 0..page_budget(max) {
 		if n > 0 {
 			if all.tracks.is_empty() && n >= EMPTY_PAGES {
-				return Err(format!("aucun titre dans les {} premiers éléments", all.offset));
+				return Err(tr!(l,
+					en: format!("no track in the first {} items", all.offset),
+					fr: format!("aucun titre dans les {} premiers éléments", all.offset),
+				));
 			}
 			tokio::time::sleep(PAGE_DELAY).await;
 		}
 		let page = reader.page(all.offset).await.and_then(|p| {
 			// A page that does not start where expected would add duplicate tracks.
 			match p.offset {
-				Some(o) if o != all.offset => Err(format!("page {} reçue au lieu de {}", o, all.offset)),
+				Some(o) if o != all.offset => Err(tr!(l,
+					en: format!("page {} received instead of {}", o, all.offset),
+					fr: format!("page {} reçue au lieu de {}", o, all.offset),
+				)),
 				_ => Ok(p),
 			}
 		});

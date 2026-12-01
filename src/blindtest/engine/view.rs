@@ -130,7 +130,7 @@ pub struct View {
 }
 
 impl Engine {
-	pub(super) fn view(&self, v: &Viewer, now: Instant, wall: u64) -> View {
+	pub(super) fn view(&self, v: &Viewer, now: Instant, wall: u64, l: Lang) -> View {
 		let mut out = View {
 			phase: "idle",
 			server_now: wall,
@@ -185,7 +185,7 @@ impl Engine {
 		out.first_ready = g.front_ready();
 		out.launcher = Some(g.launcher.name.clone());
 		out.can_control = v.can_play && g.may_control(&v.key, v.is_admin, v.is_owner, now, in_channel);
-		out.message = g.launcher_gone.then(|| MSG_LAUNCHER_GONE.to_string());
+		out.message = g.launcher_gone.then(|| msg_launcher_gone(l).to_string());
 		let me = g.player_index(&v.key);
 		let order = standings_order(&g.players);
 		if let Phase::Round { started, .. } = g.phase {

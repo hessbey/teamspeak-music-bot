@@ -183,6 +183,8 @@ pub(super) struct Game {
 	pub(super) idle_rounds: u32,
 	pub(super) disconnected_since: Option<Instant>,
 	pub(super) ending: Option<Ending>,
+	/// Bot language: feed, chat lines and end reasons (follows `Engine::set_lang`).
+	pub(super) lang: Lang,
 }
 
 /// Result of the last game (podium).
@@ -268,9 +270,14 @@ impl Game {
 			cx.fx.push(Effect::DropExcerpt { game: self.id, slot });
 		}
 		self.failures_in_row += 1;
-		self.feed(cx.wall, "Un titre illisible a été remplacé.");
+		let l = self.lang;
+		self.feed(cx.wall, tr!(l, en: "An unreadable track was replaced.", fr: "Un titre illisible a été remplacé."));
 		if self.failures_in_row >= MAX_FAILURES_IN_ROW {
-			self.end(true, Some("Plus assez de titres lisibles (YouTube bloque peut-être le serveur).".into()));
+			let reason = tr!(l,
+				en: "Not enough readable tracks left (YouTube may be blocking the server).",
+				fr: "Plus assez de titres lisibles (YouTube bloque peut-être le serveur).",
+			);
+			self.end(true, Some(reason.into()));
 			return;
 		}
 		self.refill(cx);
@@ -288,7 +295,12 @@ impl Game {
 	/// No more tracks to play: normal end.
 	fn exhausted(&mut self) {
 		let n = self.history.len();
-		self.end(false, Some(format!("Plus de titres disponibles : la partie s'arrête après {} manche(s).", n)));
+		let l = self.lang;
+		let reason = tr!(l,
+			en: format!("No more tracks available: the game ends after {} {}.", n, l.plural(n as u64, "round", "rounds")),
+			fr: format!("Plus de titres disponibles : la partie s'arrête après {} manche(s).", n),
+		);
+		self.end(false, Some(reason));
 	}
 
 	/// Round `round`: countdown if its excerpt is ready, otherwise loading.
@@ -400,12 +412,16 @@ impl Game {
 
 	/// Text of the reveal in the channel (everything is escaped).
 	fn reveal_text(&self, view: &RevealView) -> String {
-		let mut text = match &view.artist {
-			Some(artist) => {
-				format!("Manche {}/{} : [b]{} — {}[/b]", view.round, self.settings.rounds, escape(artist), escape(&view.title))
-			}
-			None => format!("Manche {}/{} : [b]{}[/b]", view.round, self.settings.rounds, escape(&view.title)),
+		let l = self.lang;
+		let song = match &view.artist {
+			Some(artist) => format!("{} — {}", escape(artist), escape(&view.title)),
+			None => escape(&view.title),
 		};
+		let (round, rounds) = (view.round, self.settings.rounds);
+		let mut text = tr!(l,
+			en: format!("Round {}/{}: [b]{}[/b]", round, rounds, song),
+			fr: format!("Manche {}/{} : [b]{}[/b]", round, rounds, song),
+		);
 		if !view.feats.is_empty() {
 			let feats: Vec<String> = view.feats.iter().map(|f| escape(f)).collect();
 			text.push_str(&format!(" (feat. {})", feats.join(", ")));
@@ -413,10 +429,15 @@ impl Game {
 		text.push('.');
 		if let Some(&(i, _)) = standings_order(&self.players).first().filter(|(i, _)| self.players[*i].score > 0) {
 			let p = &self.players[i];
-			text.push_str(&format!(" En tête : {} ({} pts).", escape(&p.name), fmt_points(p.score)));
+			let (name, points) = (escape(&p.name), fmt_points(p.score, l));
+			text.push_str(&tr!(l,
+				en: format!(" Leading: {} ({} pts).", name, points),
+				fr: format!(" En tête : {} ({} pts).", name, points),
+			));
 		}
 		if let Some(by) = &view.skipped_by {
-			text.push_str(&format!(" Manche passée par {}.", escape(by)));
+			text.push(' ');
+			text.push_str(&round_skipped_by(&escape(by), l));
 		}
 		text
 	}
@@ -451,7 +472,7 @@ impl Game {
 		if round >= self.settings.rounds {
 			self.end(false, None);
 		} else if self.idle_rounds >= IDLE_ROUNDS_LIMIT {
-			self.end(true, Some("Plus aucun joueur.".into()));
+			self.end(true, Some(tr!(self.lang, en: "No players left.", fr: "Plus aucun joueur.").into()));
 		} else {
 			self.prepare_round(round + 1, cx.now);
 		}
@@ -497,7 +518,7 @@ impl Game {
 		};
 		if gone && !self.launcher_gone {
 			self.launcher_gone = true;
-			self.feed(cx.wall, MSG_LAUNCHER_GONE);
+			self.feed(cx.wall, msg_launcher_gone(self.lang));
 		}
 	}
 
@@ -534,7 +555,11 @@ impl Game {
 						if let Some(c) = self.current.as_mut() {
 							c.interrupted = true;
 						}
-						self.feed(cx.wall, "L'extrait s'est interrompu : réponse révélée.");
+						let text = tr!(self.lang,
+							en: "The clip stopped: answer revealed.",
+							fr: "L'extrait s'est interrompu : réponse révélée.",
+						);
+						self.feed(cx.wall, text);
 						self.reveal(cx);
 					}
 				}
@@ -570,7 +595,11 @@ impl Game {
 				} else if self.slots.is_empty() && self.pool.is_empty() {
 					self.exhausted();
 				} else if now.saturating_duration_since(since) > LOADING_TIMEOUT {
-					self.end(true, Some("Impossible de préparer la suite (YouTube ne répond pas ?).".into()));
+					let reason = tr!(self.lang,
+						en: "Could not prepare the next track (is YouTube answering?).",
+						fr: "Impossible de préparer la suite (YouTube ne répond pas ?).",
+					);
+					self.end(true, Some(reason.into()));
 				}
 			}
 			Phase::Countdown { round, ends } => {

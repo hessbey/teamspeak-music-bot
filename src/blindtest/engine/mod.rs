@@ -99,7 +99,9 @@ pub fn msg_import_locked(l: Lang) -> &'static str {
 	)
 }
 
-const MSG_NAME_TAKEN: &str = "Ce pseudo est déjà pris dans la partie.";
+pub fn msg_name_taken(l: Lang) -> &'static str {
+	tr!(l, en: "This nickname is already taken in the game.", fr: "Ce pseudo est déjà pris dans la partie.")
+}
 
 pub fn msg_name_other(l: Lang) -> &'static str {
 	tr!(l,
@@ -107,7 +109,13 @@ pub fn msg_name_other(l: Lang) -> &'static str {
 		fr: "Ce pseudo est celui de quelqu'un d'autre sur le serveur.",
 	)
 }
-const MSG_LAUNCHER_GONE: &str = "Le lanceur est parti : tout joueur présent peut passer ou arrêter la partie.";
+
+pub fn msg_launcher_gone(l: Lang) -> &'static str {
+	tr!(l,
+		en: "The host left: any player present can skip or stop the game.",
+		fr: "Le lanceur est parti : tout joueur présent peut passer ou arrêter la partie.",
+	)
+}
 
 /// Player: a person logged in through TeamSpeak (even on two devices), or a password
 /// session.
@@ -224,12 +232,15 @@ pub struct Brief {
 }
 
 impl Brief {
-	/// "manche 3/10" (round 3/10) or "salle d'attente" (lobby).
-	pub fn stage(&self) -> String {
+	/// "round 3/10" or "lobby" (en); "manche 3/10" or "salle d'attente" (fr).
+	pub fn stage(&self, l: Lang) -> String {
 		if self.phase == "lobby" {
-			"salle d'attente".to_string()
+			tr!(l, en: "lobby", fr: "salle d'attente").to_string()
 		} else {
-			format!("manche {}/{}", self.round, self.rounds)
+			tr!(l,
+				en: format!("round {}/{}", self.round, self.rounds),
+				fr: format!("manche {}/{}", self.round, self.rounds),
+			)
 		}
 	}
 }
@@ -286,9 +297,13 @@ pub struct Engine {
 }
 
 impl Engine {
-	/// Sets the bot language (at startup and whenever the settings change).
+	/// Sets the bot language (at startup and whenever the settings change). A running game
+	/// writes its next feed and chat lines in the new language.
 	pub fn set_lang(&mut self, l: Lang) {
 		self.lang = l;
+		if let Some(g) = self.game.as_mut() {
+			g.lang = l;
+		}
 	}
 
 	pub fn is_running(&self) -> bool {
@@ -339,7 +354,10 @@ impl Engine {
 			return Err(WebError::new(
 				StatusCode::BAD_REQUEST,
 				"invalid",
-				"Il faut au moins 3 titres différents dans les playlists choisies.",
+				tr!(l,
+					en: "The chosen playlists need at least 3 different tracks.",
+					fr: "Il faut au moins 3 titres différents dans les playlists choisies.",
+				),
 			));
 		}
 		settings.rounds = settings.rounds.min(pool.len() as u32).max(1);
@@ -376,27 +394,45 @@ impl Engine {
 			disconnected_since: None,
 			ending: None,
 			settings,
+			lang: self.lang,
 		};
 		let in_channel = HashSet::new();
 		let mut cx = Ctx { now, wall, in_channel: &in_channel, next_slot: &mut self.next_slot, fx: Vec::new() };
 		game.refill(&mut cx);
 		let mut fx = cx.fx;
 		let s = &game.settings;
-		let head = if s.lobby_secs == 0 {
-			"[b]Blind test ![/b]".to_string()
-		} else {
-			format!("[b]Blind test dans {} ![/b]", fmt_wait(s.lobby_secs))
+		let bl = self.lang;
+		let head = match (s.lobby_secs, bl) {
+			(0, Lang::En) => "[b]Blind test![/b]".to_string(),
+			(0, Lang::Fr) => "[b]Blind test ![/b]".to_string(),
+			(secs, Lang::En) => format!("[b]Blind test in {}![/b]", fmt_wait(secs, bl)),
+			(secs, Lang::Fr) => format!("[b]Blind test dans {} ![/b]", fmt_wait(secs, bl)),
 		};
-		fx.push(Effect::Say(format!(
-			"{} {} manche(s) de {} s, lancé par {}. Rejoins la partie sur le tableau de bord, page « Blind test ». La \
-			 musique reprendra ensuite.",
-			head,
-			s.rounds,
-			s.round_secs,
-			escape(&game.launcher.name)
+		let launcher_name = escape(&game.launcher.name);
+		fx.push(Effect::Say(tr!(bl,
+			en: format!(
+				"{} {} {} of {} s, started by {}. Join the game on the dashboard, \"Blind test\" page. The music \
+				 will resume afterwards.",
+				head,
+				s.rounds,
+				bl.plural(u64::from(s.rounds), "round", "rounds"),
+				s.round_secs,
+				launcher_name
+			),
+			fr: format!(
+				"{} {} manche(s) de {} s, lancé par {}. Rejoins la partie sur le tableau de bord, page « Blind test ». La \
+				 musique reprendra ensuite.",
+				head,
+				s.rounds,
+				s.round_secs,
+				launcher_name
+			),
 		)));
 		let launcher_name = game.launcher.name.clone();
-		game.feed(wall, format!("Partie lancée par {}.", launcher_name));
+		game.feed(
+			wall,
+			tr!(bl, en: format!("Game started by {}.", launcher_name), fr: format!("Partie lancée par {}.", launcher_name)),
+		);
 		let rounds = game.settings.rounds;
 		self.game = Some(game);
 		self.last = None;
@@ -474,9 +510,13 @@ impl Engine {
 			}
 		} else {
 			if let Some(since) = g.disconnected_since.take() {
-				let gap = now.saturating_duration_since(since);
-				g.shift(gap);
-				g.feed(wall, format!("Coupure TeamSpeak de {} s : le temps a été rendu.", gap.as_secs().max(1)));
+				let gap = now.saturating_duration_since(since).as_secs().max(1);
+				g.shift(now.saturating_duration_since(since));
+				let text = tr!(g.lang,
+					en: format!("TeamSpeak outage of {} s: the time was given back.", gap),
+					fr: format!("Coupure TeamSpeak de {} s : le temps a été rendu.", gap),
+				);
+				g.feed(wall, text);
 			}
 			for (slot, ev) in input.excerpt_events {
 				g.excerpt_event(slot, ev, &mut cx);
@@ -485,7 +525,9 @@ impl Engine {
 				Some(0) => {
 					let since = *g.empty_since.get_or_insert(now);
 					if now.saturating_duration_since(since) > EMPTY_LIMIT {
-						g.end(true, Some("Plus personne dans le canal du bot.".into()));
+						let reason =
+							tr!(g.lang, en: "Nobody is left in the bot's channel.", fr: "Plus personne dans le canal du bot.");
+						g.end(true, Some(reason.into()));
 					}
 				}
 				Some(_) => g.empty_since = None,
@@ -555,7 +597,11 @@ impl Engine {
 			}));
 		}
 		fx.push(Effect::Restore { game: g.id });
-		let mut text = if aborted { "[b]Blind test arrêté.[/b]".to_string() } else { "[b]Fin du blind test ![/b]".to_string() };
+		let bl = self.lang;
+		let mut text = match aborted {
+			true => tr!(bl, en: "[b]Blind test stopped.[/b]", fr: "[b]Blind test arrêté.[/b]").to_string(),
+			false => tr!(bl, en: "[b]Blind test over![/b]", fr: "[b]Fin du blind test ![/b]").to_string(),
+		};
 		if let Some(r) = &reason {
 			text.push(' ');
 			text.push_str(&escape(r));
@@ -564,15 +610,19 @@ impl Engine {
 			.iter()
 			.filter(|(i, _)| g.players[*i].rounds_played > 0)
 			.take(3)
-			.map(|&(i, rank)| format!("{}. {} ({})", rank, escape(&g.players[i].name), fmt_points(g.players[i].score)))
+			.map(|&(i, rank)| format!("{}. {} ({})", rank, escape(&g.players[i].name), fmt_points(g.players[i].score, bl)))
 			.collect();
 		if g.players.iter().all(|p| p.score == 0) {
 			// Everyone tied first at 0: no podium.
 			if !g.history.is_empty() {
-				text.push_str(" Personne n'a marqué de point.");
+				text.push_str(tr!(bl, en: " Nobody scored a point.", fr: " Personne n'a marqué de point."));
 			}
 		} else if !g.history.is_empty() && !podium.is_empty() {
-			text.push_str(&format!(" {}. Classement complet sur le tableau de bord.", podium.join(" · ")));
+			let podium = podium.join(" · ");
+			text.push_str(&tr!(bl,
+				en: format!(" {}. Full leaderboard on the dashboard.", podium),
+				fr: format!(" {}. Classement complet sur le tableau de bord.", podium),
+			));
 		}
 		fx.push(Effect::Say(text));
 		let standings: Vec<(PlayerKey, StandingView)> = order
@@ -631,18 +681,21 @@ impl Engine {
 			let p = &g.players[i];
 			if fold(&p.name) == folded {
 				g.players[i].last_seen = now;
-				return Ok(format!("Tu joues sous le nom « {} ».", g.players[i].name));
+				return Ok(playing_as(&g.players[i].name, l));
 			}
 			if !g.before_first_round() {
 				return Err(WebError::new(
 					StatusCode::CONFLICT,
 					"already_joined",
-					format!("Tu joues déjà sous le nom « {} ».", p.name),
+					tr!(l,
+						en: format!("You are already playing as \"{}\".", p.name),
+						fr: format!("Tu joues déjà sous le nom « {} ».", p.name),
+					),
 				));
 			}
 		}
 		if g.players.iter().enumerate().any(|(i, p)| Some(i) != me && fold(&p.name) == folded) {
-			return Err(name_taken(MSG_NAME_TAKEN));
+			return Err(name_taken(msg_name_taken(l)));
 		}
 		if others.contains(&folded) {
 			return Err(name_taken(msg_name_other(l)));
@@ -654,14 +707,21 @@ impl Engine {
 				if g.launcher.key == *key {
 					g.launcher.name = name.clone();
 				}
-				g.feed(wall, format!("{} s'appelle maintenant {}.", old, name));
+				let text = tr!(g.lang,
+					en: format!("{} is now called {}.", old, name),
+					fr: format!("{} s'appelle maintenant {}.", old, name),
+				);
+				g.feed(wall, text);
 			}
 			None => {
 				if g.players.len() >= MAX_PLAYERS {
 					return Err(WebError::new(
 						StatusCode::BAD_REQUEST,
 						"invalid",
-						format!("La partie est complète ({} joueurs).", MAX_PLAYERS),
+						tr!(l,
+							en: format!("The game is full ({} players).", MAX_PLAYERS),
+							fr: format!("La partie est complète ({} joueurs).", MAX_PLAYERS),
+						),
 					));
 				}
 				let mut p = Player::new(key.clone(), name.clone(), now);
@@ -670,37 +730,61 @@ impl Engine {
 					p.count_round(round);
 				}
 				g.players.push(p);
-				g.feed(wall, format!("{} rejoint la partie.", name));
+				let text = tr!(g.lang, en: format!("{} joined the game.", name), fr: format!("{} rejoint la partie.", name));
+				g.feed(wall, text);
 			}
 		}
-		Ok(format!("Tu joues sous le nom « {} ».", name))
+		Ok(playing_as(&name, l))
 	}
 
 	/// A player's guess, received at `received` (measured before taking the lock).
 	pub fn guess(&mut self, key: &PlayerKey, text: &str, received: Instant, wall: u64, l: Lang) -> Result<GuessResult, WebError> {
 		let in_channel = &self.in_channel;
 		let g = self.game.as_mut().ok_or_else(|| no_game(l))?;
-		let pi = g
-			.player_index(key)
-			.ok_or_else(|| WebError::new(StatusCode::FORBIDDEN, "not_player", "Rejoins la partie pour répondre."))?;
-		answer::check_guess(text).map_err(|e| WebError::new(StatusCode::BAD_REQUEST, "invalid", e))?;
+		let pi = g.player_index(key).ok_or_else(|| {
+			WebError::new(
+				StatusCode::FORBIDDEN,
+				"not_player",
+				tr!(l, en: "Join the game to answer.", fr: "Rejoins la partie pour répondre."),
+			)
+		})?;
+		answer::check_guess(text, l).map_err(|e| WebError::new(StatusCode::BAD_REQUEST, "invalid", e))?;
 		let (round, started, ends) = match g.phase {
 			Phase::Round { round, started, ends } if received < ends => (round, started, ends),
 			Phase::Round { .. } | Phase::Reveal { .. } => {
-				return Err(WebError::new(StatusCode::CONFLICT, "not_round", "La manche est terminée."));
+				return Err(WebError::new(
+					StatusCode::CONFLICT,
+					"not_round",
+					tr!(l, en: "The round is over.", fr: "La manche est terminée."),
+				));
 			}
-			_ => return Err(WebError::new(StatusCode::CONFLICT, "not_round", "Attends le début de la manche.")),
+			_ => {
+				return Err(WebError::new(
+					StatusCode::CONFLICT,
+					"not_round",
+					tr!(l, en: "Wait for the round to start.", fr: "Attends le début de la manche."),
+				))
+			}
 		};
 		{
 			let p = &mut g.players[pi];
 			p.last_seen = p.last_seen.max(received);
 			if p.last_guess.is_some_and(|t| received.saturating_duration_since(t) < GUESS_INTERVAL) {
-				return Err(WebError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Doucement !").retry_in(1));
+				return Err(WebError::new(
+					StatusCode::TOO_MANY_REQUESTS,
+					"rate_limited",
+					tr!(l, en: "Slow down!", fr: "Doucement !"),
+				)
+				.retry_in(1));
 			}
 			if p.guesses_this_round >= MAX_GUESSES {
 				let left = ends.saturating_duration_since(received).as_secs() + 1;
-				return Err(WebError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Plus d'essais pour cette manche.")
-					.retry_in(left));
+				return Err(WebError::new(
+					StatusCode::TOO_MANY_REQUESTS,
+					"rate_limited",
+					tr!(l, en: "No guesses left for this round.", fr: "Plus d'essais pour cette manche."),
+				)
+				.retry_in(left));
 			}
 			p.guesses_this_round += 1;
 			p.last_guess = Some(received);
@@ -712,7 +796,8 @@ impl Engine {
 			}
 			p.count_round(round);
 		}
-		let cur = g.current.as_mut().expect("manche en cours");
+		let cur = g.current.as_mut().expect("a round is running");
+		let gl = g.lang;
 		let already: Vec<usize> = cur.finds.iter().filter(|f| f.player == pi).map(|f| f.target).collect();
 		let outcome = answer::matches(text, &cur.targets, &already);
 		let elapsed = received.saturating_duration_since(started).as_millis() as u64;
@@ -725,7 +810,7 @@ impl Engine {
 			let base = base_points(target.kind, feats);
 			let mut times: Vec<u64> = cur.finds.iter().filter(|f| f.target == t).map(|f| f.ms).collect();
 			times.push(elapsed);
-			let rank = *score::ranks_with_ties(&times, score::TIE_WINDOW_MS).last().expect("au moins un temps");
+			let rank = *score::ranks_with_ties(&times, score::TIE_WINDOW_MS).last().expect("at least one time");
 			let time_points = score::time_points(base, elapsed, round_ms);
 			let bonus = score::rank_bonus(base, rank, cur.n);
 			let points = time_points + bonus;
@@ -737,7 +822,11 @@ impl Engine {
 				Kind::Artist => p.found_artists += 1,
 				Kind::Feat => p.found_feats += 1,
 			}
-			feed.push(format!("{} a trouvé {} ({}).", p.name, kind_label(target.kind), ordinal(rank)));
+			let (what, rank_text) = (kind_label(target.kind, gl), ordinal(rank, gl));
+			feed.push(tr!(gl,
+				en: format!("{} found {} ({}).", p.name, what, rank_text),
+				fr: format!("{} a trouvé {} ({}).", p.name, what, rank_text),
+			));
 			found.push(GuessFound {
 				kind: target.kind,
 				index: target.index,
@@ -774,18 +863,26 @@ impl Engine {
 		let g = game.as_mut().ok_or_else(|| no_game(l))?;
 		let mut cx = Ctx { now, wall, in_channel, next_slot, fx: Vec::new() };
 		if !g.may_control(&actor.key, actor.is_admin, actor.is_owner, now, cx.in_channel) {
-			return Err(WebError::forbidden("Seuls le lanceur et les administrateurs du bot peuvent passer la manche."));
+			return Err(WebError::forbidden(tr!(l,
+				en: "Only the host and the bot administrators can skip the round.",
+				fr: "Seuls le lanceur et les administrateurs du bot peuvent passer la manche.",
+			)));
 		}
 		let moved = at.phase.as_deref().is_some_and(|p| p != g.phase.name()) || at.round.is_some_and(|r| r != g.phase.round());
 		if moved {
-			return Err(WebError::new(StatusCode::CONFLICT, "phase_changed", "La partie a déjà avancé."));
+			return Err(WebError::new(
+				StatusCode::CONFLICT,
+				"phase_changed",
+				tr!(l, en: "The game has already moved on.", fr: "La partie a déjà avancé."),
+			));
 		}
 		let name = g.player_index(&actor.key).map_or_else(|| actor.name.clone(), |i| g.players[i].name.clone());
+		let gl = g.lang;
 		let msg = match g.phase {
 			Phase::Lobby { .. } => {
-				g.feed(wall, format!("{} lance la partie.", name));
+				g.feed(wall, tr!(gl, en: format!("{} started the game.", name), fr: format!("{} lance la partie.", name)));
 				g.prepare_round(1, now);
-				"C'est parti !"
+				tr!(l, en: "Here we go!", fr: "C'est parti !")
 			}
 			Phase::Loading { round, .. } => {
 				if let Some(s) = g.slots.pop_front() {
@@ -797,11 +894,11 @@ impl Engine {
 				}
 				g.refill(&mut cx);
 				g.prepare_round(round, now);
-				"Titre suivant."
+				tr!(l, en: "Next track.", fr: "Titre suivant.")
 			}
 			Phase::Countdown { round, .. } => {
 				g.start_round(round, &mut cx);
-				"La manche commence."
+				tr!(l, en: "The round begins.", fr: "La manche commence.")
 			}
 			Phase::Round { started, .. } => {
 				let interrupted = g.current.as_ref().is_some_and(|c| c.interrupted);
@@ -809,22 +906,25 @@ impl Engine {
 					return Err(WebError::new(
 						StatusCode::CONFLICT,
 						"too_early",
-						"Attends quelques secondes avant de passer la manche.",
+						tr!(l,
+							en: "Wait a few seconds before skipping the round.",
+							fr: "Attends quelques secondes avant de passer la manche.",
+						),
 					));
 				}
 				if let Some(c) = g.current.as_mut() {
 					c.skipped_by = Some(name.clone());
 				}
-				g.feed(wall, format!("Manche passée par {}.", name));
+				g.feed(wall, round_skipped_by(&name, gl));
 				g.reveal(&mut cx);
-				"Manche passée."
+				tr!(l, en: "Round skipped.", fr: "Manche passée.")
 			}
 			Phase::Reveal { round, faded, .. } => {
 				if !faded {
 					cx.fx.push(Effect::FadeOut);
 				}
 				g.after_reveal(round, &mut cx);
-				"Manche suivante."
+				tr!(l, en: "Next round.", fr: "Manche suivante.")
 			}
 		};
 		let mut fx = cx.fx;
@@ -836,20 +936,26 @@ impl Engine {
 	pub fn stop(&mut self, actor: &Actor, now: Instant, wall: u64, l: Lang) -> Result<Vec<Effect>, WebError> {
 		let g = self.game.as_ref().ok_or_else(|| no_game(l))?;
 		if !g.may_control(&actor.key, actor.is_admin, actor.is_owner, now, &self.in_channel) {
-			return Err(WebError::forbidden("Seuls le lanceur et les administrateurs du bot peuvent arrêter la partie."));
+			return Err(WebError::forbidden(tr!(l,
+				en: "Only the host and the bot administrators can stop the game.",
+				fr: "Seuls le lanceur et les administrateurs du bot peuvent arrêter la partie.",
+			)));
 		}
 		let name = g.player_index(&actor.key).map_or_else(|| actor.name.clone(), |i| g.players[i].name.clone());
-		Ok(self.finish(true, Some(format!("Partie arrêtée par {}.", name)), now, wall))
+		// Stored with the result and announced in the channel: bot language.
+		let reason = tr!(self.lang, en: format!("Game stopped by {}.", name), fr: format!("Partie arrêtée par {}.", name));
+		Ok(self.finish(true, Some(reason), now, wall))
 	}
 
-	/// Game state for `v`. Polling counts as a sign of presence.
-	pub fn poll(&mut self, v: &Viewer, now: Instant, wall: u64, _l: Lang) -> View {
+	/// Game state for `v`, with the texts built for this request in `l` (the feed and the end
+	/// reason keep the bot language they were written in). Polling counts as a sign of presence.
+	pub fn poll(&mut self, v: &Viewer, now: Instant, wall: u64, l: Lang) -> View {
 		if let Some(g) = self.game.as_mut() {
 			if let Some(i) = g.player_index(&v.key) {
 				g.players[i].last_seen = now;
 			}
 		}
-		self.view(v, now, wall)
+		self.view(v, now, wall, l)
 	}
 }
 

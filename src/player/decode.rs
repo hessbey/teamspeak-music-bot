@@ -136,7 +136,7 @@ pub(super) async fn decode(
 
 	// 2. YouTube blocks the server: same track searched on SoundCloud.
 	let sc_query = resolve::soundcloud_query(&query);
-	let url = resolve::search_best(tools, "scsearch5", &sc_query, info.duration).await.map_err(|e| {
+	let url = resolve::search_best(tools, "scsearch5", &sc_query, info.duration, lang).await.map_err(|e| {
 		tr!(lang,
 			en: format!("YouTube blocks the server and SoundCloud found nothing ({})", e),
 			fr: format!("YouTube bloque le serveur et SoundCloud n'a rien donné ({})", e),
@@ -249,7 +249,7 @@ pub(super) async fn play_url(
 		let ff_msg = ff_err.await.unwrap_or_default();
 		let failed_yt = ytdlp.is_some() && yt_status.is_none_or(|s| !s.success());
 		let msg = if failed_yt && !yt_msg.trim().is_empty() {
-			resolve::ytdlp_error(&yt_msg)
+			resolve::ytdlp_error(&yt_msg, lang)
 		} else if !ff_msg.trim().is_empty() {
 			let detail = crate::text::truncate(ff_msg.lines().last().unwrap_or("").trim(), 300);
 			tr!(lang, en: format!("ffmpeg: {}", detail), fr: format!("ffmpeg : {}", detail))
