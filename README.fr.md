@@ -82,10 +82,12 @@ Tout se pilote depuis TeamSpeak ou depuis un tableau de bord web en pixel art.
 ```bash
 git clone https://github.com/hessbey/ts-music.git
 cd ts-music
-docker compose up -d --build
+docker compose up -d
 ```
 
-La première construction prend de 10 à 30 minutes.
+L'image toute prête (`ghcr.io/hessbey/ts-music`, Linux x86-64) est téléchargée : rien à compiler.
+Pour la construire à partir du code source, utiliser `docker compose up -d --build` (10 à 30
+minutes la première fois).
 
 **2. Récupérer le mot de passe du tableau de bord**
 
@@ -567,10 +569,12 @@ risques. Le logiciel est fourni « tel quel », sans aucune garantie (voir [LICE
 
 ```bash
 git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
-Le dossier `data/` est conservé. yt-dlp se met aussi à jour à chaque démarrage du conteneur
+Le dossier `data/` est conservé. Pour une image construite soi-même : `git pull` puis
+`docker compose up -d --build`. yt-dlp se met aussi à jour à chaque démarrage du conteneur
 (désactivable avec `YTDLP_AUTO_UPDATE=0`).
 
 ## Dépannage

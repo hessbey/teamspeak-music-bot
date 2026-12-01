@@ -7,6 +7,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Ready-made Docker image published to `ghcr.io/hessbey/ts-music` after every successful build
+  of `main` (`latest`) and of each version tag, so installing and updating need no compilation.
+
 ## [1.8.0] - 2026-11-30
 
 First public release.

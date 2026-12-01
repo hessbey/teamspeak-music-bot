@@ -89,10 +89,12 @@ Everything can be controlled from TeamSpeak or from a pixel-art web dashboard.
 ```bash
 git clone https://github.com/hessbey/ts-music.git
 cd ts-music
-docker compose up -d --build
+docker compose up -d
 ```
 
-The first build takes 10 to 30 minutes.
+This downloads the ready-made image (`ghcr.io/hessbey/ts-music`, Linux x86-64), so there is
+nothing to compile. To build it from source instead, use `docker compose up -d --build` (10 to 30
+minutes the first time).
 
 **2. Get the dashboard password**
 
@@ -564,10 +566,12 @@ is", without warranty of any kind (see [LICENSE](LICENSE)).
 
 ```bash
 git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
-The `data/` folder is kept. yt-dlp is also updated on every container start (disable with
+The `data/` folder is kept. If you build the image yourself, run `git pull` then
+`docker compose up -d --build` instead. yt-dlp is also updated on every container start (disable with
 `YTDLP_AUTO_UPDATE=0`).
 
 ## Troubleshooting
