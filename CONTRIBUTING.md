@@ -19,13 +19,55 @@ You need:
   with `node --test`);
 - on Debian or Ubuntu: `sudo apt install build-essential cmake pkg-config libopus-dev libssl-dev`;
 - to run the bot itself: `ffmpeg`, [yt-dlp](https://github.com/yt-dlp/yt-dlp) and
-  [Deno](https://deno.com) in the `PATH` (see "Running without Docker" in the
-  [README](README.md#running-without-docker)).
+  [Deno](https://deno.com) in the `PATH` (see
+  [Running without Docker](docs/deployment.md#running-without-docker)).
 
-The dashboard is a Next.js static export that [`build.rs`](build.rs) embeds into the binary. Build
-it once with `npm ci && npm run build` in `dashboard/`, then rebuild the bot. Without
-`dashboard/out`, the bot still compiles and serves a placeholder page, which is enough to work on
-the Rust side.
+Build the dashboard once with `npm ci && npm run build` in `dashboard/`, then rebuild the bot.
+Without `dashboard/out`, the bot still compiles and serves a placeholder page, which is enough to
+work on the Rust side.
+
+## Architecture
+
+- **Bot**: Rust (tokio, axum), TeamSpeak protocol through
+  [tsclientlib](https://github.com/ReSpeak/tsclientlib) (with fixes for TeamSpeak 5/6 in
+  [`patches/`](patches)), audio pipeline yt-dlp → ffmpeg → Opus.
+- **Dashboard**: Next.js (Pages Router) and Three.js (pixelated 3D rendering), exported as static
+  files by `npm run build`. [`build.rs`](build.rs) embeds `dashboard/out` into the binary, which
+  serves it with a strict Content Security Policy.
+
+### Project layout
+
+```
+src/                 the bot
+  main.rs            entry point, command line, configuration loading
+  bot/               TeamSpeak connection, main loop, chat commands, presence
+  player/            queue, playback and decoding (yt-dlp → ffmpeg → Opus)
+  resolve.rs         links and searches → tracks (YouTube, YouTube Music, SoundCloud…)
+  spotify/           Spotify metadata (embed page, visitor route, optional API)
+  apple.rs           Apple Music metadata
+  lyrics.rs          synced lyrics from LRCLIB
+  library.rs         playlist library (library.json)
+  stats.rs           listening history and statistics (history.jsonl)
+  reception.rs       detection of a per-listener mute of the bot
+  blindtest/         blind test engine, excerpts, answer matching, scoring, saved games
+  web/               HTTP API, sign-in, security headers and static dashboard (axum)
+  access.rs          dashboard sessions, roles and permissions
+  login.rs           dashboard login with a TeamSpeak code
+  auth.rs            password hashing (Argon2id)
+  config.rs          config.toml and environment variables
+  settings.rs        settings saved from the dashboard (settings.json)
+  panel_config.rs    settings editable from the dashboard, with safeguards
+  identity.rs        the bot's TeamSpeak identity (identity.json)
+  jsonl.rs           append-only JSON Lines files
+  text.rs            BBCode and text helpers
+  tslog.rs           forwards tsclientlib logs to the bot's log
+dashboard/           Next.js dashboard (pages/, components/, lib/, styles/)
+patches/             vendored and patched tsproto / tsproto-types crates
+examples/            TeamSpeak test client used by the end-to-end scenario
+deploy/              systemd unit and end-to-end test script
+docker/              container entrypoint
+docs/                user documentation (English) and screenshots
+```
 
 ## Checks
 
@@ -53,7 +95,8 @@ upstream formatting.
 
 [`deploy/e2e-blindtest.sh`](deploy/e2e-blindtest.sh) runs about 150 checks against a real
 TeamSpeak 6 server in Docker: dashboard login with a TeamSpeak code, permissions, blind test,
-listening time, playlists and server outages. It needs a running Docker daemon, cargo, ffmpeg,
+listening time, playlists and server outages. It generates test tracks with ffmpeg and drives the
+bot with a test client ([`examples/test_client.rs`](examples/test_client.rs)). It needs a running Docker daemon, cargo, ffmpeg,
 yt-dlp, python3, curl and jq; its header documents the `E2E_*` variables. Running it pulls the
 official TeamSpeak 6 server image and accepts the TeamSpeak server license on your behalf.
 
@@ -88,8 +131,10 @@ test.
   mood, without a trailing period.
 - Keep each pull request focused on one topic, and add or update tests for any change of
   behaviour.
-- Update [CHANGELOG.md](CHANGELOG.md) under "Unreleased" for user-visible changes, and both
-  [README.md](README.md) and [README.fr.md](README.fr.md) when you change documented behaviour.
+- Update [CHANGELOG.md](CHANGELOG.md) under "Unreleased" for user-visible changes, and the
+  documentation when you change documented behaviour: the relevant page in [`docs/`](docs)
+  (English only), and both [README.md](README.md) and [README.fr.md](README.fr.md) when the change
+  touches what they cover (requirements, quick start, essential commands, updating).
 
 ## Releases
 
