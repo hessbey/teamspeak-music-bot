@@ -27,10 +27,10 @@ async fn token(cfg: &Config, http: &reqwest::Client) -> Result<String, String> {
 		.send()
 		.await
 		.and_then(|r| r.error_for_status())
-		.map_err(|e| format!("authentification Spotify refusée : {}", e))?
+		.map_err(|e| format!("authentification Spotify refusée : {}", crate::text::error_chain(&e)))?
 		.json()
 		.await
-		.map_err(|e| e.to_string())?;
+		.map_err(|e| crate::text::error_chain(&e))?;
 	let value = v.get("access_token").and_then(Value::as_str).ok_or("jeton Spotify absent")?.to_string();
 	let secs = v.get("expires_in").and_then(Value::as_u64).unwrap_or(3600);
 	*guard = Some(Token {
@@ -43,12 +43,12 @@ async fn token(cfg: &Config, http: &reqwest::Client) -> Result<String, String> {
 
 async fn get(cfg: &Config, http: &reqwest::Client, url: &str) -> Result<Value, String> {
 	let tok = token(cfg, http).await?;
-	let resp = http.get(url).bearer_auth(tok).send().await.map_err(|e| e.to_string())?;
+	let resp = http.get(url).bearer_auth(tok).send().await.map_err(|e| crate::text::error_chain(&e))?;
 	let status = resp.status();
 	if !status.is_success() {
 		return Err(format!("{} sur {}", status, url));
 	}
-	resp.json().await.map_err(|e| e.to_string())
+	resp.json().await.map_err(|e| crate::text::error_chain(&e))
 }
 
 fn artists_of(track: &Value) -> Vec<String> {

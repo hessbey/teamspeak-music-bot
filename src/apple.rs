@@ -68,14 +68,15 @@ pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client) -> Resul
 				.header("Accept-Language", "fr-FR,fr;q=0.9,en;q=0.8")
 				.send()
 				.await
-				.map_err(|e| format!("Apple Music injoignable : {}", e))?;
+				.map_err(|e| format!("Apple Music injoignable : {}", crate::text::error_chain(&e)))?;
 			if resp.status() == reqwest::StatusCode::NOT_FOUND {
 				return Err("ce lien Apple Music n'existe pas (ou la playlist est privée).".into());
 			}
 			if !resp.status().is_success() {
 				return Err(format!("Apple Music a répondu {}", resp.status()));
 			}
-			let html = resp.text().await.map_err(|e| format!("réponse Apple Music illisible : {}", e))?;
+			let html =
+				resp.text().await.map_err(|e| format!("réponse Apple Music illisible : {}", crate::text::error_chain(&e)))?;
 			let res = parse_page(&html, cfg.bot.max_playlist)?;
 			if res.tracks.is_empty() {
 				return Err("aucun titre lisible dans ce lien Apple Music.".into());
@@ -93,10 +94,10 @@ async fn song(id: &str, country: &str, http: &reqwest::Client) -> Result<Resolve
 		.send()
 		.await
 		.and_then(|r| r.error_for_status())
-		.map_err(|e| format!("Apple Music injoignable : {}", e))?
+		.map_err(|e| format!("Apple Music injoignable : {}", crate::text::error_chain(&e)))?
 		.json()
 		.await
-		.map_err(|e| format!("réponse Apple Music illisible : {}", e))?;
+		.map_err(|e| format!("réponse Apple Music illisible : {}", crate::text::error_chain(&e)))?;
 	let r = v
 		.get("results")
 		.and_then(Value::as_array)

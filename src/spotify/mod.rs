@@ -104,7 +104,7 @@ pub async fn expand_short_link(s: &str, http: &reqwest::Client) -> Result<Link, 
 		.header("User-Agent", USER_AGENT)
 		.send()
 		.await
-		.map_err(|e| format!("lien Spotify injoignable : {}", e))?;
+		.map_err(|e| format!("lien Spotify injoignable : {}", crate::text::error_chain(&e)))?;
 	if let Some(l) = parse_link(resp.url().as_str()) {
 		return Ok(l);
 	}

@@ -217,8 +217,10 @@ impl Bot {
 		}
 		prepare::clean_tmp(&blind_tmp, None);
 		let blind_store = Arc::new(Store::open(data_dir.join("blindtest.jsonl")));
-		let http =
-			reqwest::Client::builder().timeout(Duration::from_secs(20)).build().map_err(|e| anyhow!("client HTTP : {}", e))?;
+		let http = reqwest::Client::builder()
+			.timeout(Duration::from_secs(20))
+			.build()
+			.map_err(|e| anyhow!("client HTTP : {}", crate::text::error_chain(&e)))?;
 		Ok(Self {
 			cfg_handle: Arc::new(RwLock::new(cfg.clone())),
 			cfg,

@@ -663,10 +663,10 @@ async fn youtube_oembed(url: &str, http: &reqwest::Client) -> Result<Resolved, S
 		.send()
 		.await
 		.and_then(|r| r.error_for_status())
-		.map_err(|e| format!("titre YouTube introuvable : {}", e))?
+		.map_err(|e| format!("titre YouTube introuvable : {}", crate::text::error_chain(&e)))?
 		.json()
 		.await
-		.map_err(|e| format!("titre YouTube illisible : {}", e))?;
+		.map_err(|e| format!("titre YouTube illisible : {}", crate::text::error_chain(&e)))?;
 	let mut title = str_field(&v, "title").ok_or("titre YouTube absent")?;
 	// The title often lacks the artist: prepend the channel name.
 	if let Some(author) = str_field(&v, "author_name") {

@@ -13,14 +13,14 @@ pub(super) async fn embed_page(link: &Link, http: &reqwest::Client, fresh: bool)
 	if fresh {
 		req = req.header("Cache-Control", "no-cache").header("Pragma", "no-cache");
 	}
-	let resp = req.send().await.map_err(|e| format!("Spotify injoignable : {}", e))?;
+	let resp = req.send().await.map_err(|e| format!("Spotify injoignable : {}", crate::text::error_chain(&e)))?;
 	if resp.status() == reqwest::StatusCode::NOT_FOUND {
 		return Err("ce lien Spotify n'existe pas (ou la playlist est privée).".into());
 	}
 	if !resp.status().is_success() {
 		return Err(format!("Spotify a répondu {}", resp.status()));
 	}
-	resp.text().await.map_err(|e| format!("réponse Spotify illisible : {}", e))
+	resp.text().await.map_err(|e| format!("réponse Spotify illisible : {}", crate::text::error_chain(&e)))
 }
 
 /// `__NEXT_DATA__` data of a public Spotify page.
@@ -96,10 +96,10 @@ pub(super) async fn oembed_track(link: &Link, http: &reqwest::Client) -> Result<
 		.send()
 		.await
 		.and_then(|r| r.error_for_status())
-		.map_err(|e| format!("oEmbed Spotify : {}", e))?
+		.map_err(|e| format!("oEmbed Spotify : {}", crate::text::error_chain(&e)))?
 		.json()
 		.await
-		.map_err(|e| format!("oEmbed Spotify illisible : {}", e))?;
+		.map_err(|e| format!("oEmbed Spotify illisible : {}", crate::text::error_chain(&e)))?;
 	let title = v.get("title").and_then(Value::as_str).unwrap_or("");
 	let t = make_track(title, &[], None, Some(link.url())).ok_or("titre Spotify introuvable.")?;
 	Ok(Resolved { tracks: vec![t], collection: None, truncated: false })

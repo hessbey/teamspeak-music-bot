@@ -120,6 +120,23 @@ pub fn split_message(s: &str, max: usize) -> Vec<String> {
 	parts
 }
 
+/// An error followed by its causes, as `error: cause: cause`. HTTP client errors only display
+/// their outermost layer; the causes (connection refused, DNS failure, invalid JSON...) are what
+/// tells the user what went wrong. A cause already included in the text is not repeated.
+pub fn error_chain(e: &dyn std::error::Error) -> String {
+	let mut out = e.to_string();
+	let mut source = e.source();
+	while let Some(cause) = source {
+		let text = cause.to_string();
+		if !text.is_empty() && !out.contains(&text) {
+			out.push_str(": ");
+			out.push_str(&text);
+		}
+		source = cause.source();
+	}
+	out
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -178,5 +195,27 @@ mod tests {
 		assert!(parts.len() > 1);
 		assert!(parts.iter().all(|p| p.chars().count() <= 100));
 		assert_eq!(parts.join("\n"), msg);
+	}
+
+	#[test]
+	fn error_causes() {
+		#[derive(Debug)]
+		struct Layer(&'static str, Option<Box<Layer>>);
+		impl std::fmt::Display for Layer {
+			fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+				f.write_str(self.0)
+			}
+		}
+		impl std::error::Error for Layer {
+			fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+				self.1.as_deref().map(|l| l as _)
+			}
+		}
+		let e = Layer("request failed", Some(Box::new(Layer("tcp connect error", Some(Box::new(Layer("refused", None)))))));
+		assert_eq!(error_chain(&e), "request failed: tcp connect error: refused");
+		// Causes the outer layer already displays are not repeated.
+		let e = Layer("request failed: refused", Some(Box::new(Layer("refused", Some(Box::new(Layer("refused", None)))))));
+		assert_eq!(error_chain(&e), "request failed: refused");
+		assert_eq!(error_chain(&Layer("alone", None)), "alone");
 	}
 }

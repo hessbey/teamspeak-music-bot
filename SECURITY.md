@@ -48,8 +48,8 @@ vulnerabilities on their own:
 - the generated initial password is printed in the logs until it is changed.
 
 Some dependencies pulled in by the TeamSpeak library ([tsclientlib](https://github.com/ReSpeak/tsclientlib)
-0.2, vendored and patched in [`patches/`](patches)) and by reqwest 0.11 are old versions with
-published advisories (for example curve25519-dalek 3, h2 0.3 and idna 0.2). They cannot be
+0.2, vendored and patched in [`patches/`](patches)) and by the reqwest 0.11 it uses are old versions
+with published advisories (for example curve25519-dalek 3, h2 0.3 and idna 0.2). They cannot be
 upgraded without moving off that TeamSpeak stack; reports that show a practical impact on the bot
 are welcome.
 
