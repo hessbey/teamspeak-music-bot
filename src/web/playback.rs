@@ -18,7 +18,8 @@ struct Can {
 struct MeView {
 	/// "password" | "teamspeak"
 	kind: &'static str,
-	/// Current TeamSpeak nickname; "Administrateur" for the password session.
+	/// Current TeamSpeak nickname; "Administrateur" (`access::OWNER_NAME`, stored data: the dashboard
+	/// shows its own label for it) for the password session.
 	name: String,
 	/// The person's own TeamSpeak identifier; None for the password session.
 	uid: Option<String>,
@@ -151,13 +152,16 @@ pub(super) async fn action(State(st): State<St>, headers: HeaderMap, JsonBody(a)
 	}
 	// During a blind test, only volume, idle behaviour settings and the theme remain allowed.
 	if !matches!(a, Action::Volume { .. } | Action::Settings { .. } | Action::Theme { .. }) && blind_running(&st) {
-		return running_error(lang_of(&st, &headers));
+		return running_error(me.lang);
 	}
 	let cmd = match a {
 		Action::Play { query, next } => {
 			let query = crate::text::clean_input(&query);
 			if query.is_empty() || query.len() > 2000 {
-				return json_err(StatusCode::BAD_REQUEST, "Donne un lien ou une recherche.");
+				return json_err(
+					StatusCode::BAD_REQUEST,
+					tr!(me.lang, en: "Give a link or a search.", fr: "Donne un lien ou une recherche."),
+				);
 			}
 			let cfg = st.cfg.read().unwrap().clone();
 			match crate::resolve::resolve(&query, &cfg, &st.http, me.lang).await {
@@ -177,7 +181,12 @@ pub(super) async fn action(State(st): State<St>, headers: HeaderMap, JsonBody(a)
 			"off" => LoopMode::Off,
 			"track" => LoopMode::Track,
 			"queue" => LoopMode::Queue,
-			_ => return json_err(StatusCode::BAD_REQUEST, "Mode de répétition inconnu."),
+			_ => {
+				return json_err(
+					StatusCode::BAD_REQUEST,
+					tr!(me.lang, en: "Unknown repeat mode.", fr: "Mode de répétition inconnu."),
+				)
+			}
 		}),
 		Action::Remove { id } => WebCmd::Remove(id),
 		Action::Move { id, to } => WebCmd::Move { id, to },
@@ -188,7 +197,7 @@ pub(super) async fn action(State(st): State<St>, headers: HeaderMap, JsonBody(a)
 		}
 		Action::Theme { christmas } => WebCmd::Ui(crate::config::UiConfig { christmas }),
 	};
-	match send_to_bot(&st, cmd, Requester::from(&me), lang_of(&st, &headers)).await {
+	match send_to_bot(&st, cmd, Requester::from(&me), me.lang).await {
 		Ok(msg) => json_ok(msg),
 		Err(e) => web_err(e),
 	}
@@ -205,7 +214,7 @@ pub(super) async fn lyrics_handler(State(st): State<St>, headers: HeaderMap) -> 
 	}
 	let current = st.snapshot.read().unwrap().current.clone();
 	let Some(track) = current else {
-		return json_err(StatusCode::BAD_REQUEST, "Rien en cours de lecture.");
+		return json_err(StatusCode::BAD_REQUEST, tr!(me.lang, en: "Nothing is playing.", fr: "Rien en cours de lecture."));
 	};
 	match crate::lyrics::find(&track.title, track.duration, &st.http, me.lang).await {
 		// The track may change between two polls: the track identity lets the client file the lyrics
@@ -221,8 +230,8 @@ pub(super) async fn lyrics_handler(State(st): State<St>, headers: HeaderMap) -> 
 	}
 }
 
-/// Sends a command to the bot and waits for its answer (15 s at most).
-/// Sends a command to the bot loop; `lang`: language of the request, for the reply.
+/// Sends a command to the bot loop and waits for its answer (15 s at most); `lang`: language of
+/// the request, for the reply.
 pub(super) async fn send_to_bot(st: &AppState, cmd: WebCmd, by: Requester, lang: crate::i18n::Lang) -> Result<String, WebError> {
 	let (tx, rx) = oneshot::channel();
 	st.bot.send(Internal::Web(WebRequest { cmd, by, lang }, tx)).map_err(|_| WebError::bot_unreachable(lang))?;

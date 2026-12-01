@@ -273,6 +273,15 @@ impl WebError {
 		)
 	}
 
+	/// Nobody is listening in the bot's channel (a blind test cannot start).
+	pub fn channel_empty(l: Lang) -> Self {
+		Self::new(
+			StatusCode::CONFLICT,
+			"channel_empty",
+			tr!(l, en: "Nobody is listening in the bot's channel.", fr: "Personne n'écoute dans le canal du bot."),
+		)
+	}
+
 	/// Missing right.
 	pub fn forbidden(msg: impl Into<String>) -> Self {
 		Self::new(StatusCode::FORBIDDEN, "forbidden", msg)

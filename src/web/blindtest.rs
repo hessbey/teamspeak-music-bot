@@ -2,7 +2,9 @@
 
 use super::*;
 
-pub(super) const MSG_PLAYLIST_LOCKED: &str = "Playlist utilisée par le blind test en cours.";
+pub(super) fn msg_playlist_locked(l: Lang) -> &'static str {
+	tr!(l, en: "Playlist used by the running blind test.", fr: "Playlist utilisée par le blind test en cours.")
+}
 /// Maximum candidates kept after the draw (30 rounds at most, plus spares for unplayable tracks).
 const MAX_POOL: usize = 300;
 
@@ -60,35 +62,35 @@ pub(super) struct BlindStartBody {
 	pub(super) name: Option<String>,
 }
 
-/// Game settings, with bounds checking.
-fn blind_settings(body: &BlindStartBody) -> Result<(engine::Settings, Vec<String>), &'static str> {
+/// Game settings, with bounds checking (errors in language `l`).
+fn blind_settings(body: &BlindStartBody, l: Lang) -> Result<(engine::Settings, Vec<String>), &'static str> {
 	let rounds = body.rounds.unwrap_or(10);
 	let round_secs = body.round_secs.unwrap_or(30);
 	let reveal_secs = body.reveal_secs.unwrap_or(5);
 	let lobby_secs = body.lobby_secs.unwrap_or(120);
 	if !(3..=30).contains(&rounds) {
-		return Err("Nombre de manches : de 3 à 30.");
+		return Err(tr!(l, en: "Number of rounds: 3 to 30.", fr: "Nombre de manches : de 3 à 30."));
 	}
 	if !(10..=60).contains(&round_secs) {
-		return Err("Durée d'une manche : de 10 à 60 secondes.");
+		return Err(tr!(l, en: "Round length: 10 to 60 seconds.", fr: "Durée d'une manche : de 10 à 60 secondes."));
 	}
 	if !(3..=15).contains(&reveal_secs) {
-		return Err("Révélation : de 3 à 15 secondes.");
+		return Err(tr!(l, en: "Reveal: 3 to 15 seconds.", fr: "Révélation : de 3 à 15 secondes."));
 	}
 	if lobby_secs > 300 {
-		return Err("Salle d'attente : de 0 à 300 secondes.");
+		return Err(tr!(l, en: "Lobby: 0 to 300 seconds.", fr: "Salle d'attente : de 0 à 300 secondes."));
 	}
 	let mut ids: Vec<String> = Vec::new();
 	for id in &body.playlists {
 		if !valid_id(id) {
-			return Err("Playlist invalide.");
+			return Err(tr!(l, en: "Invalid playlist.", fr: "Playlist invalide."));
 		}
 		if !ids.contains(id) {
 			ids.push(id.clone());
 		}
 	}
 	if ids.is_empty() || ids.len() > 20 {
-		return Err("Choisis de 1 à 20 playlists.");
+		return Err(tr!(l, en: "Pick 1 to 20 playlists.", fr: "Choisis de 1 à 20 playlists."));
 	}
 	Ok((engine::Settings { playlists: Vec::new(), source_urls: Vec::new(), rounds, round_secs, reveal_secs, lobby_secs }, ids))
 }
@@ -125,7 +127,7 @@ pub(super) async fn blind_start(State(st): State<St>, headers: HeaderMap, JsonBo
 		Ok(c) => c,
 		Err(e) => return web_err(e),
 	};
-	let (mut settings, ids) = match blind_settings(&body) {
+	let (mut settings, ids) = match blind_settings(&body, me.lang) {
 		Ok(s) => s,
 		Err(msg) => return invalid(msg),
 	};
@@ -140,7 +142,7 @@ pub(super) async fn blind_start(State(st): State<St>, headers: HeaderMap, JsonBo
 	let mut playlists = Vec::new();
 	for id in &ids {
 		let Some(p) = st.library.get(id) else {
-			return json_err_code(StatusCode::NOT_FOUND, "not_found", "Playlist introuvable.");
+			return json_err_code(StatusCode::NOT_FOUND, "not_found", msg_playlist_not_found(me.lang));
 		};
 		settings.playlists.push((p.id.clone(), p.name.clone()));
 		if !p.source_url.trim().is_empty() {
@@ -150,16 +152,19 @@ pub(super) async fn blind_start(State(st): State<St>, headers: HeaderMap, JsonBo
 	}
 	let pool = draw_pool(&playlists, &st.blind_store.recent_keys(), settings.rounds);
 	if pool.len() < 3 {
-		return invalid("Il faut au moins 3 titres différents dans les playlists choisies.");
+		return invalid(tr!(me.lang,
+			en: "The chosen playlists need at least 3 different tracks.",
+			fr: "Il faut au moins 3 titres différents dans les playlists choisies.",
+		));
 	}
 	if blind_running(&st) {
 		return web_err(WebError::blindtest_running(engine::msg_already(me.lang)));
 	}
 	if st.snapshot.read().unwrap().listeners == Some(0) {
-		return json_err_code(StatusCode::CONFLICT, "channel_empty", "Personne n'écoute dans le canal du bot.");
+		return web_err(WebError::channel_empty(me.lang));
 	}
 	let cmd = WebCmd::BlindStart { settings, pool, key: player_key(&me), name };
-	match send_to_bot(&st, cmd, Requester::from(&me), lang_of(&st, &headers)).await {
+	match send_to_bot(&st, cmd, Requester::from(&me), me.lang).await {
 		Ok(m) => json_ok(m),
 		Err(e) => web_err(e),
 	}
@@ -202,7 +207,7 @@ pub(super) async fn blind_guess(State(st): State<St>, headers: HeaderMap, JsonBo
 	}
 }
 
-/// Optional body of "Passer" (skip): the round and phase shown when the button was clicked.
+/// Optional body of "Skip": the round and phase shown when the button was clicked.
 #[derive(Deserialize, Default)]
 pub(super) struct SkipBody {
 	#[serde(default)]
@@ -222,14 +227,14 @@ pub(super) async fn blind_skip(State(st): State<St>, headers: HeaderMap, body: a
 	} else {
 		match serde_json::from_slice::<SkipBody>(&body) {
 			Ok(b) => b,
-			Err(_) => return invalid("Requête invalide."),
+			Err(_) => return invalid(msg_invalid_request(me.lang)),
 		}
 	};
 	if !blind_running(&st) {
 		return json_err_code(StatusCode::CONFLICT, "no_game", engine::msg_no_game(me.lang));
 	}
 	let cmd = WebCmd::BlindSkip { key: player_key(&me), name: me.name.clone(), round: body.round, phase: body.phase };
-	match send_to_bot(&st, cmd, Requester::from(&me), lang_of(&st, &headers)).await {
+	match send_to_bot(&st, cmd, Requester::from(&me), me.lang).await {
 		Ok(m) => json_ok(m),
 		Err(e) => web_err(e),
 	}
@@ -243,14 +248,8 @@ pub(super) async fn blind_stop(State(st): State<St>, headers: HeaderMap) -> Resp
 	if !blind_running(&st) {
 		return json_err_code(StatusCode::CONFLICT, "no_game", engine::msg_no_game(me.lang));
 	}
-	match send_to_bot(
-		&st,
-		WebCmd::BlindStop { key: player_key(&me), name: me.name.clone() },
-		Requester::from(&me),
-		lang_of(&st, &headers),
-	)
-	.await
-	{
+	let cmd = WebCmd::BlindStop { key: player_key(&me), name: me.name.clone() };
+	match send_to_bot(&st, cmd, Requester::from(&me), me.lang).await {
 		Ok(m) => json_ok(m),
 		Err(e) => web_err(e),
 	}
@@ -261,30 +260,36 @@ pub(super) async fn blind_leaderboard(
 	headers: HeaderMap,
 	axum::extract::Query(q): axum::extract::Query<StatsQuery>,
 ) -> Response {
-	if let Err(e) = require(&st, &headers, Op::Leaderboard) {
-		return web_err(e);
-	}
+	let l = match require(&st, &headers, Op::Leaderboard) {
+		Ok(me) => me.lang,
+		Err(e) => return web_err(e),
+	};
 	let days = q.days.unwrap_or(3650).clamp(1, 3650);
 	let store = st.blind_store.clone();
 	match tokio::task::spawn_blocking(move || crate::blindtest::store::leaderboard(&store.load(), crate::library::now(), days))
 		.await
 	{
 		Ok(v) => Json(v).into_response(),
-		Err(_) => json_err(StatusCode::INTERNAL_SERVER_ERROR, "Classement indisponible."),
+		Err(_) => {
+			json_err(StatusCode::INTERNAL_SERVER_ERROR, tr!(l, en: "Leaderboard unavailable.", fr: "Classement indisponible."))
+		}
 	}
 }
 
 pub(super) async fn blind_leaderboard_reset(State(st): State<St>, headers: HeaderMap) -> Response {
-	if let Err(e) = require(&st, &headers, Op::LeaderboardReset) {
-		return web_err(e);
-	}
+	let l = match require(&st, &headers, Op::LeaderboardReset) {
+		Ok(me) => me.lang,
+		Err(e) => return web_err(e),
+	};
 	if blind_running(&st) {
-		return running_error(lang_of(&st, &headers));
+		return running_error(l);
 	}
 	let store = st.blind_store.clone();
 	match tokio::task::spawn_blocking(move || store.reset()).await {
-		Ok(Ok(())) => json_ok("Classement remis à zéro (une copie est gardée)."),
+		Ok(Ok(())) => {
+			json_ok(tr!(l, en: "Leaderboard reset (a copy is kept).", fr: "Classement remis à zéro (une copie est gardée)."))
+		}
 		Ok(Err(e)) => json_err(StatusCode::INTERNAL_SERVER_ERROR, e),
-		Err(_) => json_err(StatusCode::INTERNAL_SERVER_ERROR, "Erreur interne."),
+		Err(_) => json_err(StatusCode::INTERNAL_SERVER_ERROR, msg_internal_error(l)),
 	}
 }

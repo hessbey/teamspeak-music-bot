@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::config::{AudioConfig, BotConfig, Config, IdleConfig};
+use crate::i18n::Lang;
 
 // ---------- Reading ----------
 
@@ -174,15 +175,15 @@ const YTDLP_VALUED: &[&str] = &[
 	"-S",
 ];
 
-fn check_ytdlp_args(args: &[String]) -> Result<(), String> {
+fn check_ytdlp_args(args: &[String], l: Lang) -> Result<(), String> {
 	if args.len() > 40 {
-		return Err("Trop d'arguments yt-dlp (40 maximum).".into());
+		return Err(tr!(l, en: "Too many yt-dlp arguments (40 at most).", fr: "Trop d'arguments yt-dlp (40 maximum).").into());
 	}
 	let mut i = 0;
 	while i < args.len() {
 		let a = args[i].trim();
 		if a.len() > 500 || a.chars().any(char::is_control) {
-			return Err("Argument yt-dlp invalide.".into());
+			return Err(tr!(l, en: "Invalid yt-dlp argument.", fr: "Argument yt-dlp invalide.").into());
 		}
 		let (name, inline_value) = match a.split_once('=') {
 			Some((n, _)) if n.starts_with("--") => (n, true),
@@ -196,14 +197,27 @@ fn check_ytdlp_args(args: &[String]) -> Result<(), String> {
 			} else {
 				match args.get(i + 1) {
 					Some(v) if !v.trim().starts_with('-') && v.len() <= 500 && !v.chars().any(char::is_control) => i += 2,
-					_ => return Err(format!("L'option yt-dlp « {} » attend une valeur sur la ligne suivante.", name)),
+					_ => {
+						return Err(tr!(l,
+							en: format!("The yt-dlp option \"{}\" expects a value on the next line.", name),
+							fr: format!("L'option yt-dlp « {} » attend une valeur sur la ligne suivante.", name),
+						))
+					}
 				}
 			}
 		} else {
-			return Err(format!(
-				"Option yt-dlp « {} » non autorisée depuis le tableau de bord (pour des raisons de sécurité, \
-				 seules certaines options le sont ; les autres se mettent dans config.toml).",
-				crate::text::truncate(name, 60)
+			let name = crate::text::truncate(name, 60);
+			return Err(tr!(l,
+				en: format!(
+					"The yt-dlp option \"{}\" is not allowed from the dashboard (for security reasons, \
+					 only some options are; put the others in config.toml).",
+					name
+				),
+				fr: format!(
+					"Option yt-dlp « {} » non autorisée depuis le tableau de bord (pour des raisons de sécurité, \
+					 seules certaines options le sont ; les autres se mettent dans config.toml).",
+					name
+				),
 			));
 		}
 	}
@@ -211,7 +225,7 @@ fn check_ytdlp_args(args: &[String]) -> Result<(), String> {
 }
 
 /// Plain file name, inside the data directory (no path).
-fn check_cookies_file(name: &str) -> Result<(), String> {
+fn check_cookies_file(name: &str, l: Lang) -> Result<(), String> {
 	let n = name.trim();
 	if n.is_empty() {
 		return Ok(());
@@ -223,16 +237,23 @@ fn check_cookies_file(name: &str) -> Result<(), String> {
 	// Names yt-dlp could read as a configuration file (yt-dlp.conf.txt, config.txt, ...).
 	let config_like = lower.contains("yt-dlp") || lower.contains("youtube-dl") || lower.starts_with("config");
 	if !simple || config_like || reserved.iter().any(|r| n.eq_ignore_ascii_case(r)) || !lower.ends_with(".txt") {
-		return Err("Fichier cookies : indique juste un nom de fichier « .txt » placé dans le dossier data/ \
-		            (ex. cookies.txt)."
-			.into());
+		return Err(tr!(l,
+			en: "Cookies file: give just the name of a \".txt\" file placed in the data/ folder (e.g. cookies.txt).",
+			fr: "Fichier cookies : indique juste un nom de fichier « .txt » placé dans le dossier data/ \
+				 (ex. cookies.txt).",
+		)
+		.into());
 	}
 	Ok(())
 }
 
-fn check_text(what: &str, v: &str, max: usize) -> Result<(), String> {
+/// `what`: name of the field, already in language `l`.
+fn check_text(what: &str, v: &str, max: usize, l: Lang) -> Result<(), String> {
 	if v.chars().count() > max || v.chars().any(char::is_control) {
-		return Err(format!("{} : valeur invalide ou trop longue.", what));
+		return Err(tr!(l,
+			en: format!("{}: value invalid or too long.", what),
+			fr: format!("{} : valeur invalide ou trop longue.", what),
+		));
 	}
 	Ok(())
 }
@@ -240,26 +261,26 @@ fn check_text(what: &str, v: &str, max: usize) -> Result<(), String> {
 impl ConfigEdit {
 	/// Dashboard-specific checks (general validation is done by `Config::validate`).
 	/// Values identical to the current configuration are always accepted (they may come from
-	/// config.toml, which the host administrator controls).
-	pub fn check(&self, current: &Config) -> Result<(), String> {
-		check_text("Adresse du serveur", &self.server.address, 255)?;
-		check_text("Pseudo", &self.server.nickname, 30)?;
-		check_text("Canal", &self.server.channel, 255)?;
+	/// config.toml, which the host administrator controls). Errors are written in language `l`.
+	pub fn check(&self, current: &Config, l: Lang) -> Result<(), String> {
+		check_text(tr!(l, en: "Server address", fr: "Adresse du serveur"), &self.server.address, 255, l)?;
+		check_text(tr!(l, en: "Nickname", fr: "Pseudo"), &self.server.nickname, 30, l)?;
+		check_text(tr!(l, en: "Channel", fr: "Canal"), &self.server.channel, 255, l)?;
 		for p in [&self.server.password, &self.server.channel_password, &self.spotify.client_secret].into_iter().flatten() {
-			check_text("Mot de passe", p, 255)?;
+			check_text(tr!(l, en: "Password", fr: "Mot de passe"), p, 255, l)?;
 		}
-		check_text("Préfixe", &self.bot.command_prefix, 5)?;
+		check_text(tr!(l, en: "Prefix", fr: "Préfixe"), &self.bot.command_prefix, 5, l)?;
 		if self.bot.admins.len() > 100 {
-			return Err("Trop d'administrateurs (100 maximum).".into());
+			return Err(tr!(l, en: "Too many administrators (100 at most).", fr: "Trop d'administrateurs (100 maximum).").into());
 		}
 		for a in &self.bot.admins {
-			check_text("Identifiant administrateur", a, 100)?;
+			check_text(tr!(l, en: "Administrator identifier", fr: "Identifiant administrateur"), a, 100, l)?;
 		}
 		if self.tools.ytdlp_args != current.tools.ytdlp_args {
-			check_ytdlp_args(&self.tools.ytdlp_args)?;
+			check_ytdlp_args(&self.tools.ytdlp_args, l)?;
 		}
 		if self.tools.cookies_file != current.tools.cookies_file {
-			check_cookies_file(&self.tools.cookies_file)?;
+			check_cookies_file(&self.tools.cookies_file, l)?;
 		}
 		let proxy = self.tools.proxy.trim();
 		if !proxy.is_empty() && proxy != current.tools.proxy {
@@ -267,22 +288,32 @@ impl ConfigEdit {
 				.iter()
 				.any(|s| proxy.to_ascii_lowercase().starts_with(s));
 			if !ok_scheme || proxy.contains(char::is_whitespace) || proxy.len() > 300 {
-				return Err("Proxy invalide (ex. socks5://127.0.0.1:1080).".into());
+				return Err(tr!(l,
+					en: "Invalid proxy (e.g. socks5://127.0.0.1:1080).",
+					fr: "Proxy invalide (ex. socks5://127.0.0.1:1080).",
+				)
+				.into());
 			}
 		}
-		check_text("Identifiant Spotify", &self.spotify.client_id, 100)?;
+		check_text(tr!(l, en: "Spotify client ID", fr: "Identifiant Spotify"), &self.spotify.client_id, 100, l)?;
 		if self.dashboard.allowed_networks.len() > 50 {
-			return Err("Trop de réseaux autorisés (50 maximum).".into());
+			return Err(
+				tr!(l, en: "Too many allowed networks (50 at most).", fr: "Trop de réseaux autorisés (50 maximum).").into()
+			);
 		}
 		for n in &self.dashboard.allowed_networks {
-			check_text("Réseau autorisé", n, 60)?;
+			check_text(tr!(l, en: "Allowed network", fr: "Réseau autorisé"), n, 60, l)?;
 		}
 		if let Some(proxies) = &self.dashboard.trusted_proxies {
 			if proxies.len() > 50 {
-				return Err("Trop de proxys de confiance (50 maximum).".into());
+				return Err(tr!(l,
+					en: "Too many trusted proxies (50 at most).",
+					fr: "Trop de proxys de confiance (50 maximum).",
+				)
+				.into());
 			}
 			for n in proxies {
-				check_text("Proxy de confiance", n, 60)?;
+				check_text(tr!(l, en: "Trusted proxy", fr: "Proxy de confiance"), n, 60, l)?;
 			}
 		}
 		Ok(())
@@ -351,31 +382,81 @@ mod tests {
 
 	#[test]
 	fn ytdlp_allowlist() {
-		assert!(check_ytdlp_args(&v(&["--force-ipv4"])).is_ok());
-		assert!(check_ytdlp_args(&v(&["--extractor-args", "youtube:player_client=web"])).is_ok());
-		assert!(check_ytdlp_args(&v(&["--retries=5"])).is_ok());
-		assert!(check_ytdlp_args(&v(&["--exec", "rm -rf /"])).is_err());
-		assert!(check_ytdlp_args(&v(&["--exec=touch /tmp/x"])).is_err());
-		assert!(check_ytdlp_args(&v(&["-o", "/etc/passwd"])).is_err());
-		assert!(check_ytdlp_args(&v(&["--config-location", "/x"])).is_err());
-		assert!(check_ytdlp_args(&v(&["--user-agent"])).is_err());
-		assert!(check_ytdlp_args(&v(&["--user-agent", "--exec"])).is_err());
-		assert!(check_ytdlp_args(&v(&["--force-ipv4=1"])).is_err());
+		assert!(check_ytdlp_args(&v(&["--force-ipv4"]), Lang::Fr).is_ok());
+		assert!(check_ytdlp_args(&v(&["--extractor-args", "youtube:player_client=web"]), Lang::Fr).is_ok());
+		assert!(check_ytdlp_args(&v(&["--retries=5"]), Lang::Fr).is_ok());
+		assert!(check_ytdlp_args(&v(&["--exec", "rm -rf /"]), Lang::Fr).is_err());
+		assert!(check_ytdlp_args(&v(&["--exec=touch /tmp/x"]), Lang::Fr).is_err());
+		assert!(check_ytdlp_args(&v(&["-o", "/etc/passwd"]), Lang::Fr).is_err());
+		assert!(check_ytdlp_args(&v(&["--config-location", "/x"]), Lang::Fr).is_err());
+		assert!(check_ytdlp_args(&v(&["--user-agent"]), Lang::Fr).is_err());
+		assert!(check_ytdlp_args(&v(&["--user-agent", "--exec"]), Lang::Fr).is_err());
+		assert!(check_ytdlp_args(&v(&["--force-ipv4=1"]), Lang::Fr).is_err());
+	}
+
+	#[test]
+	fn check_messages() {
+		let fr = check_ytdlp_args(&v(&["--exec"]), Lang::Fr).unwrap_err();
+		assert!(fr.starts_with("Option yt-dlp « --exec » non autorisée depuis le tableau de bord"), "{}", fr);
+		let en = check_ytdlp_args(&v(&["--exec"]), Lang::En).unwrap_err();
+		assert!(en.starts_with("The yt-dlp option \"--exec\" is not allowed from the dashboard"), "{}", en);
+		assert_eq!(check_text("Pseudo", "\u{7}", 30, Lang::Fr).unwrap_err(), "Pseudo : valeur invalide ou trop longue.");
+		assert_eq!(
+			check_cookies_file("../x", Lang::Fr).unwrap_err(),
+			"Fichier cookies : indique juste un nom de fichier « .txt » placé dans le dossier data/ (ex. cookies.txt)."
+		);
+		let texts = [
+			en,
+			check_ytdlp_args(&v(&["--user-agent"]), Lang::En).unwrap_err(),
+			check_ytdlp_args(&v(&["\u{7}"]), Lang::En).unwrap_err(),
+			check_ytdlp_args(&vec!["-4".to_string(); 41], Lang::En).unwrap_err(),
+			check_cookies_file("../x", Lang::En).unwrap_err(),
+			check_text("Nickname", "\u{7}", 30, Lang::En).unwrap_err(),
+		];
+		for t in &texts {
+			crate::i18n::tests::assert_english(t);
+		}
+		// Field names follow the language of the request.
+		let mut c = Config::default();
+		c.server.nickname = "x".repeat(40);
+		let edit = ConfigEdit {
+			server: ServerEdit {
+				address: String::new(),
+				nickname: "x".repeat(40),
+				channel: String::new(),
+				password: None,
+				channel_password: None,
+			},
+			bot: BotConfig::default(),
+			audio: AudioConfig::default(),
+			tools: ToolsEdit {
+				cookies_file: String::new(),
+				ytdlp_args: vec![],
+				proxy: "ftp://x".into(),
+				soundcloud_fallback: false,
+				youtube_music: true,
+			},
+			spotify: SpotifyEdit { client_id: String::new(), client_secret: None },
+			idle: IdleConfig::default(),
+			dashboard: DashboardEdit { allowed_networks: vec!["10.0.0.0/8".into()], session_hours: 24, trusted_proxies: None },
+		};
+		assert_eq!(edit.check(&c, Lang::Fr).unwrap_err(), "Pseudo : valeur invalide ou trop longue.");
+		assert_eq!(edit.check(&c, Lang::En).unwrap_err(), "Nickname: value invalid or too long.");
 	}
 
 	#[test]
 	fn cookies_names() {
-		assert!(check_cookies_file("cookies.txt").is_ok());
-		assert!(check_cookies_file("").is_ok());
-		assert!(check_cookies_file("../etc/passwd").is_err());
-		assert!(check_cookies_file("/etc/x.txt").is_err());
-		assert!(check_cookies_file("settings.json").is_err());
-		assert!(check_cookies_file(".hidden.txt").is_err());
-		assert!(check_cookies_file("cookies.json").is_err());
-		assert!(check_cookies_file("yt-dlp.conf.txt").is_err());
-		assert!(check_cookies_file("YT-DLP.conf.txt").is_err());
-		assert!(check_cookies_file("config.txt").is_err());
-		assert!(check_cookies_file("youtube-dl.conf.txt").is_err());
+		assert!(check_cookies_file("cookies.txt", Lang::Fr).is_ok());
+		assert!(check_cookies_file("", Lang::Fr).is_ok());
+		assert!(check_cookies_file("../etc/passwd", Lang::Fr).is_err());
+		assert!(check_cookies_file("/etc/x.txt", Lang::Fr).is_err());
+		assert!(check_cookies_file("settings.json", Lang::Fr).is_err());
+		assert!(check_cookies_file(".hidden.txt", Lang::Fr).is_err());
+		assert!(check_cookies_file("cookies.json", Lang::Fr).is_err());
+		assert!(check_cookies_file("yt-dlp.conf.txt", Lang::Fr).is_err());
+		assert!(check_cookies_file("YT-DLP.conf.txt", Lang::Fr).is_err());
+		assert!(check_cookies_file("config.txt", Lang::Fr).is_err());
+		assert!(check_cookies_file("youtube-dl.conf.txt", Lang::Fr).is_err());
 	}
 
 	#[test]
@@ -487,7 +568,7 @@ mod tests {
 			idle: IdleConfig::default(),
 			dashboard: edit,
 		};
-		assert!(full.check(&c).is_ok());
+		assert!(full.check(&c, Lang::Fr).is_ok());
 		full.apply(&mut c, &[]);
 		assert_eq!(c.dashboard.trusted_proxies, ["10.0.0.1/32"]);
 	}

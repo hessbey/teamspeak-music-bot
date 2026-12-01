@@ -18,13 +18,14 @@ impl Bot {
 	}
 
 	/// Changes the "stored" configuration (without environment variables), validates it, saves it
-	/// and applies it. Returns `true` if a reconnection to the server is needed.
-	fn apply_stored(&mut self, change: impl FnOnce(&mut Config)) -> std::result::Result<bool, String> {
+	/// and applies it. Returns `true` if a reconnection to the server is needed. Errors are written
+	/// in language `l` (the request's).
+	fn apply_stored(&mut self, change: impl FnOnce(&mut Config), l: Lang) -> std::result::Result<bool, String> {
 		let mut stored = Config::compose_without_env(&self.base, &self.layer);
 		change(&mut stored);
 		let mut layer = self.layer.clone();
 		layer.capture(&stored, &self.base);
-		let new_cfg = Config::compose(&self.base, &layer).map_err(|e| e.to_string())?;
+		let new_cfg = Config::compose(&self.base, &layer).map_err(|e| crate::config::error_text(&e, l))?;
 		let old = &self.cfg.server;
 		let reconnect = old.address != new_cfg.server.address
 			|| old.password != new_cfg.server.password
@@ -37,7 +38,7 @@ impl Bot {
 		let volume_changed = new_cfg.audio.volume != self.cfg.audio.volume;
 		layer.volume = Some(if volume_changed { new_cfg.audio.volume } else { self.player.volume() });
 		// Saved BEFORE being applied: on failure, nothing changes and the error is reported.
-		crate::settings::save(&self.settings_path, &layer).map_err(|e| format!("Réglages non enregistrés : {}", e))?;
+		crate::settings::save(&self.settings_path, &layer).map_err(|e| settings_not_saved(&e, l))?;
 		self.layer = layer;
 		self.player.set_config(new_cfg.audio.clone(), new_cfg.resolved_tools());
 		self.player.set_lang(new_cfg.lang());
@@ -59,15 +60,15 @@ impl Bot {
 
 	/// Dashboard appearance (Christmas theme): saved and applied without going through
 	/// `apply_stored`, so nothing changes for playback (player, volume, manual resume while the
-	/// bot is alone in its channel).
-	fn apply_ui(&mut self, ui: crate::config::UiConfig) -> std::result::Result<(), String> {
+	/// bot is alone in its channel). Errors are written in language `l`.
+	fn apply_ui(&mut self, ui: crate::config::UiConfig, l: Lang) -> std::result::Result<(), String> {
 		let mut stored = Config::compose_without_env(&self.base, &self.layer);
 		stored.ui = ui;
 		let mut layer = self.layer.clone();
 		layer.capture(&stored, &self.base);
 		// Environment variables included: they always take precedence.
-		let ui = Config::compose(&self.base, &layer).map_err(|e| e.to_string())?.ui;
-		crate::settings::save(&self.settings_path, &layer).map_err(|e| format!("Réglages non enregistrés : {}", e))?;
+		let ui = Config::compose(&self.base, &layer).map_err(|e| crate::config::error_text(&e, l))?.ui;
+		crate::settings::save(&self.settings_path, &layer).map_err(|e| settings_not_saved(&e, l))?;
 		self.layer = layer;
 		let mut cfg = (*self.cfg).clone();
 		cfg.ui = ui;
@@ -102,51 +103,51 @@ impl Bot {
 					return Err(nothing_playing(l).into());
 				}
 				self.set_paused(true);
-				Ok("En pause.".into())
+				Ok(Answer::Paused.text(l).into())
 			}
 			WebCmd::Resume => {
 				self.set_paused(false);
-				Ok("Lecture reprise.".into())
+				Ok(Answer::Resumed.text(l).into())
 			}
 			WebCmd::Skip => match self.player.skip(&by.name) {
-				Some(t) => Ok(format!("Passé : {}", t.info.title)),
-				None => Err("Rien à passer.".into()),
+				Some(t) => Ok(skipped(&t.info.title, l)),
+				None => Err(Answer::NothingToSkip.text(l).into()),
 			},
 			WebCmd::Seek { id, secs } => match self.player.seek(id, secs) {
-				Ok(at) => Ok(format!("Lecture à {}.", fmt_duration(at))),
+				Ok(at) => Ok(seeked(at, l)),
 				Err(e) => Err(seek_error(e, l)),
 			},
 			WebCmd::Stop => {
 				self.player.stop();
 				self.auto_paused = false;
-				Ok("Lecture arrêtée et file vidée.".into())
+				Ok(Answer::Stopped.text(l).into())
 			}
-			WebCmd::Clear => Ok(format!("{} titre(s) retiré(s).", self.player.clear_queue())),
+			WebCmd::Clear => Ok(tracks_removed(self.player.clear_queue(), l)),
 			WebCmd::Shuffle => {
 				if self.player.queue.len() < 2 {
-					return Err("Pas assez de titres à mélanger.".into());
+					return Err(Answer::TooFewToShuffle.text(l).into());
 				}
 				self.player.shuffle();
-				Ok("File mélangée.".into())
+				Ok(Answer::Shuffled.text(l).into())
 			}
 			WebCmd::Volume(v) => {
 				let v = self.player.set_volume(v);
 				self.save_settings();
-				Ok(format!("Volume : {} %", v))
+				Ok(volume_set(v, l))
 			}
 			WebCmd::Loop(m) => {
 				self.player.set_loop(m);
-				Ok("Répétition modifiée.".into())
+				Ok(Answer::RepeatChanged.text(l).into())
 			}
 			WebCmd::Remove(id) => match self.player.remove_id(id) {
-				Some(t) => Ok(format!("Retiré : {}", t.info.title)),
-				None => Err("Ce titre n'est plus dans la file.".into()),
+				Some(t) => Ok(removed(&t.info.title, l)),
+				None => Err(Answer::NotInQueue.text(l).into()),
 			},
 			WebCmd::Move { id, to } => {
 				if self.player.move_id(id, to) {
-					Ok("File réorganisée.".into())
+					Ok(Answer::Reordered.text(l).into())
 				} else {
-					Err("Ce titre n'est plus dans la file.".into())
+					Err(Answer::NotInQueue.text(l).into())
 				}
 			}
 			WebCmd::JoinChannel(id) => {
@@ -155,48 +156,45 @@ impl Bot {
 					let state = con.get_state().map_err(|_| WebError::bot_offline(l))?;
 					let target = ChannelId(id);
 					if !state.channels.contains_key(&target) {
-						return Err("Ce canal n'existe pas.".into());
+						return Err(Answer::NoSuchChannel.text(l).into());
 					}
 					let me = state.clients.get(&state.own_client).ok_or_else(|| WebError::bot_offline(l))?;
 					if me.channel == target {
-						return Err("Le bot est déjà dans ce canal.".into());
+						return Err(Answer::AlreadyThere.text(l).into());
 					}
 					me.client_move(target)
 				};
-				cmd.send(con).map_err(|e| format!("Déplacement impossible : {}", e))?;
+				cmd.send(con).map_err(|e| cannot_move(&e.to_string(), l))?;
 				self.summoned();
-				Ok("Déplacement demandé.".into())
+				Ok(Answer::MoveRequested.text(l).into())
 			}
 			WebCmd::Settings(idle) => {
-				self.apply_stored(|c| c.idle = idle)?;
-				Ok("Réglages enregistrés.".into())
+				self.apply_stored(|c| c.idle = idle, l)?;
+				Ok(Answer::SettingsSaved.text(l).into())
 			}
 			WebCmd::Ui(ui) => {
 				let christmas = ui.christmas;
-				self.apply_ui(ui)?;
-				Ok(if christmas { "Thème de Noël activé pour tout le monde." } else { "Thème de Noël désactivé." }.into())
+				self.apply_ui(ui, l)?;
+				Ok(if christmas { Answer::ChristmasOn } else { Answer::ChristmasOff }.text(l).into())
 			}
 			WebCmd::ApplyConfig(edit) => {
 				let locked = self.cfg.env_locked.clone();
-				let reconnect = self.apply_stored(|c| edit.apply(c, &locked))?;
+				let reconnect = self.apply_stored(|c| edit.apply(c, &locked), l)?;
 				if reconnect {
-					// The game does not survive the reconnection: the queue resumes first.
-					let fx = self.blind.lock().abort("Réglages du serveur modifiés.", Instant::now(), now_ms());
+					// The game does not survive the reconnection: the queue resumes first. The reason
+					// is announced, so it uses the bot language (the new one if it just changed).
+					let reason = Answer::ServerSettingsChanged.text(self.lang());
+					let fx = self.blind.lock().abort(reason, Instant::now(), now_ms());
 					self.blind_effects(con, fx, false);
 					self.reconnect_requested = true;
-					Ok(if self.cfg.is_configured() {
-						tr!(l, en: "Settings saved. Reconnecting to the TeamSpeak server…", fr: "Réglages enregistrés. Reconnexion au serveur TeamSpeak…")
-							.into()
-					} else {
-						settings_saved(l).into()
-					})
+					Ok(if self.cfg.is_configured() { Answer::Reconnecting } else { Answer::SettingsSaved }.text(l).into())
 				} else {
-					Ok(settings_saved(l).into())
+					Ok(Answer::SettingsSaved.text(l).into())
 				}
 			}
 			WebCmd::PlayTracks { name, mut tracks, mode, shuffle } => {
 				if tracks.is_empty() {
-					return Err("Cette playlist est vide.".into());
+					return Err(Answer::PlaylistEmpty.text(l).into());
 				}
 				if shuffle {
 					use rand::seq::SliceRandom;
@@ -217,7 +215,7 @@ impl Bot {
 				let mut tracks: Vec<crate::resolve::TrackInfo> = self.player.current.iter().map(|t| t.info.clone()).collect();
 				tracks.extend(self.player.queue.iter().map(|t| t.info.clone()));
 				if tracks.is_empty() {
-					return Err("La file d'attente est vide.".into());
+					return Err(Answer::QueueEmpty.text(l).into());
 				}
 				let res = Resolved { tracks, collection: None, truncated: false };
 				// Open to everyone: the person who saves it is recorded as its author.
@@ -230,17 +228,17 @@ impl Bot {
 					None => crate::library::Editor::owner(),
 				};
 				let (p, _) = self.library.import("", Some(&name), res, &editor, l)?;
-				Ok(format!("Playlist « {} » enregistrée ({} titres).", p.name, p.count))
+				Ok(playlist_saved(&p.name, p.count, l))
 			}
 			WebCmd::SetPasswordHash(hash) => {
 				let mut layer = self.layer.clone();
 				layer.dashboard_password_hash = Some(hash.clone());
-				crate::settings::save(&self.settings_path, &layer).map_err(|e| format!("Mot de passe non enregistré : {}", e))?;
+				crate::settings::save(&self.settings_path, &layer).map_err(|e| password_not_saved(&e, l))?;
 				self.layer = layer;
 				if let Some(h) = &self.dashboard_hash {
 					*h.write().unwrap() = hash;
 				}
-				Ok("Mot de passe du tableau de bord modifié.".into())
+				Ok(Answer::PasswordChanged.text(l).into())
 			}
 			// Bot connected: handled separately in `session()` (deferred reply); here, offline.
 			WebCmd::SendPrivate { .. } => Err(WebError::bot_offline(l)),
@@ -250,11 +248,7 @@ impl Bot {
 					return Err(WebError::bot_offline(l));
 				}
 				if self.listeners == Some(0) {
-					return Err(WebError::new(
-						axum::http::StatusCode::CONFLICT,
-						"channel_empty",
-						"Personne n'écoute dans le canal du bot.",
-					));
+					return Err(WebError::channel_empty(l));
 				}
 				let wanted = settings.rounds;
 				let launcher = Launcher { key, name };
@@ -267,11 +261,7 @@ impl Bot {
 				self.auto_paused = false;
 				self.blind_effects(Some(con), fx, false);
 				tracing::info!("Blind test started by \"{}\": {} round(s)", by.name, rounds);
-				Ok(if rounds < wanted {
-					format!("Seulement {} titres disponibles : la partie aura {} manches.", rounds, rounds)
-				} else {
-					format!("Blind test lancé : {} manches.", rounds)
-				})
+				Ok(blind_started(rounds, wanted, l))
 			}
 			WebCmd::BlindSkip { key, name, round, phase } => {
 				let actor = self.blind_actor(&by, key, name);
@@ -285,7 +275,7 @@ impl Bot {
 				let fx = self.blind.lock().stop(&actor, Instant::now(), now_ms(), l)?;
 				self.blind_effects(con, fx, false);
 				tracing::info!("Blind test stopped by \"{}\"", by.name);
-				Ok("Partie arrêtée.".into())
+				Ok(Answer::GameStopped.text(l).into())
 			}
 		}
 	}
@@ -467,6 +457,196 @@ fn nothing_playing(l: Lang) -> &'static str {
 	tr!(l, en: "Nothing is playing.", fr: "Rien en cours de lecture.")
 }
 
-fn settings_saved(l: Lang) -> &'static str {
-	tr!(l, en: "Settings saved.", fr: "Réglages enregistrés.")
+/// Fixed answers to dashboard requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answer {
+	Paused,
+	Resumed,
+	NothingToSkip,
+	Stopped,
+	TooFewToShuffle,
+	Shuffled,
+	RepeatChanged,
+	NotInQueue,
+	Reordered,
+	NoSuchChannel,
+	AlreadyThere,
+	MoveRequested,
+	SettingsSaved,
+	Reconnecting,
+	ChristmasOn,
+	ChristmasOff,
+	/// Reason given when the running game ends because of a reconnection (bot language).
+	ServerSettingsChanged,
+	PlaylistEmpty,
+	QueueEmpty,
+	PasswordChanged,
+	GameStopped,
+}
+
+impl Answer {
+	#[cfg(test)]
+	const ALL: [Answer; 21] = [
+		Answer::Paused,
+		Answer::Resumed,
+		Answer::NothingToSkip,
+		Answer::Stopped,
+		Answer::TooFewToShuffle,
+		Answer::Shuffled,
+		Answer::RepeatChanged,
+		Answer::NotInQueue,
+		Answer::Reordered,
+		Answer::NoSuchChannel,
+		Answer::AlreadyThere,
+		Answer::MoveRequested,
+		Answer::SettingsSaved,
+		Answer::Reconnecting,
+		Answer::ChristmasOn,
+		Answer::ChristmasOff,
+		Answer::ServerSettingsChanged,
+		Answer::PlaylistEmpty,
+		Answer::QueueEmpty,
+		Answer::PasswordChanged,
+		Answer::GameStopped,
+	];
+
+	fn text(self, l: Lang) -> &'static str {
+		match self {
+			Answer::Paused => tr!(l, en: "Paused.", fr: "En pause."),
+			Answer::Resumed => tr!(l, en: "Playback resumed.", fr: "Lecture reprise."),
+			Answer::NothingToSkip => tr!(l, en: "Nothing to skip.", fr: "Rien à passer."),
+			Answer::Stopped => tr!(l, en: "Playback stopped and queue cleared.", fr: "Lecture arrêtée et file vidée."),
+			Answer::TooFewToShuffle => tr!(l, en: "Not enough tracks to shuffle.", fr: "Pas assez de titres à mélanger."),
+			Answer::Shuffled => tr!(l, en: "Queue shuffled.", fr: "File mélangée."),
+			Answer::RepeatChanged => tr!(l, en: "Repeat changed.", fr: "Répétition modifiée."),
+			Answer::NotInQueue => tr!(l, en: "This track is no longer in the queue.", fr: "Ce titre n'est plus dans la file."),
+			Answer::Reordered => tr!(l, en: "Queue reordered.", fr: "File réorganisée."),
+			Answer::NoSuchChannel => tr!(l, en: "This channel does not exist.", fr: "Ce canal n'existe pas."),
+			Answer::AlreadyThere => tr!(l, en: "The bot is already in this channel.", fr: "Le bot est déjà dans ce canal."),
+			Answer::MoveRequested => tr!(l, en: "Move requested.", fr: "Déplacement demandé."),
+			Answer::SettingsSaved => tr!(l, en: "Settings saved.", fr: "Réglages enregistrés."),
+			Answer::Reconnecting => tr!(l,
+				en: "Settings saved. Reconnecting to the TeamSpeak server…",
+				fr: "Réglages enregistrés. Reconnexion au serveur TeamSpeak…",
+			),
+			Answer::ChristmasOn => tr!(l, en: "Christmas theme on for everyone.", fr: "Thème de Noël activé pour tout le monde."),
+			Answer::ChristmasOff => tr!(l, en: "Christmas theme off.", fr: "Thème de Noël désactivé."),
+			Answer::ServerSettingsChanged => tr!(l, en: "Server settings changed.", fr: "Réglages du serveur modifiés."),
+			Answer::PlaylistEmpty => tr!(l, en: "This playlist is empty.", fr: "Cette playlist est vide."),
+			Answer::QueueEmpty => tr!(l, en: "The queue is empty.", fr: "La file d'attente est vide."),
+			Answer::PasswordChanged => tr!(l, en: "Dashboard password changed.", fr: "Mot de passe du tableau de bord modifié."),
+			Answer::GameStopped => tr!(l, en: "Game stopped.", fr: "Partie arrêtée."),
+		}
+	}
+}
+
+fn settings_not_saved(e: &str, l: Lang) -> String {
+	tr!(l, en: format!("Settings not saved: {}", e), fr: format!("Réglages non enregistrés : {}", e))
+}
+
+fn password_not_saved(e: &str, l: Lang) -> String {
+	tr!(l, en: format!("Password not saved: {}", e), fr: format!("Mot de passe non enregistré : {}", e))
+}
+
+fn skipped(title: &str, l: Lang) -> String {
+	tr!(l, en: format!("Skipped: {}", title), fr: format!("Passé : {}", title))
+}
+
+fn removed(title: &str, l: Lang) -> String {
+	tr!(l, en: format!("Removed: {}", title), fr: format!("Retiré : {}", title))
+}
+
+fn seeked(at: u64, l: Lang) -> String {
+	tr!(l, en: format!("Playing from {}.", fmt_duration(at)), fr: format!("Lecture à {}.", fmt_duration(at)))
+}
+
+fn volume_set(v: u8, l: Lang) -> String {
+	tr!(l, en: format!("Volume: {}%", v), fr: format!("Volume : {} %", v))
+}
+
+fn cannot_move(e: &str, l: Lang) -> String {
+	tr!(l, en: format!("Cannot move: {}", e), fr: format!("Déplacement impossible : {}", e))
+}
+
+fn playlist_saved(name: &str, count: usize, l: Lang) -> String {
+	tr!(l,
+		en: format!("Playlist \"{}\" saved ({} {}).", name, count, l.plural(count as u64, "track", "tracks")),
+		fr: format!("Playlist « {} » enregistrée ({} titres).", name, count),
+	)
+}
+
+/// Queue cleared from the dashboard: `n` tracks removed.
+fn tracks_removed(n: usize, l: Lang) -> String {
+	tr!(l,
+		en: format!("{} {} removed.", n, l.plural(n as u64, "track", "tracks")),
+		fr: format!("{} titre(s) retiré(s).", n),
+	)
+}
+
+/// Blind test started: `rounds` rounds (fewer than the `wanted` ones when tracks are missing).
+fn blind_started(rounds: u32, wanted: u32, l: Lang) -> String {
+	if rounds < wanted {
+		tr!(l,
+			en: format!("Only {} tracks available: the game will have {} rounds.", rounds, rounds),
+			fr: format!("Seulement {} titres disponibles : la partie aura {} manches.", rounds, rounds),
+		)
+	} else {
+		tr!(l,
+			en: format!("Blind test started: {} rounds.", rounds),
+			fr: format!("Blind test lancé : {} manches.", rounds),
+		)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn answers_in_both_languages() {
+		assert_eq!(Answer::Paused.text(Lang::Fr), "En pause.");
+		assert_eq!(Answer::Reconnecting.text(Lang::Fr), "Réglages enregistrés. Reconnexion au serveur TeamSpeak…");
+		assert_eq!(Answer::NotInQueue.text(Lang::En), "This track is no longer in the queue.");
+		assert_eq!(tracks_removed(1, Lang::Fr), "1 titre(s) retiré(s).");
+		assert_eq!(tracks_removed(1, Lang::En), "1 track removed.");
+		assert_eq!(tracks_removed(0, Lang::En), "0 tracks removed.");
+		assert_eq!(playlist_saved("Soirée", 12, Lang::Fr), "Playlist « Soirée » enregistrée (12 titres).");
+		assert_eq!(playlist_saved("Party", 1, Lang::En), "Playlist \"Party\" saved (1 track).");
+		assert_eq!(volume_set(40, Lang::Fr), "Volume : 40 %");
+		assert_eq!(volume_set(40, Lang::En), "Volume: 40%");
+		assert_eq!(seeked(75, Lang::Fr), "Lecture à 1:15.");
+		assert_eq!(blind_started(3, 10, Lang::Fr), "Seulement 3 titres disponibles : la partie aura 3 manches.");
+		assert_eq!(blind_started(10, 10, Lang::En), "Blind test started: 10 rounds.");
+		assert_eq!(settings_not_saved("disk full", Lang::Fr), "Réglages non enregistrés : disk full");
+	}
+
+	/// Guard: every English answer of this module is plain English.
+	#[test]
+	fn english_answers() {
+		use crate::i18n::tests::assert_english;
+		let mut texts: Vec<String> = Answer::ALL.iter().map(|a| a.text(Lang::En).to_string()).collect();
+		texts.extend([
+			playback_started(Lang::En).to_string(),
+			nothing_playing(Lang::En).to_string(),
+			settings_not_saved("disk full", Lang::En),
+			password_not_saved("disk full", Lang::En),
+			skipped("Song", Lang::En),
+			removed("Song", Lang::En),
+			seeked(75, Lang::En),
+			volume_set(40, Lang::En),
+			cannot_move("timeout", Lang::En),
+			playlist_saved("Party", 12, Lang::En),
+			tracks_removed(3, Lang::En),
+			blind_started(3, 10, Lang::En),
+			blind_started(10, 10, Lang::En),
+			seek_error(SeekError::Live, Lang::En).message,
+		]);
+		for t in &texts {
+			assert_english(t);
+		}
+		// Every fixed answer differs between the languages (none was left untranslated).
+		for a in Answer::ALL {
+			assert_ne!(a.text(Lang::En), a.text(Lang::Fr), "{:?}", a);
+		}
+	}
 }

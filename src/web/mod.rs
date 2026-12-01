@@ -97,7 +97,7 @@ struct AppState {
 	sessions: Mutex<access::Sessions>,
 	/// Wrong passwords per address.
 	failures: Mutex<HashMap<IpKey, (u32, Instant)>>,
-	/// TeamSpeak code login: challenges, limits and locks (shared with the bot for `!connexion`).
+	/// TeamSpeak code login: challenges, limits and locks (shared with the bot for `!login`).
 	login: Arc<Mutex<Login>>,
 	/// Concurrent code verifications.
 	code_slots: tokio::sync::Semaphore,

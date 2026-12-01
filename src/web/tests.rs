@@ -103,7 +103,7 @@ async fn error_format() {
 	let res = json_err_code(StatusCode::NOT_FOUND, "not_found", "Introuvable.");
 	assert_eq!(res.status(), StatusCode::NOT_FOUND);
 	assert_eq!(body_json(res).await, serde_json::json!({ "ok": false, "error": "Introuvable.", "code": "not_found" }));
-	let res = web_err(auth_required());
+	let res = web_err(auth_required(Lang::Fr));
 	assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 	assert_eq!(body_json(res).await["code"], "auth_required");
 }
@@ -123,7 +123,7 @@ async fn attempts_reserved_before_checking() {
 	for _ in 1..MAX_FAILURES {
 		assert!(reserve_attempt(&table, key).is_ok());
 	}
-	let res = lockout_response(reserve_attempt(&table, key).expect_err("essai de trop refusé"));
+	let res = lockout_response(reserve_attempt(&table, key).expect_err("essai de trop refusé"), Lang::Fr);
 	assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
 	let body = body_json(res).await;
 	assert_eq!(body["code"], "locked_out");
@@ -166,7 +166,7 @@ async fn parallel_logins_respect_lockout() {
 	let from = "192.168.1.20:5000";
 	let tries = (0..12).map(|i| {
 		let password = if i == 8 { "bon".to_string() } else { format!("faux{}", i) };
-		login(State(st.clone()), peer(from), HeaderMap::new(), JsonBody(LoginBody { password }))
+		login(State(st.clone()), peer(from), fr(), JsonBody(LoginBody { password }))
 	});
 	let codes: Vec<StatusCode> = futures::future::join_all(tries).await.iter().map(|r| r.status()).collect();
 	let count = |c: StatusCode| codes.iter().filter(|s| **s == c).count();
@@ -175,19 +175,17 @@ async fn parallel_logins_respect_lockout() {
 	// Another address logs in normally, and its success clears its counter.
 	let other = limit_key(ip("192.168.1.30"));
 	assert!(reserve_attempt(&st.failures, other).is_ok());
-	let res =
-		login(State(st.clone()), peer("192.168.1.30:5000"), HeaderMap::new(), JsonBody(LoginBody { password: "bon".into() }))
-			.await;
+	let res = login(State(st.clone()), peer("192.168.1.30:5000"), fr(), JsonBody(LoginBody { password: "bon".into() })).await;
 	assert_eq!(res.status(), StatusCode::OK);
 	assert!(!st.failures.lock().contains_key(&other));
 }
 
 #[test]
 fn password_rules() {
-	assert!(check_new_password("").is_err(), "empty rejected");
-	assert!(check_new_password("a").is_ok(), "no length or complexity rule");
-	assert!(check_new_password("1234").is_ok());
-	assert!(check_new_password(&"x".repeat(257)).is_err(), "technical limit");
+	assert!(check_new_password("", Lang::Fr).is_err(), "empty rejected");
+	assert!(check_new_password("a", Lang::Fr).is_ok(), "no length or complexity rule");
+	assert!(check_new_password("1234", Lang::Fr).is_ok());
+	assert!(check_new_password(&"x".repeat(257), Lang::Fr).is_err(), "technical limit");
 }
 
 /// The settings page moved from /reglages to /settings: the old address redirects.
@@ -240,10 +238,60 @@ async fn english_answers() {
 		engine::msg_import_locked(Lang::En).into(),
 		crate::library::msg_import_busy(Lang::En).into(),
 		crate::library::edit_refusal(None, Lang::En),
+		auth_required(Lang::En).message,
+		access::Ended::Left.message(Lang::En).into(),
+		access::Ended::Unverifiable.message(Lang::En).into(),
+		WebError::channel_empty(Lang::En).message,
+		msg_playlist_locked(Lang::En).into(),
+		msg_playlist_not_found(Lang::En).into(),
+		msg_invalid_request(Lang::En).into(),
+		msg_internal_error(Lang::En).into(),
+		check_new_password("", Lang::En).unwrap_err().into(),
+		check_new_password(&"x".repeat(300), Lang::En).unwrap_err().into(),
+		wrong_code(0, Lang::En),
+		wrong_code(2, Lang::En),
+		login::busy(Lang::En).message,
+		login::locked_out(Duration::from_secs(60), Lang::En).message,
+		login::uid_locked(Duration::from_secs(60), "!", Lang::En).message,
+		login::wait_text(Duration::from_secs(600), Lang::En),
 	];
+	let mut texts = texts;
+	let body = body_json(lockout_response(Duration::from_secs(60), Lang::En)).await;
+	assert_eq!(body["error"], "Too many attempts. Try again in 2 minutes.");
+	texts.push(body["error"].as_str().unwrap().into());
 	for t in &texts {
 		assert_english(t);
 	}
+	assert_eq!(
+		body_json(lockout_response(Duration::from_secs(60), Lang::Fr)).await["error"],
+		"Trop d'essais. Réessaie dans 2 minute(s)."
+	);
+
+	// Through the routes: a password session asking in English, then in French.
+	let tok = "f".repeat(64);
+	open(&st, &tok, SessionKind::Password);
+	let en = headers(&[("cookie", &format!("{}={}", COOKIE, tok)), ("accept-language", "en-US,en;q=0.9")]);
+	let res = stats_reset(State(st.clone()), en.clone()).await;
+	assert_eq!(body_json(res).await["message"], "Statistics reset (a copy of the old history is kept).");
+	let res = stats_reset(State(st.clone()), cookie(&tok)).await;
+	assert_eq!(body_json(res).await["message"], "Statistiques remises à zéro (une copie de l'ancien historique est gardée).");
+	let missing = || axum::extract::Path("ffffffffffff".to_string());
+	assert_eq!(body_json(playlist_get(State(st.clone()), en.clone(), missing()).await).await["error"], "Playlist not found.");
+	assert_eq!(body_json(playlist_get(State(st.clone()), cookie(&tok), missing()).await).await["error"], "Playlist introuvable.");
+	let body = JsonBody(ImportBody { urls: vec![], name: None });
+	let v = body_json(playlists_import(State(st.clone()), en.clone(), body).await).await;
+	assert_eq!(v["error"], "Paste at least one playlist link.");
+	let start =
+		|| JsonBody(serde_json::from_value::<BlindStartBody>(serde_json::json!({ "playlists": [], "rounds": 2 })).unwrap());
+	let v = body_json(blind_start(State(st.clone()), en.clone(), start()).await).await;
+	assert_eq!(v["error"], "Number of rounds: 3 to 30.");
+	let v = body_json(blind_start(State(st.clone()), cookie(&tok), start()).await).await;
+	assert_eq!(v["error"], "Nombre de manches : de 3 à 30.");
+	// No session: "login required" in the language of the request.
+	let v = body_json(state_handler(State(st.clone()), headers(&[("accept-language", "en")])).await).await;
+	assert_eq!(v["error"], "Login required.");
+	let v = body_json(state_handler(State(st.clone()), fr()).await).await;
+	assert_eq!(v["error"], "Connexion requise.");
 }
 
 /// Web server state for tests (missing files: empty library and history).
@@ -385,7 +433,7 @@ async fn settings_for_listed_admins() {
 }
 
 fn open(st: &AppState, tok: &str, kind: SessionKind) {
-	st.sessions.lock().open(tok.into(), kind, Duration::from_secs(3600), Instant::now()).unwrap();
+	st.sessions.lock().open(tok.into(), kind, Duration::from_secs(3600), Instant::now(), Lang::Fr).unwrap();
 }
 
 #[tokio::test]
@@ -534,6 +582,13 @@ async fn ts_session_rules() {
 	let v = body_json(res).await;
 	assert_eq!(v["code"], "ts_left");
 	assert_eq!(v["error"], "Tu as quitté le serveur TeamSpeak : reconnecte-toi.");
+	// The reason is stored as a code: another request reads it in its own language.
+	let en = headers(&[("cookie", &format!("{}={}", COOKIE, ts)), ("accept-language", "en")]);
+	let v = body_json(state_handler(State(st.clone()), en).await).await;
+	assert_eq!(
+		(v["code"].clone(), v["error"].clone()),
+		("ts_left".into(), "You left the TeamSpeak server: log in again.".into())
+	);
 	// Bot offline: no control possible, "bot offline" answer.
 	let other = "d".repeat(64);
 	open(&st, &other, SessionKind::Ts { uid: "u1".into(), name: "Arthur".into() });
@@ -587,18 +642,40 @@ fn fake_bot(mut rx: mpsc::UnboundedReceiver<Internal>, answer: Result<String, We
 	out
 }
 
+/// The 6-digit code in a private message (whatever its language).
 fn sent_code(text: &str) -> String {
-	let start = text.find(" : ").unwrap() + 3;
+	let b = text.as_bytes();
+	let start = (0..b.len() - 5).find(|&i| b[i..i + 6].iter().all(u8::is_ascii_digit)).unwrap();
 	text[start..start + 6].to_string()
 }
 
+/// Headers of a request made in French (no session).
+fn fr() -> HeaderMap {
+	headers(&[("accept-language", "fr")])
+}
+
+/// Sets the bot language (private messages sent on TeamSpeak, default of the requests).
+fn set_bot_lang(st: &AppState, l: Lang) {
+	let mut c = (**st.cfg.read().unwrap()).clone();
+	c.bot.language = Some(l);
+	*st.cfg.write().unwrap() = Arc::new(c);
+}
+
 async fn request_code(st: &St, from: &str, name: &str) -> Response {
-	login_code(State(st.clone()), peer(from), HeaderMap::new(), Ok(JsonBody(CodeBody { name: name.into() }))).await
+	request_code_in(st, from, name, fr()).await
+}
+
+async fn request_code_in(st: &St, from: &str, name: &str, h: HeaderMap) -> Response {
+	login_code(State(st.clone()), peer(from), h, Ok(JsonBody(CodeBody { name: name.into() }))).await
 }
 
 async fn verify(st: &St, from: &str, challenge: Option<&str>, name: Option<&str>, code: &str) -> Response {
+	verify_in(st, from, challenge, name, code, fr()).await
+}
+
+async fn verify_in(st: &St, from: &str, challenge: Option<&str>, name: Option<&str>, code: &str, h: HeaderMap) -> Response {
 	let body = VerifyBody { challenge: challenge.map(Into::into), name: name.map(Into::into), code: code.into() };
-	login_verify(State(st.clone()), peer(from), HeaderMap::new(), Ok(JsonBody(body))).await
+	login_verify(State(st.clone()), peer(from), h, Ok(JsonBody(body))).await
 }
 
 fn other_code(code: &str) -> String {
@@ -630,7 +707,7 @@ async fn login_info_and_names() {
 		let q = q.to_string();
 		async move {
 			let q = Ok(Query(NamesQuery { q }));
-			body_json(login_names(State(st), peer("192.168.1.20:5000"), HeaderMap::new(), q).await).await
+			body_json(login_names(State(st), peer("192.168.1.20:5000"), fr(), q).await).await
 		}
 	};
 	assert_eq!(names("Ar").await, serde_json::json!({ "available": false, "names": [] }));
@@ -653,14 +730,19 @@ async fn login_info_and_names() {
 		names("ar").await;
 	}
 	let q = Ok(Query(NamesQuery { q: "ar".into() }));
-	let res = login_names(State(st.clone()), peer("192.168.1.20:5000"), HeaderMap::new(), q).await;
+	let res = login_names(State(st.clone()), peer("192.168.1.20:5000"), fr(), q).await;
 	assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
-	assert_eq!(body_json(res).await["code"], "rate_limited");
+	let v = body_json(res).await;
+	assert_eq!(
+		(v["code"].clone(), v["error"].clone()),
+		("rate_limited".into(), "Trop de requêtes : réessaie dans un instant.".into())
+	);
 }
 
 #[tokio::test]
 async fn code_login_flow() {
 	let (st, rx) = test_state("code");
+	set_bot_lang(&st, Lang::Fr);
 	let seen = fake_bot(rx, Ok("Code envoyé.".into()));
 	// Bot offline.
 	let res = request_code(&st, "192.168.1.20:5000", "Arthur").await;
@@ -722,7 +804,7 @@ async fn code_send_failure_and_absent() {
 	assert_eq!(res.status(), StatusCode::NOT_FOUND);
 	assert_eq!(body_json(res).await["error"], "Cette personne vient de se déconnecter.");
 	// Right code, but the person has left the server in the meantime.
-	let issued = st.login.lock().issue_web("u1", "Arthur", limit_key(ip("192.168.1.30")), Instant::now(), "!").unwrap();
+	let issued = st.login.lock().issue_web("u1", "Arthur", limit_key(ip("192.168.1.30")), Instant::now(), "!", Lang::Fr).unwrap();
 	online(&st, vec![]);
 	let res = verify(&st, "192.168.1.30:5000", Some(&issued.id), None, &issued.code).await;
 	assert_eq!(res.status(), StatusCode::FORBIDDEN);
@@ -732,6 +814,7 @@ async fn code_send_failure_and_absent() {
 #[tokio::test]
 async fn ts_command_code_by_name() {
 	let (st, rx) = test_state("tscode");
+	set_bot_lang(&st, Lang::Fr);
 	let seen = fake_bot(rx, Ok("Code envoyé.".into()));
 	online(&st, vec![arthur(1)]);
 	let code = st.login.lock().issue_ts("u1", "Arthur", Instant::now()).unwrap();
@@ -757,6 +840,65 @@ async fn ts_command_code_by_name() {
 	assert_eq!(res.status(), StatusCode::OK);
 }
 
+/// Code login in English: answers in the language of the request, private messages on TeamSpeak
+/// in the bot language.
+#[tokio::test]
+async fn code_login_in_english() {
+	use crate::i18n::tests::assert_english;
+	let (st, rx) = test_state("code-en");
+	let seen = fake_bot(rx, Ok("Code sent.".into()));
+	let en = || headers(&[("accept-language", "en")]);
+	let res = request_code_in(&st, "192.168.1.20:5000", "Arthur", en()).await;
+	let v = body_json(res).await;
+	assert_eq!(v["error"], "The bot is not connected to TeamSpeak: log in with the administrator password.");
+	let mut texts = vec![v["error"].as_str().unwrap().to_string()];
+	online(&st, vec![arthur(1)]);
+	let v = body_json(request_code_in(&st, "192.168.1.20:5000", "Perceval", en()).await).await;
+	texts.push(v["error"].as_str().unwrap().to_string());
+	let v = body_json(request_code_in(&st, "192.168.1.20:5000", &"x".repeat(65), en()).await).await;
+	texts.push(v["error"].as_str().unwrap().to_string());
+	// Bot in English (default): the private message too.
+	let v = body_json(request_code_in(&st, "192.168.1.20:5000", "Arthur", en()).await).await;
+	assert_eq!(v["message"], "Code sent as a private message to \"Arthur\" in TeamSpeak.");
+	texts.push(v["message"].as_str().unwrap().to_string());
+	let challenge = v["challenge"].as_str().unwrap().to_string();
+	let (_, text) = seen.lock().last().cloned().unwrap();
+	assert!(text.starts_with("[b]Dashboard login code: "), "{}", text);
+	assert!(text.contains("Requested from the address 192.168.1.20."));
+	texts.push(text.clone());
+	let code = sent_code(&text);
+	texts
+		.push(body_json(request_code_in(&st, "192.168.1.20:5000", "Arthur", en()).await).await["error"].as_str().unwrap().into());
+	for (left, want) in [(2, "Wrong code (2 attempts left)."), (1, "Wrong code (1 attempt left).")] {
+		let res = verify_in(&st, "192.168.1.20:5000", Some(&challenge), None, &other_code(&code), en()).await;
+		assert_eq!(body_json(res).await["error"], want, "{} left", left);
+		texts.push(want.into());
+	}
+	assert_eq!(wrong_code(0, Lang::En), "Wrong code: ask for a new code.");
+	assert_eq!(wrong_code(2, Lang::Fr), "Code incorrect (2 essais restants).");
+	texts.push(wrong_code(0, Lang::En));
+	let res = verify_in(&st, "192.168.1.20:5000", Some(&challenge), None, &code, en()).await;
+	assert_eq!(body_json(res).await["message"], "Logged in.");
+	let res = verify_in(&st, "192.168.1.20:5000", Some(&challenge), None, &code, en()).await;
+	texts.push(body_json(res).await["error"].as_str().unwrap().into());
+	// A French visitor gets French answers, but the private message stays in the bot language.
+	let v = body_json(request_code(&st, "192.168.1.40:5000", "Arthur").await).await;
+	assert_eq!(v["message"], "Code envoyé en message privé à « Arthur » dans TeamSpeak.");
+	assert!(seen.lock().last().unwrap().1.starts_with("[b]Dashboard login code: "));
+	// `!login` code cancelled: the alert is in the bot language.
+	let code = st.login.lock().issue_ts("u1", "Arthur", Instant::now()).unwrap();
+	for _ in 0..3 {
+		verify_in(&st, "10.1.1.1:5000", None, Some("Arthur"), &other_code(&code), en()).await;
+	}
+	tokio::task::yield_now().await;
+	let (_, text) = seen.lock().last().cloned().unwrap();
+	assert_eq!(text, "Your !login code was cancelled after 3 wrong attempts. Send !login to get another one.");
+	texts.push(text);
+	for t in &texts {
+		assert_english(t);
+	}
+}
+
 #[tokio::test]
 async fn code_failures_do_not_block_password() {
 	let (st, _rx) = test_state("sep");
@@ -765,9 +907,9 @@ async fn code_failures_do_not_block_password() {
 	let key = limit_key(ip("192.168.1.20"));
 	for i in 0..5u64 {
 		let now = Instant::now() + login::RESEND_AFTER * (i as u32);
-		let issued = st.login.lock().issue_web(&format!("x{}", i), "X", key, now, "!").unwrap();
+		let issued = st.login.lock().issue_web(&format!("x{}", i), "X", key, now, "!", Lang::Fr).unwrap();
 		st.login.lock().cancel(&issued.id);
-		let issued = st.login.lock().issue_web("u1", "Arthur", key, now, "!").unwrap();
+		let issued = st.login.lock().issue_web("u1", "Arthur", key, now, "!", Lang::Fr).unwrap();
 		let res = verify(&st, from, Some(&issued.id), None, &other_code(&issued.code)).await;
 		assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 		st.login.lock().cancel(&issued.id);
@@ -777,8 +919,9 @@ async fn code_failures_do_not_block_password() {
 	assert_eq!((res.status(), body_json(res).await["code"].clone()), (StatusCode::TOO_MANY_REQUESTS, "locked_out".into()));
 	// ...but not for the password (refused here because it is wrong, without a lockout).
 	assert!(locked_out(&st.failures, key).is_none());
-	let res = login(State(st.clone()), peer(from), HeaderMap::new(), JsonBody(LoginBody { password: "faux".into() })).await;
+	let res = login(State(st.clone()), peer(from), fr(), JsonBody(LoginBody { password: "faux".into() })).await;
 	assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+	assert_eq!(body_json(res).await["error"], "Mot de passe incorrect.");
 }
 
 /// 50 simultaneous verifications on the same challenge: never more than 3 comparisons.
@@ -788,7 +931,7 @@ async fn parallel_verifications() {
 		let (st, _rx) = test_state("race");
 		online(&st, vec![arthur(1)]);
 		let key = limit_key(ip("192.168.1.20"));
-		let issued = st.login.lock().issue_web("u1", "Arthur", key, Instant::now(), "!").unwrap();
+		let issued = st.login.lock().issue_web("u1", "Arthur", key, Instant::now(), "!", Lang::Fr).unwrap();
 		let bad = other_code(&issued.code);
 		let tasks: Vec<_> = (0..50)
 			.map(|i| {
@@ -1266,9 +1409,10 @@ async fn router_paths() {
 	let auth = format!("{}={}", COOKIE, tok);
 	let get = |path: &str| http.get(format!("{}{}", base, path)).header("cookie", &auth).send();
 
+	// No Accept-Language: the bot language (English by default).
 	let res = get("/api/playlists/ffffffffffff").await.unwrap();
 	assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND);
-	assert_eq!(res.json::<serde_json::Value>().await.unwrap()["error"], "Playlist introuvable.");
+	assert_eq!(res.json::<serde_json::Value>().await.unwrap()["error"], "Playlist not found.");
 	let res = http
 		.post(format!("{}/api/playlists/ffffffffffff/rename", base))
 		.header("cookie", &auth)
@@ -1282,6 +1426,7 @@ async fn router_paths() {
 	let res = http
 		.post(format!("{}/api/playlists/ffffffffffff/rename", base))
 		.header("cookie", &auth)
+		.header("accept-language", "fr-CH, fr;q=0.9, en;q=0.8")
 		.header("content-type", "application/json")
 		.body(r#"{"name":"x"} x"#)
 		.send()

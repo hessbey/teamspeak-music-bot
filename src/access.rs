@@ -63,8 +63,41 @@ pub fn msg_own_channel(l: Lang) -> &'static str {
 	tr!(l, en: "You can only bring the bot to your own channel.", fr: "Tu ne peux faire venir le bot que dans ton propre canal.")
 }
 
-const MSG_LEFT: &str = "Tu as quitté le serveur TeamSpeak : reconnecte-toi.";
-const MSG_UNVERIFIABLE: &str = "Le bot ne peut plus vérifier ta présence sur TeamSpeak : reconnecte-toi quand il sera revenu.";
+/// Why a TeamSpeak session was closed. The reason is stored, and turned into a message only when
+/// the closed session is looked up, in the language of that request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+	/// The person left the TeamSpeak server.
+	Left,
+	/// The bot could no longer check the person's presence.
+	Unverifiable,
+}
+
+impl Ended {
+	/// Stable code read by the dashboard.
+	pub fn code(self) -> &'static str {
+		match self {
+			Ended::Left | Ended::Unverifiable => "ts_left",
+		}
+	}
+
+	pub fn message(self, l: Lang) -> &'static str {
+		match self {
+			Ended::Left => tr!(l,
+				en: "You left the TeamSpeak server: log in again.",
+				fr: "Tu as quitté le serveur TeamSpeak : reconnecte-toi.",
+			),
+			Ended::Unverifiable => tr!(l,
+				en: "The bot can no longer check that you are on TeamSpeak: log in again once it is back.",
+				fr: "Le bot ne peut plus vérifier ta présence sur TeamSpeak : reconnecte-toi quand il sera revenu.",
+			),
+		}
+	}
+}
+
+fn msg_too_many_sessions(l: Lang) -> &'static str {
+	tr!(l, en: "Too many open sessions.", fr: "Trop de sessions ouvertes.")
+}
 
 // ---------- Roles ----------
 
@@ -236,8 +269,8 @@ impl Session {
 		}
 	}
 
-	/// Applies a presence observation. `Err`: the session must be closed (code, reason).
-	fn observe(&mut self, p: &Presence, now: Instant) -> Result<(), (&'static str, &'static str)> {
+	/// Applies a presence observation. `Err`: the session must be closed, for this reason.
+	fn observe(&mut self, p: &Presence, now: Instant) -> Result<(), Ended> {
 		let SessionKind::Ts { name, .. } = &mut self.kind else { return Ok(()) };
 		match p {
 			Presence::Present { name: current, .. } => {
@@ -251,13 +284,13 @@ impl Session {
 				self.unknown_since = None;
 				let since = *self.absent_since.get_or_insert(now);
 				if now.saturating_duration_since(since) > ABSENCE_GRACE {
-					return Err(("ts_left", MSG_LEFT));
+					return Err(Ended::Left);
 				}
 			}
 			Presence::Unknown => {
 				let since = *self.unknown_since.get_or_insert(now);
 				if now.saturating_duration_since(since) > UNKNOWN_GRACE {
-					return Err(("ts_left", MSG_UNVERIFIABLE));
+					return Err(Ended::Unverifiable);
 				}
 			}
 		}
@@ -269,8 +302,8 @@ impl Session {
 #[derive(Debug)]
 pub enum Lookup {
 	Live(Session),
-	/// Recently closed session: code and reason to report.
-	Ended(&'static str, String),
+	/// Recently closed session: the reason to report.
+	Ended(Ended),
 	Missing,
 }
 
@@ -278,13 +311,13 @@ pub enum Lookup {
 #[derive(Default)]
 pub struct Sessions {
 	live: HashMap<String, Session>,
-	ended: HashMap<String, (&'static str, String, Instant)>,
+	ended: HashMap<String, (Ended, Instant)>,
 }
 
 impl Sessions {
 	fn prune(&mut self, now: Instant) {
 		self.live.retain(|_, s| s.expires > now);
-		self.ended.retain(|_, (_, _, at)| now.saturating_duration_since(*at) < ENDED_KEEP);
+		self.ended.retain(|_, (_, at)| now.saturating_duration_since(*at) < ENDED_KEEP);
 	}
 
 	fn oldest(&self, pred: impl Fn(&Session) -> bool) -> Option<String> {
@@ -293,8 +326,8 @@ impl Sessions {
 
 	/// Opens a session. Password: the oldest password session is evicted beyond the quota.
 	/// TeamSpeak: the oldest session of that UID is evicted beyond 5; refused once the total is
-	/// reached. Returns the public session identifier.
-	pub fn open(&mut self, token: String, kind: SessionKind, ttl: Duration, now: Instant) -> Result<String, WebError> {
+	/// reached (refusal in language `l`). Returns the public session identifier.
+	pub fn open(&mut self, token: String, kind: SessionKind, ttl: Duration, now: Instant, l: Lang) -> Result<String, WebError> {
 		self.prune(now);
 		match &kind {
 			SessionKind::Password => {
@@ -307,11 +340,7 @@ impl Sessions {
 				let same = self.live.values().filter(|s| s.uid() == Some(uid)).count();
 				let freed = usize::from(same >= MAX_SESSIONS_PER_UID);
 				if self.live.len() - freed >= MAX_SESSIONS {
-					return Err(WebError::new(
-						StatusCode::SERVICE_UNAVAILABLE,
-						"too_many_sessions",
-						"Trop de sessions ouvertes.",
-					));
+					return Err(WebError::new(StatusCode::SERVICE_UNAVAILABLE, "too_many_sessions", msg_too_many_sessions(l)));
 				}
 				while self.live.values().filter(|s| s.uid() == Some(uid)).count() >= MAX_SESSIONS_PER_UID {
 					let Some(k) = self.oldest(|s| s.uid() == Some(uid)) else { break };
@@ -338,7 +367,7 @@ impl Sessions {
 			None => {}
 		}
 		match self.ended.get(token) {
-			Some((code, msg, at)) if now.saturating_duration_since(*at) < ENDED_KEEP => Lookup::Ended(code, msg.clone()),
+			Some((why, at)) if now.saturating_duration_since(*at) < ENDED_KEEP => Lookup::Ended(*why),
 			Some(_) => {
 				self.ended.remove(token);
 				Lookup::Missing
@@ -352,26 +381,26 @@ impl Sessions {
 		let Some(s) = self.live.get_mut(token) else { return self.lookup(token, now) };
 		match s.observe(p, now) {
 			Ok(()) => Lookup::Live(s.clone()),
-			Err((code, msg)) => {
-				self.end(token, code, msg, now);
-				Lookup::Ended(code, msg.to_string())
+			Err(why) => {
+				self.end(token, why, now);
+				Lookup::Ended(why)
 			}
 		}
 	}
 
-	fn end(&mut self, token: &str, code: &'static str, msg: &str, now: Instant) {
+	fn end(&mut self, token: &str, why: Ended, now: Instant) {
 		if let Some(s) = self.live.remove(token) {
 			if let SessionKind::Ts { name, .. } = &s.kind {
-				tracing::info!("Dashboard: TeamSpeak session of '{}' closed ({})", name, msg);
+				tracing::info!("Dashboard: TeamSpeak session of '{}' closed ({})", name, why.message(Lang::En));
 			}
 		}
 		if self.ended.len() >= MAX_ENDED {
-			let oldest = self.ended.iter().min_by_key(|(_, (_, _, at))| *at).map(|(k, _)| k.clone());
+			let oldest = self.ended.iter().min_by_key(|(_, (_, at))| *at).map(|(k, _)| k.clone());
 			if let Some(k) = oldest {
 				self.ended.remove(&k);
 			}
 		}
-		self.ended.insert(token.to_string(), (code, msg.to_string(), now));
+		self.ended.insert(token.to_string(), (why, now));
 	}
 
 	/// Periodic sweep: removes expired sessions and applies the presence rules to every TeamSpeak
@@ -382,12 +411,12 @@ impl Sessions {
 		for (tok, s) in self.live.iter_mut() {
 			let Some(uid) = s.uid() else { continue };
 			let p = presence(uid, view, now);
-			if let Err((code, msg)) = s.observe(&p, now) {
-				cut.push((tok.clone(), code, msg));
+			if let Err(why) = s.observe(&p, now) {
+				cut.push((tok.clone(), why));
 			}
 		}
-		for (tok, code, msg) in cut {
-			self.end(&tok, code, msg, now);
+		for (tok, why) in cut {
+			self.end(&tok, why, now);
 		}
 	}
 
@@ -749,9 +778,9 @@ mod tests {
 	fn sweep_cuts_absent_and_unverifiable() {
 		let t0 = Instant::now();
 		let mut s = Sessions::default();
-		s.open("pw".into(), SessionKind::Password, TTL, t0).unwrap();
-		s.open("a".into(), ts("u1"), TTL, t0).unwrap();
-		s.open("b".into(), ts("u2"), TTL, t0).unwrap();
+		s.open("pw".into(), SessionKind::Password, TTL, t0, Lang::Fr).unwrap();
+		s.open("a".into(), ts("u1"), TTL, t0, Lang::Fr).unwrap();
+		s.open("b".into(), ts("u2"), TTL, t0, Lang::Fr).unwrap();
 		let present = view(t0, vec![client(1, "u1", "Arthur le Roi", BOT_CHAN), client(2, "u2", "Perceval", BOT_CHAN)]);
 		let at = |secs: u64| t0 + Duration::from_secs(secs);
 		s.sweep(&present, at(10));
@@ -767,7 +796,13 @@ mod tests {
 		assert!(matches!(s.lookup("a", at(35)), Lookup::Live(_)), "exactly 15 s: still tolerated");
 		s.sweep(&gone, at(36));
 		match s.lookup("a", at(36)) {
-			Lookup::Ended(code, msg) => assert_eq!((code, msg.as_str()), ("ts_left", MSG_LEFT)),
+			Lookup::Ended(why) => {
+				assert_eq!(why, Ended::Left);
+				assert_eq!(
+					(why.code(), why.message(Lang::Fr)),
+					("ts_left", "Tu as quitté le serveur TeamSpeak : reconnecte-toi.")
+				);
+			}
 			other => panic!("{:?}", other),
 		}
 		// Back within 15 s: the absence is forgotten.
@@ -783,7 +818,10 @@ mod tests {
 		assert!(matches!(s.lookup("b", at(160)), Lookup::Live(ref x) if x.unknown_since == Some(at(100))));
 		s.sweep(&offline, at(161));
 		match s.lookup("b", at(161)) {
-			Lookup::Ended(code, msg) => assert_eq!((code, msg.as_str()), ("ts_left", MSG_UNVERIFIABLE)),
+			Lookup::Ended(why) => assert_eq!(
+				(why.code(), why.message(Lang::Fr)),
+				("ts_left", "Le bot ne peut plus vérifier ta présence sur TeamSpeak : reconnecte-toi quand il sera revenu.")
+			),
 			other => panic!("{:?}", other),
 		}
 		// The reason is kept for 2 min, then "login required".
@@ -799,14 +837,14 @@ mod tests {
 	fn observe_on_request() {
 		let t0 = Instant::now();
 		let mut s = Sessions::default();
-		s.open("a".into(), ts("u1"), TTL, t0).unwrap();
+		s.open("a".into(), ts("u1"), TTL, t0, Lang::Fr).unwrap();
 		let at = |secs: u64| t0 + Duration::from_secs(secs);
 		assert!(matches!(s.observe("a", &Presence::Absent, at(1)), Lookup::Live(_)));
-		assert!(matches!(s.observe("a", &Presence::Absent, at(17)), Lookup::Ended("ts_left", _)));
-		assert!(matches!(s.observe("a", &Presence::Absent, at(18)), Lookup::Ended("ts_left", _)));
+		assert!(matches!(s.observe("a", &Presence::Absent, at(17)), Lookup::Ended(Ended::Left)));
+		assert!(matches!(s.observe("a", &Presence::Absent, at(18)), Lookup::Ended(Ended::Left)));
 		assert!(matches!(s.observe("x", &Presence::Absent, at(18)), Lookup::Missing));
 		// A new login with the same cookie clears the reason.
-		s.open("a".into(), ts("u1"), TTL, at(20)).unwrap();
+		s.open("a".into(), ts("u1"), TTL, at(20), Lang::Fr).unwrap();
 		assert!(matches!(s.lookup("a", at(20)), Lookup::Live(_)));
 		s.remove("a");
 		assert!(matches!(s.lookup("a", at(20)), Lookup::Missing));
@@ -819,14 +857,14 @@ mod tests {
 		let mut s = Sessions::default();
 		// 5 sessions per UID: the oldest one of that UID is evicted.
 		for i in 0..6 {
-			s.open(format!("u1-{}", i), ts("u1"), TTL, at(i)).unwrap();
+			s.open(format!("u1-{}", i), ts("u1"), TTL, at(i), Lang::Fr).unwrap();
 		}
 		assert_eq!(s.count(|x| x.uid() == Some("u1")), MAX_SESSIONS_PER_UID);
 		assert!(matches!(s.lookup("u1-0", at(10)), Lookup::Missing));
 		assert!(matches!(s.lookup("u1-1", at(10)), Lookup::Live(_)));
 		// 20 password sessions: the oldest password session is evicted.
 		for i in 0..21 {
-			s.open(format!("pw-{}", i), SessionKind::Password, TTL, at(10 + i)).unwrap();
+			s.open(format!("pw-{}", i), SessionKind::Password, TTL, at(10 + i), Lang::Fr).unwrap();
 		}
 		assert_eq!(s.count(|x| x.kind == SessionKind::Password), MAX_PASSWORD_SESSIONS);
 		assert!(matches!(s.lookup("pw-0", at(40)), Lookup::Missing));
@@ -834,30 +872,30 @@ mod tests {
 		// Total reached: new TeamSpeak session refused...
 		let mut n = 0;
 		while s.live.len() < MAX_SESSIONS {
-			s.open(format!("x-{}", n), ts(&format!("x{}", n)), TTL, at(100 + n)).unwrap();
+			s.open(format!("x-{}", n), ts(&format!("x{}", n)), TTL, at(100 + n), Lang::Fr).unwrap();
 			n += 1;
 		}
-		let err = s.open("refus".into(), ts("nouveau"), TTL, at(1000)).unwrap_err();
+		let err = s.open("refus".into(), ts("nouveau"), TTL, at(1000), Lang::Fr).unwrap_err();
 		assert_eq!((err.status, err.code), (StatusCode::SERVICE_UNAVAILABLE, Some("too_many_sessions")));
 		// ...unless it replaces a session of the same UID (5 already open)...
-		s.open("u1-6".into(), ts("u1"), TTL, at(1001)).unwrap();
+		s.open("u1-6".into(), ts("u1"), TTL, at(1001), Lang::Fr).unwrap();
 		assert_eq!(s.live.len(), MAX_SESSIONS);
 		// ...and a password session always gets through, without evicting a TeamSpeak session.
 		let ts_before = s.count(|x| x.uid().is_some());
-		s.open("pw-new".into(), SessionKind::Password, TTL, at(1002)).unwrap();
+		s.open("pw-new".into(), SessionKind::Password, TTL, at(1002), Lang::Fr).unwrap();
 		assert_eq!(s.count(|x| x.uid().is_some()), ts_before);
 		assert!(matches!(s.lookup("pw-new", at(1003)), Lookup::Live(_)));
 		// Expired sessions free up room.
-		assert!(s.open("plus-tard".into(), ts("nouveau"), TTL, t0 + TTL + Duration::from_secs(1)).is_ok());
+		assert!(s.open("plus-tard".into(), ts("nouveau"), TTL, t0 + TTL + Duration::from_secs(1), Lang::Fr).is_ok());
 	}
 
 	#[test]
 	fn password_change_keeps_ts_sessions() {
 		let t0 = Instant::now();
 		let mut s = Sessions::default();
-		s.open("moi".into(), SessionKind::Password, TTL, t0).unwrap();
-		s.open("autre".into(), SessionKind::Password, TTL, t0).unwrap();
-		s.open("ts".into(), ts("u1"), TTL, t0).unwrap();
+		s.open("moi".into(), SessionKind::Password, TTL, t0, Lang::Fr).unwrap();
+		s.open("autre".into(), SessionKind::Password, TTL, t0, Lang::Fr).unwrap();
+		s.open("ts".into(), ts("u1"), TTL, t0, Lang::Fr).unwrap();
 		s.close_other_passwords(Some("moi"));
 		assert!(matches!(s.lookup("moi", t0), Lookup::Live(_)));
 		assert!(matches!(s.lookup("autre", t0), Lookup::Missing));
@@ -868,8 +906,8 @@ mod tests {
 	fn session_ids() {
 		let t0 = Instant::now();
 		let mut s = Sessions::default();
-		let a = s.open("a".repeat(64), SessionKind::Password, TTL, t0).unwrap();
-		let b = s.open("b".repeat(64), SessionKind::Password, TTL, t0).unwrap();
+		let a = s.open("a".repeat(64), SessionKind::Password, TTL, t0, Lang::Fr).unwrap();
+		let b = s.open("b".repeat(64), SessionKind::Password, TTL, t0, Lang::Fr).unwrap();
 		assert_eq!(a.len(), 16);
 		assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
 		assert_ne!(a, b);
@@ -1104,6 +1142,30 @@ mod tests {
 			caller(Role::Member, false, PresenceKind::Present, true).check_join(OTHER_CHAN).unwrap_err().message,
 			msg_admin_only(Lang::Fr)
 		);
+	}
+
+	/// Refusals follow the language of the caller; English ones are plain English.
+	#[test]
+	fn english_refusals() {
+		let mut t = caller(Role::Member, false, PresenceKind::Present, true);
+		t.lang = Lang::En;
+		let e = t.check(Need::Control, "Tavern").unwrap_err();
+		assert_eq!(e.message, "Join the bot's channel \"Tavern\" in TeamSpeak to control the music.");
+		let mut texts =
+			vec![e.message, t.check(Need::Admin, "").unwrap_err().message, t.check(Need::Owner, "").unwrap_err().message];
+		let mut s = Sessions::default();
+		let t0 = Instant::now();
+		while s.live.len() < MAX_SESSIONS {
+			let n = s.live.len();
+			s.open(format!("x-{}", n), ts(&format!("x{}", n)), TTL, t0, Lang::En).unwrap();
+		}
+		texts.push(s.open("y".into(), ts("y"), TTL, t0, Lang::En).unwrap_err().message);
+		texts.push(Ended::Left.message(Lang::En).into());
+		texts.push(Ended::Unverifiable.message(Lang::En).into());
+		for m in &texts {
+			crate::i18n::tests::assert_english(m);
+		}
+		assert_eq!(s.open("y".into(), ts("y"), TTL, t0, Lang::Fr).unwrap_err().message, "Trop de sessions ouvertes.");
 	}
 
 	#[test]

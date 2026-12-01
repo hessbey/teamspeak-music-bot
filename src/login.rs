@@ -3,7 +3,7 @@
 //!
 //! Nothing here reads the clock: the current time is always passed in. The state lives under a
 //! single lock shared by the web server (codes requested from the site, verifications) and by the
-//! bot (`!connexion`): a full verification (challenge lookup, attempt counted, comparison, failure
+//! bot (`!login`): a full verification (challenge lookup, attempt counted, comparison, failure
 //! counted) happens in one go under that lock, so attempts made in parallel can never exceed the
 //! number of allowed attempts.
 
@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use subtle::ConstantTimeEq;
 
+use crate::i18n::Lang;
 use crate::web::{ClientInfo, IpKey};
 
 /// How long a code stays valid.
@@ -41,7 +42,7 @@ const UID_REQUESTS: usize = 15;
 const IP_REQUESTS: usize = 10;
 /// Codes sent per minute across the whole server.
 const GLOBAL_SENDS: usize = 6;
-/// `!connexion`: 5 codes per 15 min per person, 30 s apart.
+/// `!login`: 5 codes per 15 min per person, 30 s apart.
 const TS_REQUESTS: usize = 5;
 /// Maximum pending web challenges for the same person, and from the same address.
 const WEB_PER_UID: usize = 3;
@@ -74,7 +75,7 @@ pub fn parse_code(s: &str) -> Option<Code> {
 pub enum Origin {
 	/// Code requested from the site: only valid from the same address.
 	Web { key: IpKey },
-	/// Code requested by the person themselves with `!connexion`: not bound to an address.
+	/// Code requested by the person themselves with `!login`: not bound to an address.
 	Ts,
 }
 
@@ -106,7 +107,7 @@ pub struct Issued {
 	pub code: String,
 }
 
-/// Refused `!connexion` request.
+/// Refused `!login` request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TsRefusal {
 	/// Request too soon after the previous one: wait this long.
@@ -120,7 +121,7 @@ pub enum TsRefusal {
 pub enum Target<'a> {
 	/// Web challenge, by its identifier.
 	Id(&'a str),
-	/// This person's `!connexion` challenge (`None`: nickname not found).
+	/// This person's `!login` challenge (`None`: nickname not found).
 	Uid(Option<&'a str>),
 }
 
@@ -129,7 +130,7 @@ pub enum Target<'a> {
 pub enum Alert {
 	/// Too many wrong codes typed on their behalf: code login from the site is locked for them.
 	UidLocked { uid: String, lock: Duration },
-	/// Their `!connexion` code was cancelled after 3 wrong attempts.
+	/// Their `!login` code was cancelled after 3 wrong attempts.
 	TsCancelled { uid: String },
 }
 
@@ -269,17 +270,21 @@ pub fn secs_up(d: Duration) -> u64 {
 	(d.as_secs() + u64::from(d.subsec_nanos() > 0)).max(1)
 }
 
-/// "23 s", "4 minute(s)".
-pub fn wait_text(d: Duration) -> String {
+/// "23 s", "4 minutes" ("4 minute(s)" in French).
+pub fn wait_text(d: Duration, l: Lang) -> String {
 	let s = secs_up(d);
 	if s < 120 {
 		format!("{} s", s)
 	} else {
-		format!("{} minute(s)", s.div_ceil(60))
+		let m = s.div_ceil(60);
+		tr!(l,
+			en: format!("{} {}", m, l.plural(m, "minute", "minutes")),
+			fr: format!("{} minute(s)", m),
+		)
 	}
 }
 
-/// Lock duration for a message: "15 min", "1 h", "24 h".
+/// Lock duration for a message: "15 min", "1 h", "24 h" (the same in every language).
 pub fn lock_text(d: Duration) -> String {
 	let m = secs_up(d).div_ceil(60);
 	if m < 60 {
@@ -295,21 +300,28 @@ fn refusal(code: &'static str, message: String, wait: Duration) -> Refusal {
 	Refusal { code, message, retry_in: secs_up(wait) }
 }
 
+fn msg_busy(l: Lang) -> &'static str {
+	tr!(l, en: "Too many requests right now.", fr: "Trop de demandes en ce moment.")
+}
+
 /// Tables full: nothing can be counted.
-pub fn busy() -> Refusal {
-	refusal("rate_limited", "Trop de demandes en ce moment.".into(), MINUTE)
+pub fn busy(l: Lang) -> Refusal {
+	refusal("rate_limited", msg_busy(l).into(), MINUTE)
 }
 
 /// Address locked out after too many wrong codes.
-pub fn locked_out(left: Duration) -> Refusal {
-	refusal("locked_out", "Trop d'essais.".into(), left)
+pub fn locked_out(left: Duration, l: Lang) -> Refusal {
+	refusal("locked_out", tr!(l, en: "Too many attempts.", fr: "Trop d'essais.").into(), left)
 }
 
 /// Person for whom code login from the site is locked.
-pub fn uid_locked(left: Duration, prefix: &str) -> Refusal {
+pub fn uid_locked(left: Duration, prefix: &str, l: Lang) -> Refusal {
 	refusal(
 		"locked_out",
-		format!("Connexion par code bloquée pour cette personne. Elle peut taper {}connexion au bot en message privé.", prefix),
+		tr!(l,
+			en: format!("Code login is blocked for this person. They can send {}login to the bot in a private message.", prefix),
+			fr: format!("Connexion par code bloquée pour cette personne. Elle peut taper {}connexion au bot en message privé.", prefix),
+		),
 		left,
 	)
 }
@@ -375,17 +387,22 @@ impl Login {
 
 	/// First step of a code request from the site, before the nickname is even looked up: checks
 	/// whether the address is locked out or has made too many requests. The request is counted.
-	pub fn begin_request(&mut self, key: IpKey, now: Instant) -> Result<(), Refusal> {
+	/// Refusals are written in language `lang`.
+	pub fn begin_request(&mut self, key: IpKey, now: Instant, lang: Lang) -> Result<(), Refusal> {
 		self.prune(now);
 		if let Some(left) = self.key_locked(key, now) {
-			return Err(locked_out(left));
+			return Err(locked_out(left, lang));
 		}
 		let log = self.ip_requests.get(&key);
 		if let Some(w) = log.and_then(|l| l.wait(now, IP_REQUESTS, WINDOW, Duration::ZERO)) {
-			return Err(refusal("rate_limited", "Trop de demandes de code depuis cette adresse.".into(), w));
+			let msg = tr!(lang,
+				en: "Too many code requests from this address.",
+				fr: "Trop de demandes de code depuis cette adresse.",
+			);
+			return Err(refusal("rate_limited", msg.into(), w));
 		}
 		if !has_room(&self.ip_requests, &key) {
-			return Err(busy());
+			return Err(busy(lang));
 		}
 		self.ip_requests.entry(key).or_default().push(now);
 		Ok(())
@@ -393,24 +410,40 @@ impl Login {
 
 	/// Creates the challenge for a code requested from the site for person `uid` (nickname `name`),
 	/// from address `key`. A previous challenge for the same (person, address) pair is replaced;
-	/// those requested from other addresses are left alone.
-	pub fn issue_web(&mut self, uid: &str, name: &str, key: IpKey, now: Instant, prefix: &str) -> Result<Issued, Refusal> {
+	/// those requested from other addresses are left alone. Refusals are written in language `lang`.
+	pub fn issue_web(
+		&mut self,
+		uid: &str,
+		name: &str,
+		key: IpKey,
+		now: Instant,
+		prefix: &str,
+		lang: Lang,
+	) -> Result<Issued, Refusal> {
 		self.prune(now);
 		if let Some(left) = self.uid_lock(uid, now) {
-			return Err(uid_locked(left, prefix));
+			return Err(uid_locked(left, prefix, lang));
 		}
 		let pair = (uid.to_string(), key);
 		if let Some(pair_log) = self.pair_requests.get(&pair) {
 			if let Some(w) = pair_log.wait(now, usize::MAX, WINDOW, RESEND_AFTER) {
-				let msg = "Un code vient d'être envoyé : attends avant d'en redemander un.";
+				let msg = tr!(lang,
+					en: "A code was just sent: wait before asking for another one.",
+					fr: "Un code vient d'être envoyé : attends avant d'en redemander un.",
+				);
 				return Err(refusal("rate_limited", msg.into(), w));
 			}
 			if let Some(w) = pair_log.wait(now, PAIR_REQUESTS, WINDOW, Duration::ZERO) {
-				return Err(refusal("rate_limited", "Trop de demandes de code.".into(), w));
+				let msg = tr!(lang, en: "Too many code requests.", fr: "Trop de demandes de code.");
+				return Err(refusal("rate_limited", msg.into(), w));
 			}
 		}
 		if let Some(w) = self.uid_requests.get(uid).and_then(|l| l.wait(now, UID_REQUESTS, WINDOW, Duration::ZERO)) {
-			return Err(refusal("rate_limited", "Trop de demandes de code pour cette personne.".into(), w));
+			let msg = tr!(lang,
+				en: "Too many code requests for this person.",
+				fr: "Trop de demandes de code pour cette personne.",
+			);
+			return Err(refusal("rate_limited", msg.into(), w));
 		}
 		let replaced = self.challenges.values().find(|c| c.uid == uid && c.origin == Origin::Web { key }).map(|c| c.id.clone());
 		if replaced.is_none() {
@@ -422,26 +455,35 @@ impl Login {
 			let same_uid: Vec<&Challenge> =
 				self.challenges.values().filter(|c| c.uid == uid && matches!(c.origin, Origin::Web { .. })).collect();
 			if same_uid.len() >= WEB_PER_UID {
-				let msg = format!(
-					"Trop de demandes de code en cours pour cette personne. Elle peut taper {}connexion au bot en message privé.",
-					prefix
+				let msg = tr!(lang,
+					en: format!(
+						"Too many pending code requests for this person. They can send {}login to the bot in a private message.",
+						prefix
+					),
+					fr: format!(
+						"Trop de demandes de code en cours pour cette personne. Elle peut taper {}connexion au bot en message privé.",
+						prefix
+					),
 				);
 				return Err(refusal("rate_limited", msg, expiry(same_uid)));
 			}
 			let same_key: Vec<&Challenge> = self.challenges.values().filter(|c| c.origin == Origin::Web { key }).collect();
 			if same_key.len() >= WEB_PER_KEY {
-				let msg = "Trop de demandes de code en cours depuis cette adresse.";
+				let msg = tr!(lang,
+					en: "Too many pending code requests from this address.",
+					fr: "Trop de demandes de code en cours depuis cette adresse.",
+				);
 				return Err(refusal("rate_limited", msg.into(), expiry(same_key)));
 			}
 			if self.challenges.len() >= MAX_CHALLENGES {
-				return Err(busy());
+				return Err(busy(lang));
 			}
 		}
 		if let Some(w) = self.sends.wait(now, GLOBAL_SENDS, MINUTE, Duration::ZERO) {
-			return Err(refusal("rate_limited", "Trop de demandes en ce moment.".into(), w));
+			return Err(refusal("rate_limited", msg_busy(lang).into(), w));
 		}
 		if !has_room(&self.pair_requests, &pair) || !has_room(&self.uid_requests, &uid.to_string()) {
-			return Err(busy());
+			return Err(busy(lang));
 		}
 		self.pair_requests.entry(pair).or_default().push(now);
 		self.uid_requests.entry(uid.to_string()).or_default().push(now);
@@ -454,7 +496,7 @@ impl Login {
 		Ok(Issued { id, code })
 	}
 
-	/// Code requested by the person themselves with `!connexion` (one challenge per person, replacing
+	/// Code requested by the person themselves with `!login` (one challenge per person, replacing
 	/// the previous one; not subject to the per-person lock). Returns the code to send them.
 	pub fn issue_ts(&mut self, uid: &str, name: &str, now: Instant) -> Result<String, TsRefusal> {
 		self.prune(now);
@@ -631,7 +673,7 @@ mod tests {
 	}
 
 	fn issue(l: &mut Login, uid: &str, k: IpKey, now: Instant) -> Issued {
-		l.issue_web(uid, "Arthur", k, now, P).unwrap()
+		l.issue_web(uid, "Arthur", k, now, P, Lang::Fr).unwrap()
 	}
 
 	fn code(s: &str) -> Code {
@@ -703,20 +745,20 @@ mod tests {
 		assert!(l.challenge(&a2.id).is_some() && l.challenge(&b.id).is_some());
 		// At most three web challenges for the same person.
 		let _c = issue(&mut l, "u1", key(3), t0 + RESEND_AFTER);
-		let e = l.issue_web("u1", "Arthur", key(4), t0 + RESEND_AFTER, P).unwrap_err();
+		let e = l.issue_web("u1", "Arthur", key(4), t0 + RESEND_AFTER, P, Lang::Fr).unwrap_err();
 		assert_eq!(e.code, "rate_limited");
 		assert!(e.message.contains("!connexion"));
 		assert!(e.retry_in > 0 && e.retry_in <= CODE_TTL.as_secs());
-		// A !connexion challenge does not count towards them.
+		// A !login challenge does not count towards them.
 		assert!(l.issue_ts("u1", "Arthur", t0).is_ok());
 		// At most three pending challenges from the same address.
 		let t1 = t0 + MINUTE * 2;
 		issue(&mut l, "v1", key(9), t1);
 		issue(&mut l, "v2", key(9), t1);
 		issue(&mut l, "v3", key(9), t1);
-		assert_eq!(l.issue_web("v4", "Bob", key(9), t1, P).unwrap_err().code, "rate_limited");
+		assert_eq!(l.issue_web("v4", "Bob", key(9), t1, P, Lang::Fr).unwrap_err().code, "rate_limited");
 		// Replacing one's own challenge from that address is still possible.
-		assert!(l.issue_web("v1", "Bob", key(9), t1 + RESEND_AFTER, P).is_ok());
+		assert!(l.issue_web("v1", "Bob", key(9), t1 + RESEND_AFTER, P, Lang::Fr).is_ok());
 	}
 
 	#[test]
@@ -725,7 +767,7 @@ mod tests {
 		let mut l = Login::default();
 		// (Person, address) pair: 30 s between requests, 5 per 15 minutes.
 		issue(&mut l, "u1", key(1), t0);
-		let e = l.issue_web("u1", "Arthur", key(1), t0 + Duration::from_secs(10), P).unwrap_err();
+		let e = l.issue_web("u1", "Arthur", key(1), t0 + Duration::from_secs(10), P, Lang::Fr).unwrap_err();
 		assert_eq!((e.code, e.retry_in), ("rate_limited", 20));
 		// The duration is not written in the message: the dashboard counts it down.
 		assert!(!e.message.chars().any(|c| c.is_ascii_digit()), "{}", e.message);
@@ -734,42 +776,42 @@ mod tests {
 			t += RESEND_AFTER;
 			issue(&mut l, "u1", key(1), t);
 		}
-		let e = l.issue_web("u1", "Arthur", key(1), t + RESEND_AFTER, P).unwrap_err();
+		let e = l.issue_web("u1", "Arthur", key(1), t + RESEND_AFTER, P, Lang::Fr).unwrap_err();
 		assert_eq!(e.code, "rate_limited");
 		assert_eq!(e.retry_in, (WINDOW - (t + RESEND_AFTER - t0)).as_secs());
-		assert!(l.issue_web("u1", "Arthur", key(1), t0 + WINDOW, P).is_ok(), "sliding window");
+		assert!(l.issue_web("u1", "Arthur", key(1), t0 + WINDOW, P, Lang::Fr).is_ok(), "sliding window");
 
 		// Per person, across all addresses: 15 per 15 minutes.
 		let mut l = Login::default();
 		for i in 0..UID_REQUESTS as u32 {
 			let now = t0 + Duration::from_secs(u64::from(i));
-			let c = l.issue_web("u1", "Arthur", key(100 + i), now, P).unwrap();
+			let c = l.issue_web("u1", "Arthur", key(100 + i), now, P, Lang::Fr).unwrap();
 			l.cancel(&c.id);
 			l.sends = Log::default();
 		}
-		let e = l.issue_web("u1", "Arthur", key(999), t0 + MINUTE, P).unwrap_err();
+		let e = l.issue_web("u1", "Arthur", key(999), t0 + MINUTE, P, Lang::Fr).unwrap_err();
 		assert_eq!((e.code, e.retry_in), ("rate_limited", (WINDOW - MINUTE).as_secs()));
 		assert!(e.message.contains("cette personne"));
 
 		// Per address: 10 requests per 15 minutes, whether or not the nickname is found.
 		let mut l = Login::default();
 		for _ in 0..IP_REQUESTS {
-			assert!(l.begin_request(key(1), t0).is_ok());
+			assert!(l.begin_request(key(1), t0, Lang::Fr).is_ok());
 		}
-		let e = l.begin_request(key(1), t0).unwrap_err();
+		let e = l.begin_request(key(1), t0, Lang::Fr).unwrap_err();
 		assert_eq!((e.code, e.retry_in), ("rate_limited", WINDOW.as_secs()));
-		assert!(l.begin_request(key(2), t0).is_ok(), "other address");
-		assert!(l.begin_request(key(1), t0 + WINDOW).is_ok());
+		assert!(l.begin_request(key(2), t0, Lang::Fr).is_ok(), "other address");
+		assert!(l.begin_request(key(1), t0 + WINDOW, Lang::Fr).is_ok());
 
 		// Whole server: 6 codes sent per minute.
 		let mut l = Login::default();
 		for i in 0..GLOBAL_SENDS as u32 {
 			issue(&mut l, &format!("g{}", i), key(i), t0);
 		}
-		let e = l.issue_web("g9", "Zoé", key(50), t0 + Duration::from_secs(20), P).unwrap_err();
+		let e = l.issue_web("g9", "Zoé", key(50), t0 + Duration::from_secs(20), P, Lang::Fr).unwrap_err();
 		assert_eq!((e.code, e.retry_in), ("rate_limited", 40));
 		assert_eq!(e.message, "Trop de demandes en ce moment.");
-		assert!(l.issue_web("g9", "Zoé", key(50), t0 + MINUTE, P).is_ok());
+		assert!(l.issue_web("g9", "Zoé", key(50), t0 + MINUTE, P, Lang::Fr).is_ok());
 	}
 
 	#[test]
@@ -785,11 +827,11 @@ mod tests {
 			t += Duration::from_secs(1);
 		}
 		let c = issue(&mut l, "p9", key(2), t);
-		assert!(matches!(l.begin_request(key(1), t), Err(Refusal { code: "locked_out", .. })));
+		assert!(matches!(l.begin_request(key(1), t, Lang::Fr), Err(Refusal { code: "locked_out", .. })));
 		assert!(matches!(l.verify(Target::Id(&c.id), &code(&c.code), key(1), t), Verdict::LockedOut(_)));
 		// The other address is not affected.
-		assert!(l.begin_request(key(2), t).is_ok());
-		let e = locked_out(Duration::from_secs(14 * 60 + 5));
+		assert!(l.begin_request(key(2), t, Lang::Fr).is_ok());
+		let e = locked_out(Duration::from_secs(14 * 60 + 5), Lang::Fr);
 		assert_eq!((e.code, e.message.as_str(), e.retry_in), ("locked_out", "Trop d'essais.", 845));
 	}
 
@@ -800,7 +842,7 @@ mod tests {
 			let now = start + step * i as u32;
 			*next_key += 1;
 			let k = key(*next_key);
-			let c = l.issue_web(uid, "Arthur", k, now, P);
+			let c = l.issue_web(uid, "Arthur", k, now, P, Lang::Fr);
 			let Ok(c) = c else {
 				out.push(Verdict::Busy);
 				continue;
@@ -834,10 +876,10 @@ mod tests {
 		let t = t0 + Duration::from_secs(9);
 		assert!(l.uid_lock("u1", t).is_some());
 		// While locked: no more codes from the site, existing challenge refused.
-		let e = l.issue_web("u1", "Arthur", key(5000), t, P).unwrap_err();
+		let e = l.issue_web("u1", "Arthur", key(5000), t, P, Lang::Fr).unwrap_err();
 		assert_eq!(e.code, "locked_out");
 		assert!(e.message.contains("!connexion"));
-		// !connexion is not subject to the lock, and its wrong codes do not count against the person.
+		// !login is not subject to the lock, and its wrong codes do not count against the person.
 		let code_ts = l.issue_ts("u1", "Arthur", t).unwrap();
 		assert!(matches!(l.verify(Target::Uid(Some("u1")), &wrong(&code_ts), key(6000), t), Verdict::Wrong { alert: None, .. }));
 		assert_eq!(
@@ -898,7 +940,7 @@ mod tests {
 			l.verify(Target::Uid(Some("u1")), &code(&c2), key(7), t),
 			Verdict::Right { uid: "u1".into(), name: "Arthur".into() }
 		);
-		// Unknown nickname or no !connexion challenge.
+		// Unknown nickname or no !login challenge.
 		assert_eq!(l.verify(Target::Uid(None), &code(&c2), key(7), t), Verdict::Expired);
 		assert_eq!(l.verify(Target::Uid(Some("u2")), &code(&c2), key(7), t), Verdict::Expired);
 		// A web challenge cannot be validated by nickname.
@@ -948,13 +990,13 @@ mod tests {
 		for i in 0..MAX_ENTRIES as u32 {
 			l.ip_requests.entry(key(10_000 + i)).or_default().push(t0);
 		}
-		assert_eq!(l.begin_request(key(99_999), t0).unwrap_err().code, "rate_limited");
+		assert_eq!(l.begin_request(key(99_999), t0, Lang::Fr).unwrap_err().code, "rate_limited");
 		// Challenges: 500 at most, a live challenge is never evicted.
 		let mut l = Login::default();
 		for i in 0..MAX_CHALLENGES as u32 {
 			l.insert(&format!("x{}", i), "X", "123456", Origin::Ts, t0);
 		}
-		assert_eq!(l.issue_web("u1", "Arthur", key(1), t0, P).unwrap_err().code, "rate_limited");
+		assert_eq!(l.issue_web("u1", "Arthur", key(1), t0, P, Lang::Fr).unwrap_err().code, "rate_limited");
 		assert_eq!(l.issue_ts("u1", "Arthur", t0), Err(TsRefusal::Busy));
 		assert_eq!(l.challenges.len(), MAX_CHALLENGES);
 		// Expired challenges are pruned.
@@ -1030,9 +1072,38 @@ mod tests {
 
 	#[test]
 	fn wait_texts() {
-		assert_eq!(wait_text(Duration::from_millis(200)), "1 s");
-		assert_eq!(wait_text(Duration::from_secs(25)), "25 s");
-		assert_eq!(wait_text(Duration::from_secs(14 * 60)), "14 minute(s)");
+		assert_eq!(wait_text(Duration::from_millis(200), Lang::Fr), "1 s");
+		assert_eq!(wait_text(Duration::from_secs(25), Lang::Fr), "25 s");
+		assert_eq!(wait_text(Duration::from_secs(14 * 60), Lang::Fr), "14 minute(s)");
+		assert_eq!(wait_text(Duration::from_secs(25), Lang::En), "25 s");
+		assert_eq!(wait_text(Duration::from_secs(14 * 60), Lang::En), "14 minutes");
+		assert_eq!(wait_text(Duration::from_secs(120), Lang::En), "2 minutes");
 		assert_eq!(secs_up(Duration::from_millis(1500)), 2);
+	}
+
+	/// Refusals in English name the English command and contain no French.
+	#[test]
+	fn english_refusals() {
+		use crate::i18n::tests::assert_english;
+		let t0 = Instant::now();
+		let mut l = Login::default();
+		let e = uid_locked(Duration::from_secs(60), P, Lang::En);
+		assert_eq!(e.message, "Code login is blocked for this person. They can send !login to the bot in a private message.");
+		let mut texts = vec![e.message, busy(Lang::En).message, locked_out(Duration::from_secs(5), Lang::En).message];
+		l.issue_web("u1", "Arthur", key(1), t0, P, Lang::En).unwrap();
+		texts.push(l.issue_web("u1", "Arthur", key(1), t0, P, Lang::En).unwrap_err().message);
+		l.issue_web("u1", "Arthur", key(2), t0, P, Lang::En).unwrap();
+		l.issue_web("u1", "Arthur", key(3), t0, P, Lang::En).unwrap();
+		let e = l.issue_web("u1", "Arthur", key(4), t0, P, Lang::En).unwrap_err();
+		assert!(e.message.contains("!login"), "{}", e.message);
+		texts.push(e.message);
+		for _ in 0..IP_REQUESTS {
+			l.begin_request(key(9), t0, Lang::En).unwrap();
+		}
+		texts.push(l.begin_request(key(9), t0, Lang::En).unwrap_err().message);
+		texts.push(wait_text(Duration::from_secs(300), Lang::En));
+		for t in &texts {
+			assert_english(t);
+		}
 	}
 }

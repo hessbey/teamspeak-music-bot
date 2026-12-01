@@ -21,7 +21,7 @@ pub(super) const INITIAL_FILE: &str = "dashboard-initial-password.txt";
 fn log_initial_password(pw: &str) {
 	tracing::warn!("════════════════════════════════════════════════════════════════");
 	tracing::warn!("Initial dashboard password: {}", pw);
-	tracing::warn!("Change it right after the first login (Réglages › Mot de passe).");
+	tracing::warn!("Change it right after the first login (Settings › Password).");
 	tracing::warn!("════════════════════════════════════════════════════════════════");
 }
 
@@ -82,16 +82,19 @@ pub(super) fn lockout_remaining(table: &FailureTable, key: IpKey) -> Option<Dura
 /// Address locked out after too many failures? Ready-made 429 `locked_out` response.
 #[cfg(test)]
 pub(super) fn locked_out(table: &FailureTable, key: IpKey) -> Option<Response> {
-	lockout_remaining(table, key).map(lockout_response)
+	lockout_remaining(table, key).map(|left| lockout_response(left, Lang::default()))
 }
 
-/// 429 `locked_out` response for a lockout that lasts another `left`.
-pub(super) fn lockout_response(left: Duration) -> Response {
+/// 429 `locked_out` response for a lockout that lasts another `left`, in language `l`.
+pub(super) fn lockout_response(left: Duration, l: Lang) -> Response {
 	let minutes = left.as_secs() / 60 + 1;
 	json_err_retry(
 		StatusCode::TOO_MANY_REQUESTS,
 		"locked_out",
-		format!("Trop d'essais. Réessaie dans {} minute(s).", minutes),
+		tr!(l,
+			en: format!("Too many attempts. Try again in {} {}.", minutes, l.plural(minutes, "minute", "minutes")),
+			fr: format!("Trop d'essais. Réessaie dans {} minute(s).", minutes),
+		),
 		left.as_secs() + 1,
 	)
 }

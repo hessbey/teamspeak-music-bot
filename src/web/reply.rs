@@ -28,3 +28,15 @@ pub(super) fn web_err(e: WebError) -> Response {
 pub(super) fn json_ok(msg: impl Into<String>) -> Response {
 	Json(serde_json::json!({ "ok": true, "message": msg.into() })).into_response()
 }
+
+pub(super) fn msg_invalid_request(l: Lang) -> &'static str {
+	tr!(l, en: "Invalid request.", fr: "Requête invalide.")
+}
+
+pub(super) fn msg_internal_error(l: Lang) -> &'static str {
+	tr!(l, en: "Internal error.", fr: "Erreur interne.")
+}
+
+pub(super) fn msg_playlist_not_found(l: Lang) -> &'static str {
+	tr!(l, en: "Playlist not found.", fr: "Playlist introuvable.")
+}

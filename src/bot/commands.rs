@@ -300,7 +300,7 @@ impl Bot {
 				login_code_text(&code, from_name, l)
 			}
 			Err(TsRefusal::Wait(d)) => {
-				let wait = login::wait_text(d);
+				let wait = login::wait_text(d, l);
 				tr!(l,
 					en: format!("Wait {} before asking for a new code.", wait),
 					fr: format!("Attends {} avant de redemander un code.", wait),

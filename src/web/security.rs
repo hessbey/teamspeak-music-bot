@@ -38,20 +38,29 @@ pub(super) async fn guard(State(st): State<St>, req: Request, next: Next) -> Res
 	// Behind a trusted proxy, the visitor's address is the one being filtered.
 	let ip = peer.map(|p| client_ip(p, req.headers(), &trusted));
 	let allowed = ip.is_some_and(|ip| networks.iter().any(|n| n.contains(&ip)));
+	let l = lang_of(&st, req.headers());
 	if !allowed {
 		tracing::warn!("Dashboard: access denied for {:?} (outside dashboard.allowed_networks)", ip);
-		return (StatusCode::FORBIDDEN, "Accès refusé depuis cette adresse (voir dashboard.allowed_networks).").into_response();
+		let msg = tr!(l,
+			en: "Access denied from this address (see dashboard.allowed_networks).",
+			fr: "Accès refusé depuis cette adresse (voir dashboard.allowed_networks).",
+		);
+		return (StatusCode::FORBIDDEN, msg).into_response();
 	}
 	if req.method() != Method::GET && req.method() != Method::HEAD {
 		let h = req.headers();
 		if h.get("sec-fetch-site").and_then(|v| v.to_str().ok()) == Some("cross-site") {
-			return (StatusCode::FORBIDDEN, "Requête refusée.").into_response();
+			return (StatusCode::FORBIDDEN, tr!(l, en: "Request refused.", fr: "Requête refusée.")).into_response();
 		}
 		if let Some(origin) = h.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
 			let origin_host = origin.split("://").nth(1).unwrap_or("");
 			let host = h.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
 			if origin_host.is_empty() || !origin_host.eq_ignore_ascii_case(host) {
-				return (StatusCode::FORBIDDEN, "Requête refusée (origine différente).").into_response();
+				let msg = tr!(l,
+					en: "Request refused (different origin).",
+					fr: "Requête refusée (origine différente).",
+				);
+				return (StatusCode::FORBIDDEN, msg).into_response();
 			}
 		}
 	}
@@ -83,25 +92,26 @@ pub(super) fn sweep_sessions(st: &AppState) {
 	st.sessions.lock().sweep(&view, Instant::now());
 }
 
-/// Closed session (left the TeamSpeak server...): 401 with the reason.
-fn session_ended(code: &'static str, msg: String) -> WebError {
-	WebError::new(StatusCode::UNAUTHORIZED, code, msg)
+/// Closed session (left the TeamSpeak server...): 401 with the reason, in language `l`.
+fn session_ended(why: access::Ended, l: Lang) -> WebError {
+	WebError::new(StatusCode::UNAUTHORIZED, why.code(), why.message(l))
 }
 
-pub(super) fn auth_required() -> WebError {
-	WebError::new(StatusCode::UNAUTHORIZED, "auth_required", "Connexion requise.")
+pub(super) fn auth_required(l: Lang) -> WebError {
+	WebError::new(StatusCode::UNAUTHORIZED, "auth_required", tr!(l, en: "Login required.", fr: "Connexion requise."))
 }
 
 /// Who is making the request? Missing or expired session: 401 `auth_required`; closed TeamSpeak
 /// session: 401 `ts_left`. Presence on the server is re-checked on every request.
 pub(super) fn caller(st: &AppState, headers: &HeaderMap) -> Result<Caller, WebError> {
-	let Some(tok) = session_token(headers) else { return Err(auth_required()) };
+	let l = lang_of(st, headers);
+	let Some(tok) = session_token(headers) else { return Err(auth_required(l)) };
 	let now = Instant::now();
 	let lookup = st.sessions.lock().lookup(&tok, now);
 	let mut session = match lookup {
 		Lookup::Live(s) => s,
-		Lookup::Ended(code, msg) => return Err(session_ended(code, msg)),
-		Lookup::Missing => return Err(auth_required()),
+		Lookup::Ended(why) => return Err(session_ended(why, l)),
+		Lookup::Missing => return Err(auth_required(l)),
 	};
 	let view = match session.kind {
 		SessionKind::Password => {
@@ -118,12 +128,12 @@ pub(super) fn caller(st: &AppState, headers: &HeaderMap) -> Result<Caller, WebEr
 		let observed = st.sessions.lock().observe(&tok, p, now);
 		session = match observed {
 			Lookup::Live(s) => s,
-			Lookup::Ended(code, msg) => return Err(session_ended(code, msg)),
-			Lookup::Missing => return Err(auth_required()),
+			Lookup::Ended(why) => return Err(session_ended(why, l)),
+			Lookup::Missing => return Err(auth_required(l)),
 		};
 	}
 	let cfg = st.cfg.read().unwrap().clone();
-	Ok(Caller::new(&session, presence.as_ref(), &view, &cfg.bot, lang_of(st, headers)))
+	Ok(Caller::new(&session, presence.as_ref(), &view, &cfg.bot, l))
 }
 
 /// `caller()`, then a check of the right required by the route (fast answer: the bot re-checks).

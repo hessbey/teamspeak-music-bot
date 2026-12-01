@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::Lang;
@@ -252,12 +252,78 @@ pub struct SpotifyConfig {
 	pub client_secret: String,
 }
 
+/// A configuration value refused by [`Config::validate`]. Its `Display` is English (startup
+/// console); the dashboard shows [`ConfigError::message`] in the language of the request
+/// (see [`error_text`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigError {
+	Nickname,
+	AddressSpace,
+	Prefix,
+	NoNetwork,
+	Network(String),
+	TrustedProxy(String),
+}
+
+impl ConfigError {
+	pub fn message(&self, l: Lang) -> String {
+		match self {
+			ConfigError::Nickname => tr!(l,
+				en: "The bot's nickname must be 3 to 30 characters long (TeamSpeak limit)",
+				fr: "Le pseudo du bot doit faire entre 3 et 30 caractères (limite TeamSpeak)",
+			)
+			.into(),
+			ConfigError::AddressSpace => tr!(l,
+				en: "The server address must not contain spaces",
+				fr: "L'adresse du serveur ne doit pas contenir d'espace",
+			)
+			.into(),
+			ConfigError::Prefix => tr!(l,
+				en: "The command prefix must be 1 to 5 characters long",
+				fr: "Le préfixe des commandes doit faire entre 1 et 5 caractères",
+			)
+			.into(),
+			ConfigError::NoNetwork => tr!(l,
+				en: "The dashboard needs at least one allowed network",
+				fr: "Il faut au moins un réseau autorisé pour le tableau de bord",
+			)
+			.into(),
+			ConfigError::Network(n) => tr!(l,
+				en: format!("Invalid allowed network: \"{}\" (example: 192.168.1.0/24)", n),
+				fr: format!("Réseau autorisé invalide : « {} » (exemple : 192.168.1.0/24)", n),
+			),
+			ConfigError::TrustedProxy(n) => tr!(l,
+				en: format!("Invalid trusted proxy: \"{}\" (example: 127.0.0.1/32)", n),
+				fr: format!("Proxy de confiance invalide : « {} » (exemple : 127.0.0.1/32)", n),
+			),
+		}
+	}
+}
+
+impl std::fmt::Display for ConfigError {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.write_str(&self.message(Lang::En))
+	}
+}
+
+impl std::error::Error for ConfigError {}
+
+/// Text of an error from [`Config::compose`] or [`Config::validate`] in language `l` (other
+/// errors keep their own text).
+pub fn error_text(e: &anyhow::Error, l: Lang) -> String {
+	match e.downcast_ref::<ConfigError>() {
+		Some(c) => c.message(l),
+		None => e.to_string(),
+	}
+}
+
 impl Config {
-	/// Reads `config.toml` (base values, without environment variables).
+	/// Reads `config.toml` (base values, without environment variables). Errors are shown on the
+	/// startup console, in English.
 	pub fn load_file(path: &Path) -> Result<Self> {
 		let mut cfg: Config = if path.exists() {
-			let text = std::fs::read_to_string(path).with_context(|| format!("Impossible de lire {}", path.display()))?;
-			toml::from_str(&text).with_context(|| format!("Erreur dans le fichier de configuration {}", path.display()))?
+			let text = std::fs::read_to_string(path).with_context(|| format!("Cannot read {}", path.display()))?;
+			toml::from_str(&text).with_context(|| format!("Error in the configuration file {}", path.display()))?
 		} else {
 			// Normal case: everything is set from the dashboard, the file is optional.
 			tracing::info!("No {} file: using dashboard settings and default values", path.display());
@@ -382,19 +448,20 @@ impl Config {
 		!self.server.address.trim().is_empty()
 	}
 
+	/// Checks and normalizes the values. A refusal is a [`ConfigError`] (see [`error_text`]).
 	pub fn validate(&mut self) -> Result<()> {
 		let nick = self.server.nickname.trim().chars().count();
 		if !(3..=30).contains(&nick) {
-			bail!("Le pseudo du bot doit faire entre 3 et 30 caractères (limite TeamSpeak)");
+			return Err(ConfigError::Nickname.into());
 		}
 		self.server.nickname = self.server.nickname.trim().to_string();
 		self.server.address = self.server.address.trim().to_string();
 		if self.server.address.contains(char::is_whitespace) {
-			bail!("L'adresse du serveur ne doit pas contenir d'espace");
+			return Err(ConfigError::AddressSpace.into());
 		}
 		let prefix = self.bot.command_prefix.trim();
 		if prefix.is_empty() || prefix.chars().count() > 5 {
-			bail!("Le préfixe des commandes doit faire entre 1 et 5 caractères");
+			return Err(ConfigError::Prefix.into());
 		}
 		self.bot.command_prefix = prefix.to_string();
 		self.bot.admins = self.bot.admins.iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
@@ -409,18 +476,18 @@ impl Config {
 		self.dashboard.session_hours = self.dashboard.session_hours.clamp(1, 24 * 90);
 		self.tools.ytdlp_args = self.tools.ytdlp_args.iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
 		if self.dashboard.allowed_networks.is_empty() {
-			bail!("Il faut au moins un réseau autorisé pour le tableau de bord");
+			return Err(ConfigError::NoNetwork.into());
 		}
 		for n in &self.dashboard.allowed_networks {
 			if n.trim().parse::<ipnet::IpNet>().is_err() {
-				bail!("Réseau autorisé invalide : « {} » (exemple : 192.168.1.0/24)", n);
+				return Err(ConfigError::Network(n.clone()).into());
 			}
 		}
 		self.dashboard.trusted_proxies =
 			self.dashboard.trusted_proxies.iter().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect();
 		for n in &self.dashboard.trusted_proxies {
 			if n.parse::<ipnet::IpNet>().is_err() {
-				bail!("Proxy de confiance invalide : « {} » (exemple : 127.0.0.1/32)", n);
+				return Err(ConfigError::TrustedProxy(n.clone()).into());
 			}
 		}
 		Ok(())
@@ -505,6 +572,33 @@ mod tests {
 		assert_eq!(Config::compose(&cfg, &layer).unwrap().lang(), Lang::Fr);
 		let layer = crate::settings::Settings { language: Some(Lang::En), ..layer };
 		assert_eq!(Config::compose(&cfg, &layer).unwrap().lang(), Lang::En);
+	}
+
+	#[test]
+	fn validation_errors() {
+		let mut cfg = Config::default();
+		cfg.dashboard.allowed_networks = vec!["10.0.0.0/8".into(), "pas-un-reseau".into()];
+		let e = cfg.validate().unwrap_err();
+		assert_eq!(e.downcast_ref::<ConfigError>(), Some(&ConfigError::Network("pas-un-reseau".into())));
+		assert_eq!(error_text(&e, Lang::Fr), "Réseau autorisé invalide : « pas-un-reseau » (exemple : 192.168.1.0/24)");
+		assert_eq!(error_text(&e, Lang::En), "Invalid allowed network: \"pas-un-reseau\" (example: 192.168.1.0/24)");
+		assert_eq!(e.to_string(), error_text(&e, Lang::En), "English on the startup console");
+		let mut cfg = Config::default();
+		cfg.server.nickname = "ab".into();
+		let e = cfg.validate().unwrap_err();
+		assert_eq!(error_text(&e, Lang::Fr), "Le pseudo du bot doit faire entre 3 et 30 caractères (limite TeamSpeak)");
+		// Other errors keep their own text.
+		assert_eq!(error_text(&anyhow::anyhow!("disk full"), Lang::Fr), "disk full");
+		for c in [
+			ConfigError::Nickname,
+			ConfigError::AddressSpace,
+			ConfigError::Prefix,
+			ConfigError::NoNetwork,
+			ConfigError::Network("x".into()),
+			ConfigError::TrustedProxy("x".into()),
+		] {
+			crate::i18n::tests::assert_english(&c.message(Lang::En));
+		}
 	}
 
 	#[test]

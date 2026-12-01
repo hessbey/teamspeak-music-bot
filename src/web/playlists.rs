@@ -25,12 +25,12 @@ pub(super) async fn playlist_get(
 		Err(e) => return web_err(e),
 	};
 	let Some(p) = st.library.get(&id).filter(|_| valid_id(&id)) else {
-		return json_err(StatusCode::NOT_FOUND, "Playlist introuvable.");
+		return json_err(StatusCode::NOT_FOUND, msg_playlist_not_found(me.lang));
 	};
 	// Its content would give away the answers of the running blind test.
 	let source = crate::library::canonical_url(&p.source_url);
 	if st.blind.lock().playlist_locked(&p.id, Some(&source)) {
-		return json_err_code(StatusCode::LOCKED, "locked", MSG_PLAYLIST_LOCKED);
+		return json_err_code(StatusCode::LOCKED, "locked", msg_playlist_locked(me.lang));
 	}
 	// The UID of the person who added it is never exposed: only their nickname.
 	Json(p.public_view(me.uid())).into_response()
@@ -69,10 +69,16 @@ pub(super) async fn playlists_import(State(st): State<St>, headers: HeaderMap, J
 	let by = Editor::from(&me);
 	let urls: Vec<String> = body.urls.iter().map(|u| u.trim().to_string()).filter(|u| !u.is_empty()).collect();
 	if urls.is_empty() {
-		return json_err(StatusCode::BAD_REQUEST, "Colle au moins un lien de playlist.");
+		return json_err(
+			StatusCode::BAD_REQUEST,
+			tr!(me.lang, en: "Paste at least one playlist link.", fr: "Colle au moins un lien de playlist."),
+		);
 	}
 	if urls.len() > 20 || urls.iter().any(|u| u.len() > 2000) {
-		return json_err(StatusCode::BAD_REQUEST, "20 liens maximum à la fois.");
+		return json_err(
+			StatusCode::BAD_REQUEST,
+			tr!(me.lang, en: "20 links at most at a time.", fr: "20 liens maximum à la fois."),
+		);
 	}
 	if let Err(e) = crate::library::check_link_count(&by, urls.len(), me.lang) {
 		return json_err(StatusCode::BAD_REQUEST, e);
@@ -100,7 +106,7 @@ fn require_edit(st: &AppState, headers: &HeaderMap, op: Op, id: &str) -> Result<
 		return Err(WebError {
 			status: StatusCode::NOT_FOUND,
 			code: None,
-			message: "Playlist introuvable.".into(),
+			message: msg_playlist_not_found(c.lang).into(),
 			retry_in: None,
 		});
 	};
@@ -129,11 +135,10 @@ pub(super) async fn playlist_sync(
 	match crate::library::sync(&id, &cfg, &st.http, &st.library, me.lang).await {
 		Ok(r) => {
 			let s = r.playlist.seen_by(me.uid());
-			let message = format!(
-				"« {} » mise à jour : {} titres.{}",
-				s.name,
-				s.count,
-				crate::library::incomplete_note(r.truncated, r.partial, me.lang)
+			let note = crate::library::incomplete_note(r.truncated, r.partial, me.lang);
+			let message = tr!(me.lang,
+				en: format!("\"{}\" updated: {} {}.{}", s.name, s.count, me.lang.plural(s.count as u64, "track", "tracks"), note),
+				fr: format!("« {} » mise à jour : {} titres.{}", s.name, s.count, note),
 			);
 			Json(serde_json::json!({
 				"ok": true, "message": message, "truncated": r.truncated, "partial": r.partial, "playlist": s
@@ -155,14 +160,15 @@ pub(super) async fn playlist_rename(
 	axum::extract::Path(id): axum::extract::Path<String>,
 	JsonBody(body): JsonBody<RenameBody>,
 ) -> Response {
-	if let Err(e) = require_edit(&st, &headers, Op::PlaylistRename, &id) {
-		return web_err(e);
-	}
+	let l = match require_edit(&st, &headers, Op::PlaylistRename, &id) {
+		Ok((me, _)) => me.lang,
+		Err(e) => return web_err(e),
+	};
 	if body.name.len() > 300 {
-		return json_err(StatusCode::BAD_REQUEST, "Requête invalide.");
+		return json_err(StatusCode::BAD_REQUEST, msg_invalid_request(l));
 	}
-	match st.library.rename(&id, &body.name, lang_of(&st, &headers)) {
-		Ok(s) => json_ok(format!("Renommée en « {} ».", s.name)),
+	match st.library.rename(&id, &body.name, l) {
+		Ok(s) => json_ok(tr!(l, en: format!("Renamed to \"{}\".", s.name), fr: format!("Renommée en « {} ».", s.name))),
 		Err(e) => json_err(StatusCode::BAD_REQUEST, e),
 	}
 }
@@ -172,14 +178,15 @@ pub(super) async fn playlist_delete(
 	headers: HeaderMap,
 	axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Response {
-	if let Err(e) = require_edit(&st, &headers, Op::PlaylistDelete, &id) {
-		return web_err(e);
-	}
+	let l = match require_edit(&st, &headers, Op::PlaylistDelete, &id) {
+		Ok((me, _)) => me.lang,
+		Err(e) => return web_err(e),
+	};
 	if st.blind.lock().playlist_locked(&id, None) {
-		return web_err(WebError::blindtest_running(MSG_PLAYLIST_LOCKED));
+		return web_err(WebError::blindtest_running(msg_playlist_locked(l)));
 	}
-	match st.library.delete(&id, lang_of(&st, &headers)) {
-		Ok(name) => json_ok(format!("« {} » supprimée.", name)),
+	match st.library.delete(&id, l) {
+		Ok(name) => json_ok(tr!(l, en: format!("\"{}\" deleted.", name), fr: format!("« {} » supprimée.", name))),
 		Err(e) => json_err(StatusCode::BAD_REQUEST, e),
 	}
 }
@@ -203,13 +210,13 @@ pub(super) async fn playlist_play(
 		Err(e) => return web_err(e),
 	};
 	let Some(p) = st.library.get(&id).filter(|_| valid_id(&id)) else {
-		return json_err(StatusCode::NOT_FOUND, "Playlist introuvable.");
+		return json_err(StatusCode::NOT_FOUND, msg_playlist_not_found(me.lang));
 	};
 	if blind_running(&st) {
-		return running_error(lang_of(&st, &headers));
+		return running_error(me.lang);
 	}
 	let cmd = WebCmd::PlayTracks { name: p.name, tracks: p.tracks, mode: body.mode, shuffle: body.shuffle };
-	match send_to_bot(&st, cmd, Requester::from(&me), lang_of(&st, &headers)).await {
+	match send_to_bot(&st, cmd, Requester::from(&me), me.lang).await {
 		Ok(m) => json_ok(m),
 		Err(e) => web_err(e),
 	}
@@ -230,13 +237,16 @@ pub(super) async fn playlist_from_queue(
 		Err(e) => return web_err(e),
 	};
 	if body.name.trim().is_empty() || body.name.len() > 300 {
-		return json_err(StatusCode::BAD_REQUEST, "Donne un nom à la playlist.");
+		return json_err(
+			StatusCode::BAD_REQUEST,
+			tr!(me.lang, en: "Give the playlist a name.", fr: "Donne un nom à la playlist."),
+		);
 	}
 	// The queue is set aside during the game.
 	if blind_running(&st) {
-		return running_error(lang_of(&st, &headers));
+		return running_error(me.lang);
 	}
-	match send_to_bot(&st, WebCmd::SaveQueue(body.name), Requester::from(&me), lang_of(&st, &headers)).await {
+	match send_to_bot(&st, WebCmd::SaveQueue(body.name), Requester::from(&me), me.lang).await {
 		Ok(m) => json_ok(m),
 		Err(e) => web_err(e),
 	}
