@@ -3,6 +3,8 @@
 // Shown at a whole-number scale (×1, ×2, ×3 or ×4): all pixels stay equal.
 
 import { SOURCE_LABELS } from '@/lib/format';
+import type { Lang } from '@/lib/i18n';
+import { messages } from './messages';
 import s from './sources.module.css';
 
 /** Empty shield. k: outline, h: highlight, f: enamel, d: shadow, '.': transparent. */
@@ -149,6 +151,21 @@ export function sourceClass(source: string): string {
   return (s as Record<string, string>)[source] ?? s.autre;
 }
 
+/** Brand names: the same in every language. */
+const BRANDS: Record<string, string> = {
+  youtube: 'YouTube',
+  spotify: 'Spotify',
+  apple: 'Apple Music',
+  soundcloud: 'SoundCloud',
+};
+
+/** Name of a source in `lang`: the brand, "Queue" for a saved queue, "Other" otherwise. */
+export function sourceName(lang: Lang, source: string): string {
+  return BRANDS[source] ?? messages[lang].sources[source === 'file' ? 'file' : 'autre'];
+}
+
+/** French name of a source. Kept for callers outside this folder that do not pass a language yet
+ *  (components/blindtest/Launch.tsx); new code uses `sourceName`. */
 export function sourceLabel(source: string): string {
   return SOURCE_LABELS[source] ?? SOURCE_LABELS.autre;
 }

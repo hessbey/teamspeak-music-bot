@@ -7,29 +7,18 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } 
 import { stepsEase } from '@/components/fx/PageTransition';
 import { api } from '@/lib/api';
 import { useBot, type MotionLevel } from '@/lib/bot';
-import { plural } from '@/lib/format';
+import { useLang } from '@/lib/i18n';
 import { importLinkLimit, lockedLinksNote, MAX_LINKS, playlistEditReason } from '@/lib/perm';
 import type { ImportResult, PlaylistSummary } from '@/lib/types';
 import { IconCheck, IconChevron, IconClose, IconPlus, IconScroll, IconSync, IconWarn } from './Icons';
+import { messages, type ImportMessages } from './import.messages';
 import styles from './ImportPanel.module.css';
-import SourceCrest, { sourceClass, sourceLabel } from './SourceCrest';
+import SourceCrest, { sourceClass, sourceName } from './SourceCrest';
 import Tavern from './Tavern';
 import { errorText, fmtTotal, linkKey, parseLinks, upperFirst, type LinkLine } from './util';
 
-const SOURCES = [
-  { id: 'youtube', example: 'youtube.com/playlist?list=…' },
-  { id: 'spotify', example: 'open.spotify.com/playlist/… ou /album/…' },
-  { id: 'apple', example: 'music.apple.com/…/playlist/… ou /album/…' },
-  { id: 'soundcloud', example: 'soundcloud.com/artiste/sets/…' },
-];
-
-const WAIT_LINES = [
-  'Le barde déroule les parchemins…',
-  'Un messager file au galop vers {src}…',
-  'Les titres tombent un à un dans le tonneau…',
-  'Recopie des titres dans le registre de la taverne…',
-  'La liste est longue, encore un instant…',
-];
+/** Accepted sources, in display order (example links: import.messages.ts, `examples`). */
+const SOURCES = ['youtube', 'spotify', 'apple', 'soundcloud'] as const;
 
 interface Props {
   motion: MotionLevel;
@@ -52,20 +41,21 @@ interface Props {
 }
 
 /** Label of the badge for an analysed link. */
-function chipLabel(l: LinkLine, existing: PlaylistSummary | undefined): string {
-  if (!l.source) return 'Pas un lien';
-  if (l.duplicate) return 'Doublon';
-  const name = sourceLabel(l.source);
-  if (existing) return `${name} · déjà importée`;
-  if (l.videoInList) return `${name} · playlist entière`;
-  if (l.source === 'youtube' && l.single) return `${name} · vidéo seule`;
-  if (l.single) return `${name} · titre seul`;
+function chipLabel(t: ImportMessages['chip'], name: string, l: LinkLine, existing: PlaylistSummary | undefined): string {
+  if (!l.source) return t.notLink;
+  if (l.duplicate) return t.duplicate;
+  if (existing) return t.imported(name);
+  if (l.videoInList) return t.wholePlaylist(name);
+  if (l.source === 'youtube' && l.single) return t.singleVideo(name);
+  if (l.single) return t.singleTrack(name);
   return name;
 }
 
 export default function ImportPanel(props: Props) {
   const { motion, inputRef, library, collapsible, open, onToggle, onImported, onShow, onQueueSaved, denied } = props;
   const { toast, state } = useBot();
+  const { lang } = useLang();
+  const t = messages[lang];
   const [text, setText] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -108,12 +98,13 @@ export default function ImportPanel(props: Props) {
   // Short summary for screen readers (the list of badges is not read again on every keystroke).
   const summary = useMemo(() => {
     if (lines.length === 0) return '';
-    const parts = [plural(valid.length, 'lien valide', 'liens valides')];
-    if (existingCount) parts.push(`dont ${existingCount} déjà ${existingCount > 1 ? 'importés' : 'importé'}`);
-    if (dups) parts.push(plural(dups, 'doublon', 'doublons'));
-    if (invalid.length) parts.push(plural(invalid.length, 'ligne ignorée', 'lignes ignorées'));
+    const a = t.analysis;
+    const parts = [a.valid(valid.length)];
+    if (existingCount) parts.push(a.existing(existingCount));
+    if (dups) parts.push(a.duplicates(dups));
+    if (invalid.length) parts.push(a.ignored(invalid.length));
     return parts.join(', ') + '.';
-  }, [lines.length, valid.length, existingCount, dups, invalid.length]);
+  }, [t, lines.length, valid.length, existingCount, dups, invalid.length]);
 
   useEffect(() => {
     if (!busy) return;
@@ -135,7 +126,7 @@ export default function ImportPanel(props: Props) {
     setPending(urls);
     setError('');
     setResults(null);
-    setStatus(`Import de ${plural(urls.length, 'lien', 'liens')} en cours. Cela peut prendre jusqu'à une demi-minute.`);
+    setStatus(t.running(urls.length));
     requestAnimationFrame(() => {
       const w = waitRef.current;
       if (!w) return;
@@ -158,15 +149,15 @@ export default function ImportPanel(props: Props) {
       const updated = r.results.filter((x) => x.ok && !x.created).length;
       const partial = r.results.filter((x) => x.ok && x.truncated).length;
       const parts = [];
-      if (created) parts.push(plural(created, 'playlist importée', 'playlists importées'));
-      if (updated) parts.push(plural(updated, 'mise à jour', 'mises à jour'));
-      if (partial) parts.push(plural(partial, 'liste incomplète', 'listes incomplètes'));
-      if (failed.length) parts.push(plural(failed.length, 'échec', 'échecs'));
-      toast(upperFirst(parts.join(', ') || 'aucun lien importé') + '.', created + updated === 0);
+      if (created) parts.push(t.done.created(created));
+      if (updated) parts.push(t.done.updated(updated));
+      if (partial) parts.push(t.done.partial(partial));
+      if (failed.length) parts.push(t.done.failed(failed.length));
+      toast(upperFirst(parts.join(', ') || t.done.nothing) + '.', created + updated === 0);
       setStatus('');
       setTimeout(() => resultsRef.current?.focus({ preventScroll: false }), 50);
     } catch (err) {
-      setError(errorText('Import', err));
+      setError(errorText(t.failed, err));
       setStatus('');
       setTimeout(() => inputRef.current?.focus(), 50);
     } finally {
@@ -174,8 +165,8 @@ export default function ImportPanel(props: Props) {
     }
   }
 
-  const srcNames = Array.from(new Set(pending.map((u) => sourceLabel(parseLinks(u)[0]?.source ?? 'autre'))));
-  const waitLine = WAIT_LINES[Math.floor(elapsed / 4) % WAIT_LINES.length].replace('{src}', srcNames.join(', ') || 'les villages voisins');
+  const srcNames = Array.from(new Set(pending.map((u) => sourceName(lang, parseLinks(u)[0]?.source ?? 'autre'))));
+  const waitLine = t.waitLines[Math.floor(elapsed / 4) % t.waitLines.length](srcNames.join(', ') || t.waitSomewhere);
 
   return (
     <section
@@ -184,7 +175,7 @@ export default function ImportPanel(props: Props) {
     >
       <div className={styles.head}>
         <h2 className="card-title" id="import-titre">
-          Importer
+          {t.title}
         </h2>
         {collapsible && (
           <button
@@ -194,7 +185,7 @@ export default function ImportPanel(props: Props) {
             aria-controls="import-corps"
             onClick={() => onToggle(!open)}
           >
-            {open ? 'Replier' : busy ? 'Import en cours…' : 'Ajouter'}
+            {open ? t.collapse : busy ? t.importing : t.add}
             <IconChevron className={styles.chevron} />
           </button>
         )}
@@ -203,10 +194,10 @@ export default function ImportPanel(props: Props) {
         <p className={styles.collapsedLead}>
           <span className={styles.miniCrests} aria-hidden="true">
             {SOURCES.map((s) => (
-              <SourceCrest key={s.id} source={s.id} scale={1} />
+              <SourceCrest key={s} source={s} scale={1} />
             ))}
           </span>
-          Playlists et albums YouTube, Spotify, Apple Music, SoundCloud.
+          {t.collapsedLead}
         </p>
       )}
 
@@ -215,15 +206,13 @@ export default function ImportPanel(props: Props) {
       </span>
 
       <div id="import-corps" className={styles.body} hidden={collapsed}>
-        <p className={styles.lead}>
-          Colle un ou plusieurs liens de playlists ou d&apos;albums&nbsp;: le barde en recopie les titres dans sa bibliothèque.
-        </p>
+        <p className={styles.lead}>{t.lead}</p>
 
-        <ul className={styles.sources} aria-label="Sources acceptées">
+        <ul className={styles.sources} aria-label={t.sources}>
           {SOURCES.map((s) => (
-            <li key={s.id} className={`${styles.source} ${sourceClass(s.id)}`} title={s.example}>
-              <SourceCrest source={s.id} />
-              <span>{sourceLabel(s.id)}</span>
+            <li key={s} className={`${styles.source} ${sourceClass(s)}`} title={t.examples[s]}>
+              <SourceCrest source={s} />
+              <span>{sourceName(lang, s)}</span>
             </li>
           ))}
         </ul>
@@ -234,13 +223,15 @@ export default function ImportPanel(props: Props) {
               <div className={`${styles.notice} ${styles.denied}`}>
                 <IconWarn className={styles.noticeIcon} />
                 <div className={styles.noticeBody}>
-                  <p>{denied} L&apos;import de playlists est désactivé.</p>
+                  <p>
+                    {denied} {t.disabled}
+                  </p>
                 </div>
               </div>
             )}
             <fieldset disabled={busy || !!denied} className={styles.fieldset} title={denied ?? undefined}>
               <label className="field">
-                <span>Liens (un par ligne)</span>
+                <span>{t.links}</span>
                 <textarea
                   ref={inputRef}
                   className={`textarea ${styles.textarea}`}
@@ -263,12 +254,12 @@ export default function ImportPanel(props: Props) {
                   </span>
                 )}
                 <p id="import-analyse" className={styles.summary} aria-live="polite">
-                  {lines.length === 0 ? `Jusqu’à ${maxLinks} liens à la fois.` : summary}
+                  {lines.length === 0 ? t.upTo(maxLinks) : summary}
                 </p>
               </div>
 
               {lines.length > 0 && (
-                <ul className={styles.chips} aria-label="Liens reconnus">
+                <ul className={styles.chips} aria-label={t.recognized}>
                   {lines.slice(0, 24).map((l, i) => {
                     const existing = l.source && !l.duplicate ? byKey.get(l.key) : undefined;
                     return (
@@ -283,7 +274,7 @@ export default function ImportPanel(props: Props) {
                         title={l.url}
                       >
                         {l.source ? <SourceCrest source={l.source} scale={1} /> : <IconWarn className={styles.chipWarnIcon} />}
-                        <span>{chipLabel(l, existing)}</span>
+                        <span>{chipLabel(t.chip, l.source ? sourceName(lang, l.source) : '', l, existing)}</span>
                       </li>
                     );
                   })}
@@ -295,33 +286,25 @@ export default function ImportPanel(props: Props) {
                 <div className={styles.notice}>
                   <IconWarn className={styles.noticeIcon} />
                   <div className={styles.noticeBody}>
-                    <p>
-                      {inList.length > 1
-                        ? `${inList.length} liens YouTube ouvrent une vidéo dans une playlist : ce sont les playlists entières qui seront importées.`
-                        : 'Ce lien YouTube ouvre une vidéo dans une playlist : c’est toute la playlist qui sera importée.'}
-                    </p>
-                    <p>Pour une seule vidéo, retire «&nbsp;list=…&nbsp;» du lien.</p>
+                    <p>{t.videoInList(inList.length)}</p>
+                    <p>{t.singleVideo}</p>
                   </div>
                 </div>
               )}
 
               {tooMany && (
                 <p className={`error ${styles.note}`} role="alert">
-                  {maxLinks} liens au maximum par import&nbsp;: retire-en {valid.length - maxLinks}.
+                  {t.tooMany(maxLinks, valid.length - maxLinks)}
                 </p>
               )}
               {lockedNote && !single && <p className={styles.note}>{lockedNote.note}</p>}
               {invalid.length > 0 && !tooMany && (
-                <p className={styles.note}>
-                  {invalid.length > 1
-                    ? `${invalid.length} lignes ne sont pas des liens reconnus : elles resteront dans la zone après l’import.`
-                    : 'Une ligne n’est pas un lien reconnu : elle restera dans la zone après l’import.'}
-                </p>
+                <p className={styles.note}>{t.invalid(invalid.length)}</p>
               )}
 
               <label className="field">
                 <span>
-                  Nom <span className={styles.optional}>(facultatif)</span>
+                  {t.name} <span className={styles.optional}>{t.optional}</span>
                 </span>
                 <input
                   className="input"
@@ -329,20 +312,18 @@ export default function ImportPanel(props: Props) {
                   onChange={(e) => setName(e.target.value)}
                   maxLength={100}
                   disabled={!single || !!singleExisting}
-                  placeholder={single ? (singleExisting ? 'Nom actuel conservé' : 'Nom d’origine si vide') : 'Pour un seul lien'}
+                  placeholder={single ? (singleExisting ? t.namePlaceholder.kept : t.namePlaceholder.original) : t.namePlaceholder.single}
                   aria-describedby="import-nom-aide"
                 />
               </label>
               <p id="import-nom-aide" className={styles.hint}>
                 {singleExisting && singleLocked
-                  ? `Déjà dans la bibliothèque (« ${singleExisting.name} ») : seuls les administrateurs du bot${
-                      singleExisting.added_by ? ` et ${singleExisting.added_by.name}, qui l’a ajoutée,` : ''
-                    } peuvent la mettre à jour.`
+                  ? t.nameHint.locked(singleExisting.name, singleExisting.added_by?.name ?? null)
                   : singleExisting
-                  ? `Déjà dans la bibliothèque (« ${singleExisting.name} ») : l’import met ses titres à jour, son nom ne change pas.`
-                  : single
-                    ? 'Laisse vide pour garder le nom de la playlist d’origine.'
-                    : 'Avec plusieurs liens, chaque playlist garde son nom d’origine.'}
+                    ? t.nameHint.existing(singleExisting.name)
+                    : single
+                      ? t.nameHint.single
+                      : t.nameHint.several}
               </p>
 
               <button
@@ -352,7 +333,7 @@ export default function ImportPanel(props: Props) {
                 title={(allLocked && (singleLocked ?? lockedNote?.title)) || undefined}
               >
                 <IconPlus />
-                {valid.length > 1 ? `Importer ${valid.length} playlists` : singleExisting ? 'Mettre à jour' : 'Importer'}
+                {valid.length > 1 ? t.submitMany(valid.length) : singleExisting ? t.update : t.submit}
               </button>
             </fieldset>
           </form>
@@ -364,18 +345,18 @@ export default function ImportPanel(props: Props) {
                 ref={waitRef}
                 tabIndex={-1}
                 className={styles.wait}
-                aria-label="Import en cours"
+                aria-label={t.wait}
                 initial={animate ? { opacity: 0, y: 8 } : false}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.18, ease: stepsEase(3) }}
               >
                 <Tavern kind="tonneau" animated={full} className={styles.scene} />
-                <p className={styles.waitTitle}>Import en cours</p>
+                <p className={styles.waitTitle}>{t.wait}</p>
                 <p className={styles.waitLine} aria-hidden="true">
                   {waitLine}
                 </p>
                 <p className={styles.waitMeta} aria-hidden="true">
-                  <span>{plural(pending.length, 'lien', 'liens')}</span>
+                  <span>{t.linkCount(pending.length)}</span>
                   <span>·</span>
                   <span className={styles.timer}>{Math.floor(elapsed)} s</span>
                 </p>
@@ -407,10 +388,10 @@ export default function ImportPanel(props: Props) {
             >
               <div className={styles.resultsHead}>
                 <h3 id="import-resultats" className={styles.resultsTitle}>
-                  Résultat
+                  {t.result.title}
                 </h3>
                 <button type="button" className="btn btn--ghost btn--small" onClick={() => setResults(null)}>
-                  <IconClose /> Fermer
+                  <IconClose /> {t.result.close}
                 </button>
               </div>
               <ul className={styles.resultList}>
@@ -426,40 +407,34 @@ export default function ImportPanel(props: Props) {
                       {r.ok ? r.created ? <IconCheck /> : <IconSync /> : <IconClose />}
                     </span>
                     <span className={styles.resultBody}>
-                      <span className={styles.resultState}>{r.ok ? (r.created ? 'Créée' : 'Mise à jour') : 'Échec'}</span>
+                      <span className={styles.resultState}>{r.ok ? (r.created ? t.result.created : t.result.updated) : t.result.failed}</span>
                       {r.playlist ? (
                         <>
                           <span className={styles.resultName}>{r.playlist.name}</span>
                           <span className={styles.resultMeta}>
-                            {plural(r.playlist.count, 'titre', 'titres')}
-                            {fmtTotal(r.playlist.duration) && ` · ${fmtTotal(r.playlist.duration)}`}
+                            {t.result.tracks(r.playlist.count)}
+                            {fmtTotal(lang, r.playlist.duration) && ` · ${fmtTotal(lang, r.playlist.duration)}`}
                           </span>
                           {r.truncated && (
                             <span className={styles.resultWarn}>
                               {r.partial ? (
                                 <>
-                                  Liste incomplète&nbsp;: seule une partie des titres a pu être lue.
-                                  {r.playlist.source === 'spotify' &&
-                                    ' Spotify n’a pas laissé lire la suite cette fois : réessaie plus tard avec le bouton de resynchronisation de sa carte.'}
+                                  {t.result.partial}
+                                  {r.playlist.source === 'spotify' && t.result.partialSpotify}
                                 </>
                               ) : (
-                                <>
-                                  Limite de {r.playlist.count}&nbsp;titres par playlist atteinte&nbsp;: la suite de la liste
-                                  n’a pas été importée.
-                                </>
+                                t.result.limit(r.playlist.count)
                               )}
                             </span>
                           )}
                           {!r.created && (
                             <span className={styles.resultNote}>
-                              {sentName && sentName !== r.playlist.name
-                                ? 'Déjà importée : seuls les titres ont été mis à jour, le nom choisi n’a pas été appliqué (renomme-la depuis sa carte).'
-                                : 'Déjà importée : ses titres ont été rafraîchis.'}
+                              {sentName && sentName !== r.playlist.name ? t.result.renameIgnored : t.result.refreshed}
                             </span>
                           )}
                         </>
                       ) : (
-                        <span className={styles.resultError}>{upperFirst(r.error || 'import impossible.')}</span>
+                        <span className={styles.resultError}>{upperFirst(r.error || t.result.error)}</span>
                       )}
                       <span className={styles.resultUrl}>{r.url}</span>
                     </span>
@@ -468,9 +443,9 @@ export default function ImportPanel(props: Props) {
                         type="button"
                         className={`btn btn--ghost btn--small ${styles.resultBtn}`}
                         onClick={() => onShow(r.playlist!.id)}
-                        aria-label={`Voir « ${r.playlist.name} » dans la bibliothèque`}
+                        aria-label={t.result.showLabel(r.playlist.name)}
                       >
-                        Voir
+                        {t.result.show}
                       </button>
                     )}
                   </m.li>
@@ -481,43 +456,34 @@ export default function ImportPanel(props: Props) {
         </AnimatePresence>
 
         <details className={styles.help}>
-          <summary>Quels liens sont acceptés&nbsp;?</summary>
+          <summary>{t.help.summary}</summary>
           <ul>
             {SOURCES.map((s) => (
-              <li key={s.id}>
-                <strong>{sourceLabel(s.id)}</strong> — <code>{s.example}</code>
+              <li key={s}>
+                <strong>{sourceName(lang, s)}</strong> — <code>{t.examples[s]}</code>
               </li>
             ))}
           </ul>
           <p>
-            <strong>YouTube&nbsp;:</strong> un lien copié pendant l&apos;écoute (<code>watch?v=…&amp;list=…</code> ou{' '}
-            <code>youtu.be/…?list=…</code>) importe toute la playlist. Pour une seule vidéo, prends son lien sans{' '}
-            <code>list=…</code>. Les mix automatiques (<code>list=RD…</code>) n&apos;importent que la vidéo.
+            <strong>{t.help.youtube}</strong>
+            {t.help.yt1}
+            <code>watch?v=…&amp;list=…</code>
+            {t.help.or}
+            <code>youtu.be/…?list=…</code>
+            {t.help.yt2}
+            <code>list=…</code>
+            {t.help.yt3}
+            <code>list=RD…</code>
+            {t.help.yt4}
           </p>
-          <p>
-            Le «&nbsp;https://&nbsp;» peut être omis pour ces sites, et les balises [URL] copiées depuis TeamSpeak sont retirées.
-          </p>
-          <p>
-            Un lien déjà importé met simplement sa playlist à jour (ses titres&nbsp;; son nom ne change pas), si tu l&apos;as
-            ajoutée ou si tu es administrateur. Un lien vers un seul
-            titre crée une playlist d&apos;un titre. Les playlists privées ne sont pas lisibles.
-          </p>
+          <p>{t.help.https}</p>
+          <p>{t.help.update}</p>
         </details>
 
         <QueueSaver queueLen={props.queueLen} hasCurrent={props.hasCurrent} denied={props.saveDenied} onSaved={onQueueSaved} />
       </div>
     </section>
   );
-}
-
-/** Sentence describing what the bot saves (src/bot/dashboard.rs, SaveQueue: current track + queue). */
-function queueText(queueLen: number, hasCurrent: boolean): string {
-  const rest =
-    queueLen === 0 ? '' : queueLen === 1 ? 'le titre de la file' : `les ${queueLen.toLocaleString('fr-FR')} titres de la file`;
-  if (hasCurrent && rest) return `Enregistre le titre en cours et ${rest} comme nouvelle playlist.`;
-  if (hasCurrent) return 'Enregistre le titre en cours comme nouvelle playlist.';
-  if (rest) return `Enregistre ${rest} comme nouvelle playlist.`;
-  return 'Rien ne joue et la file est vide pour l’instant.';
 }
 
 /** Saves the current track and the queue as a new playlist. */
@@ -533,6 +499,7 @@ function QueueSaver({
   onSaved: () => void;
 }) {
   const { toast } = useBot();
+  const t = messages[useLang().lang].saver;
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const count = queueLen + (hasCurrent ? 1 : 0);
@@ -548,11 +515,11 @@ function QueueSaver({
     setBusy(true);
     try {
       const r = await api.saveQueueAsPlaylist(n);
-      toast(r.message || 'File enregistrée.');
+      toast(r.message || t.saved);
       setName('');
       onSaved();
     } catch (err) {
-      toast(errorText(`Enregistrement de « ${n} »`, err), true);
+      toast(errorText(t.failed(n), err), true);
     } finally {
       setBusy(false);
     }
@@ -564,14 +531,14 @@ function QueueSaver({
   return (
     <form className={styles.queue} onSubmit={save}>
       <p className={styles.queueTitle}>
-        <IconScroll /> Garder la file d&apos;attente
+        <IconScroll /> {t.title}
       </p>
       <p className={styles.hint} id="file-aide">
-        {denied ?? queueText(queueLen, hasCurrent)}
+        {denied ?? t.text(queueLen, hasCurrent)}
       </p>
       <div className={styles.queueRow}>
         <label className="visually-hidden" htmlFor="file-nom">
-          Nom de la nouvelle playlist
+          {t.nameLabel}
         </label>
         <input
           id="file-nom"
@@ -579,7 +546,7 @@ function QueueSaver({
           value={name}
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Nom de la playlist"
+          placeholder={t.placeholder}
           aria-describedby="file-aide"
           readOnly={busy}
           disabled={!!denied}
@@ -595,7 +562,7 @@ function QueueSaver({
             if (!ready) e.preventDefault();
           }}
         >
-          {busy ? 'Enregistrement…' : 'Enregistrer'}
+          {busy ? t.saving : t.save}
         </button>
       </div>
     </form>

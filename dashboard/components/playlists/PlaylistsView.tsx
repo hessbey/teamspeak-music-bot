@@ -6,17 +6,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playlistInGame, QUEUE_SET_ASIDE } from '@/components/access';
 import { api } from '@/lib/api';
 import { useBot } from '@/lib/bot';
-import { plural } from '@/lib/format';
+import { fmtNumber, useLang } from '@/lib/i18n';
 import { disabledReason, playlistEditReason } from '@/lib/perm';
 import type { ImportResult, PlaylistSummary, PlayMode } from '@/lib/types';
 import EmptyLibrary from './EmptyLibrary';
 import { IconClose, IconSearch, IconSync } from './Icons';
 import ImportPanel from './ImportPanel';
+import { messages } from './messages';
 import PlaylistCard, { type Fresh } from './PlaylistCard';
 import styles from './PlaylistsView.module.css';
-import SourceCrest, { sourceClass, sourceLabel } from './SourceCrest';
+import SourceCrest, { sourceClass, sourceName } from './SourceCrest';
 import TracksDialog from './TracksDialog';
-import { errorText, fmtTotal, fold, SORT_LABELS, sortPlaylists, type SortKey } from './util';
+import { errorText, fmtTotal, fold, SORT_KEYS, sortPlaylists, type SortKey } from './util';
 
 const PREFS_KEY = 'tsmb-playlists';
 const SOURCE_ORDER = ['youtube', 'spotify', 'apple', 'soundcloud', 'file', 'autre'];
@@ -31,7 +32,7 @@ function readPrefs(): Prefs {
   const d: Prefs = { sort: 'updated', mode: 'append', shuffle: false };
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') as Partial<Prefs>;
-    if (raw.sort && raw.sort in SORT_LABELS) d.sort = raw.sort;
+    if (raw.sort && SORT_KEYS.includes(raw.sort)) d.sort = raw.sort;
     if (raw.mode === 'append' || raw.mode === 'next' || raw.mode === 'replace') d.mode = raw.mode;
     if (typeof raw.shuffle === 'boolean') d.shuffle = raw.shuffle;
   } catch {
@@ -64,8 +65,15 @@ function writePrefs(p: Prefs) {
 
 export default function PlaylistsView() {
   const { state, toast, refresh, motion } = useBot();
+  const { lang } = useLang();
+  const all = messages[lang];
+  const t = all.view;
+  /** Texts read by the callbacks below (kept stable across renders). */
+  const tRef = useRef(t);
+  tRef.current = t;
   const [list, setList] = useState<PlaylistSummary[] | null>(null);
-  const [loadError, setLoadError] = useState('');
+  /** Load failure: the error itself, written out at render time in the viewer's language. */
+  const [loadError, setLoadError] = useState<{ e: unknown } | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<string>('all');
   const [prefs, setPrefs] = useState<Prefs>({ sort: 'updated', mode: 'append', shuffle: false });
@@ -100,9 +108,9 @@ export default function PlaylistsView() {
     try {
       const l = await api.playlists();
       setList(l);
-      setLoadError('');
+      setLoadError(null);
     } catch (e) {
-      setLoadError(errorText('Lecture de la bibliothèque', e));
+      setLoadError({ e });
     }
   }, []);
 
@@ -130,12 +138,12 @@ export default function PlaylistsView() {
     async (p: PlaylistSummary, mode: PlayMode, shuffle: boolean): Promise<string | null> => {
       try {
         const r = await api.playPlaylist(p.id, mode, shuffle);
-        toast(r.message || `« ${p.name} » envoyée au barde.`);
+        toast(r.message || tRef.current.sent(p.name));
         updatePrefs({ mode, shuffle });
         refresh();
         return null;
       } catch (e) {
-        return errorText(`Lecture de « ${p.name} »`, e);
+        return errorText(tRef.current.errPlay(p.name), e);
       }
     },
     [toast, refresh, updatePrefs],
@@ -155,10 +163,10 @@ export default function PlaylistsView() {
       setSyncing((s) => ({ ...s, [p.id]: true }));
       try {
         const r = await api.syncPlaylist(p.id);
-        toast(r.message || `« ${p.name} » mise à jour.`);
+        toast(r.message || tRef.current.synced(p.name));
         await load();
       } catch (e) {
-        toast(errorText(`Resynchronisation de « ${p.name} »`, e), true);
+        toast(errorText(tRef.current.errSync(p.name), e), true);
       } finally {
         setSyncing((s) => {
           const n = { ...s };
@@ -174,12 +182,12 @@ export default function PlaylistsView() {
     async (p: PlaylistSummary, name: string) => {
       try {
         const r = await api.renamePlaylist(p.id, name);
-        toast(r.message || 'Playlist renommée.');
+        toast(r.message || tRef.current.renamed);
         setList((l) => l?.map((x) => (x.id === p.id ? { ...x, name } : x)) ?? l);
         load();
         return true;
       } catch (e) {
-        toast(errorText(`Renommage de « ${p.name} »`, e), true);
+        toast(errorText(tRef.current.errRename(p.name), e), true);
         return false;
       }
     },
@@ -194,7 +202,7 @@ export default function PlaylistsView() {
       const nextId = i < 0 ? null : (vis[i + 1] ?? vis[i - 1])?.id ?? null;
       try {
         const r = await api.deletePlaylist(p.id);
-        toast(r.message || `« ${p.name} » supprimée.`);
+        toast(r.message || tRef.current.deleted(p.name));
         setList((l) => l?.filter((x) => x.id !== p.id) ?? l);
         setTimeout(() => {
           const el = (nextId && document.getElementById(`pl-${nextId}`)) || libTitleRef.current;
@@ -204,7 +212,7 @@ export default function PlaylistsView() {
         }, 30);
         return true;
       } catch (e) {
-        toast(errorText(`Suppression de « ${p.name} »`, e), true);
+        toast(errorText(tRef.current.errDelete(p.name), e), true);
         return false;
       }
     },
@@ -279,8 +287,8 @@ export default function PlaylistsView() {
   const visible = useMemo(() => {
     const q = fold(query.trim());
     const l = (list ?? []).filter((p) => (filter === 'all' || p.source === filter) && (!q || fold(p.name).includes(q)));
-    return sortPlaylists(l, prefs.sort);
-  }, [list, query, filter, prefs.sort]);
+    return sortPlaylists(lang, l, prefs.sort);
+  }, [lang, list, query, filter, prefs.sort]);
   useEffect(() => {
     visibleRef.current = visible;
   }, [visible]);
@@ -318,24 +326,22 @@ export default function PlaylistsView() {
     <div className={styles.root}>
       <div className={`page-head ${styles.head}`}>
         <div>
-          <h1 className="page-title">Playlists</h1>
-          <p className="page-sub">
-            La bibliothèque {state?.bot_name ? `de ${state.bot_name}` : 'du barde'} : importe tes playlists, puis joue-les d&apos;un geste.
-          </p>
+          <h1 className="page-title">{t.title}</h1>
+          <p className="page-sub">{t.sub(state?.bot_name || null)}</p>
         </div>
         {list && list.length > 0 && (
           <dl className={styles.totals}>
             <div>
-              <dt>Playlists</dt>
-              <dd>{totals.n.toLocaleString('fr-FR')}</dd>
+              <dt>{t.totalPlaylists}</dt>
+              <dd>{fmtNumber(lang, totals.n)}</dd>
             </div>
             <div>
-              <dt>Titres</dt>
-              <dd>{totals.tracks.toLocaleString('fr-FR')}</dd>
+              <dt>{t.totalTracks}</dt>
+              <dd>{fmtNumber(lang, totals.tracks)}</dd>
             </div>
             <div>
-              <dt>Durée</dt>
-              <dd>{fmtTotal(totals.secs) || '—'}</dd>
+              <dt>{t.totalDuration}</dt>
+              <dd>{fmtTotal(lang, totals.secs) || '—'}</dd>
             </div>
           </dl>
         )}
@@ -363,11 +369,11 @@ export default function PlaylistsView() {
         <section className={styles.library} aria-labelledby="biblio-titre">
           <div className={styles.libHead}>
             <h2 id="biblio-titre" className={styles.libTitle} ref={libTitleRef} tabIndex={-1}>
-              Bibliothèque
+              {t.library}
             </h2>
             {list && list.length > 0 && (
               <p className={styles.libCount} aria-live="polite">
-                {filtering ? `${visible.length} sur ${plural(list.length, 'playlist', 'playlists')}` : plural(list.length, 'playlist', 'playlists')}
+                {filtering ? t.countOf(visible.length, list.length) : t.count(list.length)}
               </p>
             )}
           </div>
@@ -377,13 +383,13 @@ export default function PlaylistsView() {
               <div className={styles.searchBox}>
                 <IconSearch />
                 <label className="visually-hidden" htmlFor="biblio-recherche">
-                  Rechercher une playlist par nom
+                  {t.searchLabel}
                 </label>
                 <input
                   id="biblio-recherche"
                   type="search"
                   className="input"
-                  placeholder="Rechercher par nom…"
+                  placeholder={t.searchPlaceholder}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
@@ -391,7 +397,7 @@ export default function PlaylistsView() {
                   <button
                     type="button"
                     className={styles.clear}
-                    aria-label="Effacer la recherche"
+                    aria-label={t.clearSearch}
                     onClick={() => {
                       setQuery('');
                       document.getElementById('biblio-recherche')?.focus();
@@ -402,19 +408,19 @@ export default function PlaylistsView() {
                 )}
               </div>
               <label className={styles.sortBox}>
-                <span>Trier par</span>
+                <span>{t.sortBy}</span>
                 <select className="select" value={prefs.sort} onChange={(e) => updatePrefs({ sort: e.target.value as SortKey })}>
-                  {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
+                  {SORT_KEYS.map((k) => (
                     <option key={k} value={k}>
-                      {SORT_LABELS[k]}
+                      {all.sort[k]}
                     </option>
                   ))}
                 </select>
               </label>
               {sources.length > 1 && (
-                <div className={styles.filters} role="group" aria-label="Filtrer par source">
+                <div className={styles.filters} role="group" aria-label={t.filterBy}>
                   <button type="button" className={styles.filter} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
-                    Toutes <span className={styles.filterN}>{list.length}</span>
+                    {t.all} <span className={styles.filterN}>{list.length}</span>
                   </button>
                   {sources.map((s) => (
                     <button
@@ -425,7 +431,7 @@ export default function PlaylistsView() {
                       onClick={() => setFilter(filter === s.id ? 'all' : s.id)}
                     >
                       <SourceCrest source={s.id} scale={1} className={styles.filterCrest} />
-                      {sourceLabel(s.id)} <span className={styles.filterN}>{s.n}</span>
+                      {sourceName(lang, s.id)} <span className={styles.filterN}>{s.n}</span>
                     </button>
                   ))}
                 </div>
@@ -435,13 +441,13 @@ export default function PlaylistsView() {
 
           {loadError && !list ? (
             <div className={`banner ${styles.loadError}`} role="alert">
-              <span>{loadError}</span>
+              <span>{errorText(t.errLibrary, loadError.e)}</span>
               <button type="button" className="btn btn--small" onClick={load}>
-                <IconSync /> Réessayer
+                <IconSync /> {t.retry}
               </button>
             </div>
           ) : !list ? (
-            <div className={styles.grid} aria-busy="true" aria-label="Chargement de la bibliothèque">
+            <div className={styles.grid} aria-busy="true" aria-label={t.loading}>
               {[0, 1, 2].map((i) => (
                 <div key={i} className={styles.skeleton}>
                   <span className={styles.skBand} />
@@ -455,11 +461,7 @@ export default function PlaylistsView() {
             <EmptyLibrary animated={full} onStart={startImport} denied={addDenied} />
           ) : visible.length === 0 ? (
             <div className={styles.noResult}>
-              <p className="empty">
-                Aucune playlist ne correspond
-                {query.trim() ? <> à « {query.trim()} »</> : null}
-                {filter !== 'all' ? <> parmi les playlists {sourceLabel(filter)}</> : null}.
-              </p>
+              <p className="empty">{t.noMatch(query.trim() || null, filter !== 'all' ? sourceName(lang, filter) : null)}</p>
               <button
                 type="button"
                 className="btn btn--ghost"
@@ -468,7 +470,7 @@ export default function PlaylistsView() {
                   setFilter('all');
                 }}
               >
-                Effacer les filtres
+                {t.clearFilters}
               </button>
             </div>
           ) : (

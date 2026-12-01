@@ -1,7 +1,10 @@
 // Helpers for the Playlists page: analysis of pasted links, relative dates, search.
+// Loaded by Node tests (util.test.ts): runtime imports keep a relative path and their `.ts`.
 
-import { safeHref } from '@/lib/api';
-import type { PlaylistSource, PlaylistSummary } from '@/lib/types';
+import { safeHref } from '../../lib/api.ts';
+import { LOCALES, type Lang } from '../../lib/i18n/core.ts';
+import type { PlaylistSource, PlaylistSummary } from '../../lib/types';
+import { messages } from './messages.ts';
 
 export interface LinkLine {
   /** Link as it will be sent (BBCode removed, https:// added if needed). */
@@ -195,21 +198,28 @@ export function upperFirst(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-/** Bot error message, formatted for a toast: "Resynchronisation de « X » impossible. La playlist est privée." */
-export function errorText(what: string, e: unknown): string {
+/** Bot error message, formatted for a toast: `failed` (the sentence saying what failed, in the
+ *  viewer's language), then the bot's reason: "Could not resync "X". The playlist is private." */
+export function errorText(failed: string, e: unknown): string {
   let msg = e instanceof Error ? e.message.trim() : '';
-  if (!msg) return `${what} impossible.`;
+  if (!msg) return failed;
   if (!/[.!?…)]$/.test(msg)) msg += '.';
-  return `${what} impossible. ${upperFirst(msg)}`;
+  return `${failed} ${upperFirst(msg)}`;
 }
 
-const rtf = new Intl.RelativeTimeFormat('fr', { numeric: 'auto' });
+const rtfs = new Map<Lang, Intl.RelativeTimeFormat>();
 
-/** "à l'instant", "il y a 3 heures", "hier", "il y a 2 mois"… */
-export function fmtAgo(unixSecs: number, nowSecs = Date.now() / 1000): string {
+/** "just now", "3 hours ago", "yesterday", "2 months ago"… (en); "à l’instant", "il y a 3 heures",
+ *  "hier"… (fr). */
+export function fmtAgo(lang: Lang, unixSecs: number, nowSecs = Date.now() / 1000): string {
+  let rtf = rtfs.get(lang);
+  if (!rtf) {
+    rtf = new Intl.RelativeTimeFormat(LOCALES[lang], { numeric: 'auto' });
+    rtfs.set(lang, rtf);
+  }
   const d = unixSecs - nowSecs;
   const a = Math.abs(d);
-  if (a < 45) return 'à l’instant';
+  if (a < 45) return messages[lang].justNow;
   if (a < 3600) return rtf.format(Math.round(d / 60), 'minute');
   if (a < 86400) return rtf.format(Math.round(d / 3600), 'hour');
   if (a < 86400 * 30) return rtf.format(Math.round(d / 86400), 'day');
@@ -224,17 +234,17 @@ export function fold(s: string): string {
 
 export type SortKey = 'updated' | 'name' | 'count' | 'duration' | 'imported';
 
-export const SORT_LABELS: Record<SortKey, string> = {
-  updated: 'Mise à jour récente',
-  imported: 'Import le plus récent',
-  name: 'Nom (A → Z)',
-  count: 'Nombre de titres',
-  duration: 'Durée totale',
-};
+/** Sort orders, in the order of the menu (labels: messages.ts, `sort`). */
+export const SORT_KEYS: readonly SortKey[] = ['updated', 'imported', 'name', 'count', 'duration'];
 
-const collator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
+const collators = new Map<Lang, Intl.Collator>();
 
-export function sortPlaylists(list: PlaylistSummary[], key: SortKey): PlaylistSummary[] {
+export function sortPlaylists(lang: Lang, list: PlaylistSummary[], key: SortKey): PlaylistSummary[] {
+  let collator = collators.get(lang);
+  if (!collator) {
+    collator = new Intl.Collator(LOCALES[lang], { sensitivity: 'base', numeric: true });
+    collators.set(lang, collator);
+  }
   const l = [...list];
   switch (key) {
     case 'name':
@@ -250,16 +260,17 @@ export function sortPlaylists(list: PlaylistSummary[], key: SortKey): PlaylistSu
   }
 }
 
-/** Readable total duration, empty if unknown. */
-export function fmtTotal(secs: number): string {
+/** Readable total duration, empty if unknown: "3 h 5 min" (en), "3 h 05" (fr). */
+export function fmtTotal(lang: Lang, secs: number): string {
   if (!secs || secs <= 0) return '';
-  if (secs < 60) return '< 1 min';
+  const t = messages[lang].total;
+  if (secs < 60) return t.underMinute;
   const mins = Math.round(secs / 60);
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  if (h === 0) return `${m} min`;
-  if (h >= 24) return `${Math.floor(h / 24)} j ${h % 24} h`;
-  return `${h} h ${String(m).padStart(2, '0')}`;
+  if (h === 0) return t.minutes(m);
+  if (h >= 24) return t.days(Math.floor(h / 24), h % 24);
+  return t.hours(h, m);
 }
 
 /** Clickable link to the source: https as is, or a Spotify URI converted to an open.spotify.com link. */

@@ -4,11 +4,13 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 
 import { PLAYLIST_IN_GAME } from '@/components/access';
 import { api, hasCode, safeHref } from '@/lib/api';
-import { fmtDate, fmtDuration, plural } from '@/lib/format';
+import { fmtDuration } from '@/lib/format';
+import { fmtDate, useLang } from '@/lib/i18n';
 import type { Playlist, PlaylistSummary, PlayMode, SavedTrack } from '@/lib/types';
 import { IconClose, IconExternal, IconPlay, IconSearch, IconWarn } from './Icons';
 import PlayOptions, { allowedMode } from './PlayOptions';
-import SourceCrest, { sourceClass, sourceLabel } from './SourceCrest';
+import SourceCrest, { sourceClass, sourceName } from './SourceCrest';
+import { messages } from './tracks.messages';
 import styles from './TracksDialog.module.css';
 import { errorText, fmtTotal, fold, sourceHref } from './util';
 
@@ -37,26 +39,27 @@ interface Props {
 /** Rows of the list: only recomputed if the displayed tracks change
  *  (not on every refresh of the bot state). */
 const TrackRows = memo(function TrackRows({ rows }: { rows: Row[] }) {
+  const t = messages[useLang().lang];
   return (
     <ol className={styles.list}>
-      {rows.map(({ t, n }) => {
-        const link = safeHref(t.link) ?? ('Url' in t.source ? safeHref(t.source.Url) : undefined);
+      {rows.map(({ t: track, n }) => {
+        const link = safeHref(track.link) ?? ('Url' in track.source ? safeHref(track.source.Url) : undefined);
         return (
           <li key={n} className={styles.row}>
             <span className={styles.num}>{n}</span>
-            <span className={styles.trackTitle}>{t.title}</span>
+            <span className={styles.trackTitle}>{track.title}</span>
             <span className={styles.dur}>
-              {t.duration != null ? (
-                fmtDuration(t.duration)
+              {track.duration != null ? (
+                fmtDuration(track.duration)
               ) : (
                 <>
                   <span aria-hidden="true">—</span>
-                  <span className="visually-hidden">durée inconnue</span>
+                  <span className="visually-hidden">{t.unknownDuration}</span>
                 </>
               )}
             </span>
             {link ? (
-              <a className={styles.link} href={link} target="_blank" rel="noopener noreferrer" aria-label={`Ouvrir « ${t.title} » (nouvel onglet)`}>
+              <a className={styles.link} href={link} target="_blank" rel="noopener noreferrer" aria-label={t.openTrack(track.title)}>
                 <IconExternal />
               </a>
             ) : (
@@ -75,8 +78,12 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
   const searchRef = useRef<HTMLInputElement>(null);
   /** The current gesture started on the backdrop (not inside the box). */
   const downOnBackdrop = useRef(false);
+  const { lang } = useLang();
+  const t = messages[lang];
   const [data, setData] = useState<Playlist | null>(null);
-  const [error, setError] = useState('');
+  /** Load failure: the playlist is used by the current blind test (`locked`), or the error,
+   *  written out at render time in the viewer's language. */
+  const [error, setError] = useState<{ locked: boolean; e: unknown } | null>(null);
   const [playError, setPlayError] = useState('');
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState(PAGE);
@@ -87,7 +94,7 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
 
   const id = summary?.id ?? null;
 
-  // Opening / closing of the native dialog. Focus goes to "Fermer" (not to the first link).
+  // Opening / closing of the native dialog. Focus goes to "Close" (not to the first link).
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -104,7 +111,7 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
     if (!id) return;
     let alive = true;
     setData(null);
-    setError('');
+    setError(null);
     setPlayError('');
     setQuery('');
     setShown(PAGE);
@@ -114,7 +121,7 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
       .playlist(id)
       .then((p) => alive && setData(p))
       // Playlist drawn by the current blind test: the bot does not show its tracks.
-      .catch((e) => alive && setError(hasCode(e, 'locked') ? PLAYLIST_IN_GAME : errorText('Lecture des titres', e)));
+      .catch((e) => alive && setError({ locked: hasCode(e, 'locked'), e }));
     return () => {
       alive = false;
     };
@@ -129,7 +136,7 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
     if (document.activeElement === closeRef.current) searchRef.current.focus();
   }, [data]);
 
-  // Permission removed while the dialog is open: "Remplacer la file" gives way to "Ajouter à la fin".
+  // Permission removed while the dialog is open: "Replace the queue" gives way to "Add to the end".
   useEffect(() => {
     if (replaceDenied && mode === 'replace') setMode('append');
   }, [replaceDenied, mode]);
@@ -167,7 +174,7 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
     setTimeout(onClose, 180);
   }
 
-  // "Jouer" stays focusable while sending (aria-disabled rather than disabled): disabled, it would
+  // "Play" stays focusable while sending (aria-disabled rather than disabled): disabled, it would
   // send focus back to <body>, outside the modal dialog, and a failure would leave the keyboard lost.
   async function play() {
     if (!summary || busy || playDenied || (mode === 'replace' && replaceDenied)) return;
@@ -182,6 +189,7 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
   const src = summary?.source ?? 'autre';
   const href = sourceHref(summary?.source_url);
   const count = data?.tracks.length ?? summary?.count ?? 0;
+  const total = fmtTotal(lang, known);
 
   return (
     <dialog
@@ -212,27 +220,23 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
           <header className={styles.head}>
             <SourceCrest source={src} scale={3} className={styles.crest} />
             <div className={styles.headText}>
-              <span className={styles.kicker}>{sourceLabel(src)}</span>
+              <span className={styles.kicker}>{sourceName(lang, src)}</span>
               <h2 id="titres-nom" className={styles.title} title={summary.name}>
                 {summary.name}
               </h2>
               <p className={styles.meta}>
-                {plural(count, 'titre', 'titres')}
-                {fmtTotal(known) && ` · ${fmtTotal(known)}`}
-                {unknown > 0 &&
-                  (fmtTotal(known) ? ` (+ ${plural(unknown, 'titre', 'titres')} de durée inconnue)` : ' · durée inconnue')}
-                {' · importée le '}
-                {fmtDate(summary.imported_at)}
+                {t.tracks(count)}
+                {total && ` · ${total}`}
+                {unknown > 0 && (total ? t.unknownExtra(unknown) : t.unknownOnly)}
+                {t.importedOn(fmtDate(lang, summary.imported_at))}
               </p>
               {searched > 0 && (
-                <p className={styles.note}>
-                  {searched === data?.tracks.length ? 'Les titres' : plural(searched, 'titre', 'titres')} seront retrouvés par
-                  recherche au moment de la lecture.
-                </p>
+                <p className={styles.note}>{t.searched(searched === data?.tracks.length, searched)}</p>
               )}
               {href && (
                 <a className={styles.source} href={href} target="_blank" rel="noopener noreferrer">
-                  <IconExternal /> Ouvrir la source<span className="visually-hidden"> (nouvel onglet)</span>
+                  <IconExternal /> {t.openSource}
+                  <span className="visually-hidden">{t.newTab}</span>
                 </a>
               )}
             </div>
@@ -241,7 +245,7 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
               type="button"
               className={`btn btn--ghost btn--icon ${styles.close}`}
               onClick={requestClose}
-              aria-label="Fermer la liste des titres"
+              aria-label={t.close}
             >
               <IconClose />
             </button>
@@ -251,14 +255,14 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
             <div className={styles.search}>
               <IconSearch className={styles.searchIcon} />
               <label className="visually-hidden" htmlFor="titres-recherche">
-                Chercher un titre
+                {t.searchLabel}
               </label>
               <input
                 ref={searchRef}
                 id="titres-recherche"
                 type="search"
                 className="input"
-                placeholder="Chercher un titre…"
+                placeholder={t.searchPlaceholder}
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -269,7 +273,7 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
                 <button
                   type="button"
                   className={styles.clear}
-                  aria-label="Effacer la recherche"
+                  aria-label={t.clearSearch}
                   onClick={() => {
                     setQuery('');
                     setShown(PAGE);
@@ -285,10 +289,10 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
           <div className={styles.listWrap}>
             {error ? (
               <p className="error" role="alert">
-                {error}
+                {error.locked ? PLAYLIST_IN_GAME : errorText(t.failed, error.e)}
               </p>
             ) : !data ? (
-              <ol className={styles.list} aria-busy="true" aria-label="Chargement des titres">
+              <ol className={styles.list} aria-busy="true" aria-label={t.loading}>
                 {Array.from({ length: Math.min(8, summary.count || 6) }, (_, i) => (
                   <li key={i} className={`${styles.row} ${styles.skeleton}`}>
                     <span className={styles.num}>{i + 1}</span>
@@ -297,18 +301,18 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
                 ))}
               </ol>
             ) : filtered.length === 0 ? (
-              <p className="empty">{query ? `Aucun titre ne contient « ${query} ».` : 'Cette playlist est vide.'}</p>
+              <p className="empty">{query ? t.noMatch(query) : t.empty}</p>
             ) : (
               <>
                 {query && (
                   <p className={styles.found} role="status">
-                    {plural(filtered.length, 'titre trouvé', 'titres trouvés')}
+                    {t.found(filtered.length)}
                   </p>
                 )}
                 <TrackRows rows={rows} />
                 {filtered.length > shown && (
                   <button type="button" className={`btn btn--ghost ${styles.more}`} onClick={() => setShown((s) => s + PAGE)}>
-                    Afficher {Math.min(PAGE, filtered.length - shown)} titres de plus ({filtered.length - shown} restants)
+                    {t.more(Math.min(PAGE, filtered.length - shown), filtered.length - shown)}
                   </button>
                 )}
               </>
@@ -343,7 +347,7 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
               aria-disabled={busy}
               title={playDenied ?? undefined}
             >
-              <IconPlay /> {busy ? 'Envoi…' : playError ? 'Réessayer' : 'Jouer'}
+              <IconPlay /> {busy ? t.sending : playError ? t.retry : t.play}
             </button>
           </footer>
         </div>

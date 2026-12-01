@@ -1,0 +1,63 @@
+// Texts of the tracks dialog of a playlist (TracksDialog.tsx). Loaded by Node tests
+// (messages.test.ts): runtime imports keep a relative path and their `.ts` extension.
+
+import type { Catalog } from '../../lib/i18n/core.ts';
+import { plural } from '../../lib/i18n/format.ts';
+
+const en = {
+  tracks: (n: number) => plural('en', n, 'track', 'tracks'),
+  /** After the known total duration: " (+ 2 tracks of unknown duration)". */
+  unknownExtra: (n: number) => ` (+ ${plural('en', n, 'track', 'tracks')} of unknown duration)`,
+  unknownOnly: ' · unknown duration',
+  importedOn: (date: string) => ` · imported on ${date}`,
+  /** Tracks saved as a search (Spotify, Apple Music): looked up when played. */
+  searched: (all: boolean, n: number) =>
+    `${all ? 'The tracks' : plural('en', n, 'track', 'tracks')} will be found by search at play time.`,
+  openSource: 'Open the source',
+  newTab: ' (new tab)',
+  close: 'Close the track list',
+  searchLabel: 'Search for a track',
+  searchPlaceholder: 'Search for a track…',
+  clearSearch: 'Clear search',
+  loading: 'Loading the tracks',
+  noMatch: (query: string) => `No track contains "${query}".`,
+  empty: 'This playlist is empty.',
+  found: (n: number) => plural('en', n, 'track found', 'tracks found'),
+  more: (n: number, left: number) => `Show ${n} more tracks (${left} left)`,
+  unknownDuration: 'unknown duration',
+  openTrack: (title: string) => `Open "${title}" (new tab)`,
+  failed: 'Could not load the tracks.',
+  sending: 'Sending…',
+  retry: 'Retry',
+  play: 'Play',
+};
+
+export type TracksMessages = typeof en;
+
+const fr: TracksMessages = {
+  tracks: (n) => plural('fr', n, 'titre', 'titres'),
+  unknownExtra: (n) => ` (+ ${plural('fr', n, 'titre', 'titres')} de durée inconnue)`,
+  unknownOnly: ' · durée inconnue',
+  importedOn: (date) => ` · importée le ${date}`,
+  searched: (all, n) =>
+    `${all ? 'Les titres' : plural('fr', n, 'titre', 'titres')} seront retrouvés par recherche au moment de la lecture.`,
+  openSource: 'Ouvrir la source',
+  newTab: ' (nouvel onglet)',
+  close: 'Fermer la liste des titres',
+  searchLabel: 'Chercher un titre',
+  searchPlaceholder: 'Chercher un titre…',
+  clearSearch: 'Effacer la recherche',
+  loading: 'Chargement des titres',
+  noMatch: (query) => `Aucun titre ne contient « ${query} ».`,
+  empty: 'Cette playlist est vide.',
+  found: (n) => plural('fr', n, 'titre trouvé', 'titres trouvés'),
+  more: (n, left) => `Afficher ${n} titres de plus (${left} restants)`,
+  unknownDuration: 'durée inconnue',
+  openTrack: (title) => `Ouvrir « ${title} » (nouvel onglet)`,
+  failed: 'Lecture des titres impossible.',
+  sending: 'Envoi…',
+  retry: 'Réessayer',
+  play: 'Jouer',
+};
+
+export const messages: Catalog<TracksMessages> = { en, fr };

@@ -1,0 +1,43 @@
+// Helpers of the Playlists page in each language (components/playlists/util.ts):
+// node --test components/playlists/util.test.ts (from dashboard/).
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import type { PlaylistSummary } from '../../lib/types';
+import { messages } from './messages.ts';
+import { errorText, fmtAgo, fmtTotal, SORT_KEYS, sortPlaylists } from './util.ts';
+
+test('error toast: what failed, then the bot reason', () => {
+  assert.equal(errorText('Import impossible.', new Error('la playlist est privée')), 'Import impossible. La playlist est privée.');
+  assert.equal(errorText('Import impossible.', null), 'Import impossible.');
+  assert.equal(errorText('Import failed.', new Error('the playlist is private.')), 'Import failed. The playlist is private.');
+});
+
+test('relative dates', () => {
+  const now = 1_800_000_000;
+  assert.equal(fmtAgo('fr', now - 10, now), 'à l’instant');
+  assert.equal(fmtAgo('fr', now - 3 * 3600, now), 'il y a 3 heures');
+  assert.equal(fmtAgo('fr', now - 86400, now), 'hier');
+  assert.equal(fmtAgo('en', now - 10, now), 'just now');
+  assert.equal(fmtAgo('en', now - 3 * 3600, now), '3 hours ago');
+  assert.equal(fmtAgo('en', now - 86400, now), 'yesterday');
+});
+
+test('total durations', () => {
+  assert.equal(fmtTotal('fr', 0), '');
+  assert.equal(fmtTotal('fr', 30), '< 1 min');
+  assert.equal(fmtTotal('fr', 42 * 60), '42 min');
+  assert.equal(fmtTotal('fr', 3 * 3600 + 5 * 60), '3 h 05');
+  assert.equal(fmtTotal('fr', 50 * 3600), '2 j 2 h');
+  assert.equal(fmtTotal('en', 3 * 3600 + 5 * 60), '3 h 5 min');
+  assert.equal(fmtTotal('en', 50 * 3600), '2 d 2 h');
+});
+
+test('sort orders: every key has a label, names sort naturally', () => {
+  for (const k of SORT_KEYS) assert.ok(messages.en.sort[k] && messages.fr.sort[k]);
+  const p = (name: string) => ({ name, count: 1, duration: 0, imported_at: 0, updated_at: 0 }) as PlaylistSummary;
+  const names = (l: PlaylistSummary[]) => l.map((x) => x.name);
+  assert.deepEqual(names(sortPlaylists('en', [p('b10'), p('B2'), p('a')], 'name')), ['a', 'B2', 'b10']);
+  assert.deepEqual(names(sortPlaylists('fr', [p('été'), p('Ete 2'), p('abc')], 'name')), ['abc', 'été', 'Ete 2']);
+});

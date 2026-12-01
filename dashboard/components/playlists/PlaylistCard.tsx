@@ -6,13 +6,14 @@ import { motion as m } from 'framer-motion';
 import { memo, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 
 import type { MotionLevel } from '@/lib/bot';
-import { fmtDate, plural } from '@/lib/format';
+import { fmtDate, fmtNumber, useLang } from '@/lib/i18n';
 import type { PlaylistSummary, PlayMode } from '@/lib/types';
 import { IconCheck, IconClock, IconClose, IconExternal, IconList, IconPencil, IconPlay, IconSync, IconTrash } from './Icons';
 import { PLAYLIST_IN_GAME } from '@/components/access';
+import { messages } from './messages';
 import PlayOptions, { allowedMode } from './PlayOptions';
 import styles from './PlaylistCard.module.css';
-import SourceCrest, { sourceClass, sourceLabel } from './SourceCrest';
+import SourceCrest, { sourceClass, sourceName } from './SourceCrest';
 import { useTilt } from './useTilt';
 import { stepsEase } from '@/components/fx/PageTransition';
 import { fmtAgo, fmtTotal, sourceHref } from './util';
@@ -24,7 +25,7 @@ interface Props {
   index: number;
   motion: MotionLevel;
   fresh?: Fresh;
-  /** Temporary highlight (after "Voir" in the import results). */
+  /** Temporary highlight (after "Show" in the import results). */
   flash: boolean;
   syncing: boolean;
   /** Mode offered by default (last mode used). */
@@ -48,6 +49,8 @@ type Face = 'front' | 'play' | 'delete';
 
 function PlaylistCard(props: Props) {
   const { p, index, motion, fresh, syncing, defaultMode, defaultShuffle, playDenied, replaceDenied, manageDenied, inGame } = props;
+  const { lang } = useLang();
+  const t = messages[lang].card;
   const blocked = { replace: replaceDenied };
   // Delete and resync: also refused for a playlist used by the current game.
   const deleteDenied = manageDenied ?? (inGame ? PLAYLIST_IN_GAME : null);
@@ -109,7 +112,7 @@ function PlaylistCard(props: Props) {
   // During a request, the controls that trigger it stay focusable (aria-disabled rather than
   // disabled): a disabled element would lose keyboard focus, sent back to <body>, and Escape would
   // no longer reach the back. The handlers therefore ignore actions themselves while sending.
-  // Permission removed while choosing: "Remplacer la file" gives way to "Ajouter à la fin".
+  // Permission removed while choosing: "Replace the queue" gives way to "Add to the end".
   useEffect(() => {
     if (replaceDenied && mode === 'replace') setMode('append');
   }, [replaceDenied, mode]);
@@ -184,9 +187,9 @@ function PlaylistCard(props: Props) {
     if (!busy) setFace('front');
   }
 
-  const total = fmtTotal(p.duration);
+  const total = fmtTotal(lang, p.duration);
   const href = sourceHref(p.source_url);
-  const label = sourceLabel(p.source);
+  const label = sourceName(lang, p.source);
 
   // Entrance in four 4 px steps (cards arrive one after another), exit in three steps.
   const anim =
@@ -230,8 +233,8 @@ function PlaylistCard(props: Props) {
                 <SourceCrest source={p.source} className={styles.crest} />
                 <span className={styles.sourceName}>{label}</span>
                 <span className={styles.bigCount} aria-hidden="true">
-                  <span className={styles.bigNum}>{p.count.toLocaleString('fr-FR')}</span>
-                  <span className={styles.bigUnit}>{p.count > 1 ? 'titres' : 'titre'}</span>
+                  <span className={styles.bigNum}>{fmtNumber(lang, p.count)}</span>
+                  <span className={styles.bigUnit}>{t.unit(p.count)}</span>
                 </span>
               </div>
 
@@ -239,7 +242,7 @@ function PlaylistCard(props: Props) {
                 {editing ? (
                   <form className={styles.rename} onSubmit={saveName}>
                     <label className="visually-hidden" htmlFor={`${nameId}-champ`}>
-                      Nouveau nom de la playlist
+                      {t.newName}
                     </label>
                     <input
                       ref={nameInput}
@@ -252,14 +255,14 @@ function PlaylistCard(props: Props) {
                       readOnly={busy}
                       required
                     />
-                    <button type="submit" className={`btn btn--primary btn--icon ${styles.iconBtn}`} aria-label="Enregistrer le nom" title="Enregistrer" aria-disabled={busy}>
+                    <button type="submit" className={`btn btn--primary btn--icon ${styles.iconBtn}`} aria-label={t.saveName} title={t.save} aria-disabled={busy}>
                       <IconCheck />
                     </button>
                     <button
                       type="button"
                       className={`btn btn--ghost btn--icon ${styles.iconBtn}`}
-                      aria-label="Annuler le renommage"
-                      title="Annuler"
+                      aria-label={t.cancelRename}
+                      title={t.cancel}
                       aria-disabled={busy}
                       onClick={cancelRename}
                     >
@@ -267,25 +270,25 @@ function PlaylistCard(props: Props) {
                     </button>
                   </form>
                 ) : null}
-                {fresh && <span className={styles.freshTag}>{fresh === 'created' ? 'Nouvelle' : 'Mise à jour'}</span>}
+                {fresh && <span className={styles.freshTag}>{fresh === 'created' ? t.created : t.updated}</span>}
                 <h3 id={nameId} className={`${styles.name} ${editing ? 'visually-hidden' : ''}`} title={p.name}>
                   {p.name}
                 </h3>
 
                 <p className={styles.meta}>
                   <span>
-                    <span className="visually-hidden">{plural(p.count, 'titre', 'titres')}, </span>
-                    {total ? `${total} d’écoute` : 'Durée inconnue'}
+                    <span className="visually-hidden">{t.tracksHidden(p.count)}</span>
+                    {total ? t.length(total) : t.unknownDuration}
                   </span>
                   <span>
-                    Mise à jour{' '}
-                    <time dateTime={new Date(p.updated_at * 1000).toISOString()} title={fmtDate(p.updated_at)}>
-                      {fmtAgo(p.updated_at)}
+                    {t.updatedAgo}
+                    <time dateTime={new Date(p.updated_at * 1000).toISOString()} title={fmtDate(lang, p.updated_at)}>
+                      {fmtAgo(lang, p.updated_at)}
                     </time>
                   </span>
                   {p.added_by && (
-                    <span className={styles.addedBy} title={`Ajoutée par ${p.added_by.name}`}>
-                      Ajoutée par {p.added_by.name}
+                    <span className={styles.addedBy} title={t.addedBy(p.added_by.name)}>
+                      {t.addedBy(p.added_by.name)}
                     </span>
                   )}
                 </p>
@@ -294,22 +297,22 @@ function PlaylistCard(props: Props) {
                   <button
                     type="button"
                     className={`btn btn--primary ${styles.mainBtn}`}
-                    aria-label={`Jouer « ${p.name} »`}
+                    aria-label={t.playLabel(p.name)}
                     onClick={(e) => openBack('play', e.currentTarget)}
                     disabled={p.count === 0 || !!playDenied}
                     title={playDenied ?? undefined}
                   >
-                    <IconPlay /> Jouer
+                    <IconPlay /> {t.play}
                   </button>
                   <button
                     type="button"
                     className={`btn ${styles.mainBtn}`}
-                    aria-label={`Titres de « ${p.name} »`}
+                    aria-label={t.tracksLabel(p.name)}
                     onClick={() => props.onOpen(p)}
                     disabled={inGame}
                     title={inGame ? PLAYLIST_IN_GAME : undefined}
                   >
-                    <IconList /> Titres
+                    <IconList /> {t.tracks}
                   </button>
                 </div>
 
@@ -321,13 +324,13 @@ function PlaylistCard(props: Props) {
                       target="_blank"
                       rel="noopener noreferrer"
                       title={p.source_url}
-                      aria-label={`Ouvrir « ${p.name} » sur ${label} (nouvel onglet)`}
+                      aria-label={t.openSource(p.name, label)}
                     >
-                      <IconExternal /> <span>Source</span>
+                      <IconExternal /> <span>{t.source}</span>
                     </a>
                   ) : (
                     <span className={styles.sourceNote} title={p.source_url || undefined}>
-                      {p.source_url ? 'Lien non web' : 'Sans lien d’origine'}
+                      {p.source_url ? t.notWeb : t.noSource}
                     </span>
                   )}
                   <span className={styles.toolBtns}>
@@ -335,8 +338,8 @@ function PlaylistCard(props: Props) {
                       <button
                         type="button"
                         className={`btn btn--ghost btn--icon ${styles.iconBtn}`}
-                        aria-label={`Resynchroniser « ${p.name} » depuis ${label}`}
-                        title={syncDenied ?? 'Resynchroniser depuis la source'}
+                        aria-label={t.syncLabel(p.name, label)}
+                        title={syncDenied ?? t.sync}
                         onClick={() => !syncing && !syncDenied && props.onSync(p)}
                         aria-disabled={syncing}
                         disabled={!!syncDenied}
@@ -348,8 +351,8 @@ function PlaylistCard(props: Props) {
                       ref={renameBtn}
                       type="button"
                       className={`btn btn--ghost btn--icon ${styles.iconBtn}`}
-                      aria-label={`Renommer « ${p.name} »`}
-                      title={manageDenied ?? 'Renommer'}
+                      aria-label={t.renameLabel(p.name)}
+                      title={manageDenied ?? t.rename}
                       onClick={() => {
                         setDraft(p.name);
                         setEditing(true);
@@ -361,8 +364,8 @@ function PlaylistCard(props: Props) {
                     <button
                       type="button"
                       className={`btn btn--ghost btn--icon ${styles.iconBtn} ${styles.dangerBtn}`}
-                      aria-label={`Supprimer « ${p.name} »`}
-                      title={deleteDenied ?? 'Supprimer'}
+                      aria-label={t.deleteLabel(p.name)}
+                      title={deleteDenied ?? t.delete}
                       onClick={(e) => openBack('delete', e.currentTarget)}
                       disabled={!!deleteDenied}
                     >
@@ -376,7 +379,7 @@ function PlaylistCard(props: Props) {
                 <div className={styles.veil} role="status">
                   <span className={styles.veilBox}>
                     {waitIcon}
-                    <span>Resynchronisation…</span>
+                    <span>{t.syncing}</span>
                   </span>
                 </div>
               )}
@@ -387,7 +390,7 @@ function PlaylistCard(props: Props) {
               ref={backRef}
               className={`${styles.back} ${back === 'delete' ? styles.backDanger : ''}`}
               inert={!turned}
-              aria-label={back === 'delete' ? `Supprimer « ${p.name} »` : `Jouer « ${p.name} »`}
+              aria-label={back === 'delete' ? t.deleteLabel(p.name) : t.playLabel(p.name)}
               onKeyDown={onBackKey}
             >
               {back === 'play' ? (
@@ -395,7 +398,7 @@ function PlaylistCard(props: Props) {
                   <div className={styles.backHead}>
                     <SourceCrest source={p.source} className={styles.backCrest} />
                     <div className={styles.backTitle}>
-                      <span className={styles.kicker}>Jouer</span>
+                      <span className={styles.kicker}>{t.play}</span>
                       <span className={styles.backName}>{p.name}</span>
                     </div>
                   </div>
@@ -410,7 +413,7 @@ function PlaylistCard(props: Props) {
                   />
                   <div className={styles.backActions}>
                     <button type="button" className="btn btn--ghost" onClick={closeBack} aria-disabled={busy}>
-                      Annuler
+                      {t.cancel}
                     </button>
                     <button
                       type="button"
@@ -418,21 +421,22 @@ function PlaylistCard(props: Props) {
                       onClick={launch}
                       aria-disabled={busy}
                     >
-                      <IconPlay /> {busy ? 'Envoi…' : 'Lancer'}
+                      <IconPlay /> {busy ? t.sending : t.start}
                     </button>
                   </div>
                 </>
               ) : (
                 <div className={styles.danger}>
                   <IconTrash className={`px-icon--l ${styles.dangerIcon}`} />
-                  <h3 className={styles.dangerTitle}>Supprimer cette playlist&nbsp;?</h3>
+                  <h3 className={styles.dangerTitle}>{t.deleteTitle}</h3>
                   <p className={styles.dangerText}>
-                    « <strong>{p.name}</strong> » et ses {plural(p.count, 'titre', 'titres')} quitteront la bibliothèque. La file
-                    d&apos;attente actuelle n&apos;est pas touchée.
+                    {t.deleteBefore}
+                    <strong>{p.name}</strong>
+                    {t.deleteAfter(p.count)}
                   </p>
                   <div className={styles.backActions}>
                     <button type="button" className={`btn btn--ghost ${styles.primaryAction}`} onClick={closeBack} aria-disabled={busy}>
-                      Garder
+                      {t.keep}
                     </button>
                     <button
                       type="button"
@@ -440,7 +444,7 @@ function PlaylistCard(props: Props) {
                       onClick={confirmDelete}
                       aria-disabled={busy}
                     >
-                      {busy ? 'Suppression…' : 'Supprimer'}
+                      {busy ? t.deleting : t.delete}
                     </button>
                   </div>
                 </div>
@@ -450,7 +454,7 @@ function PlaylistCard(props: Props) {
         </div>
         {pulse > 0 && (
           <span key={pulse} className={styles.pulse} aria-hidden="true">
-            En route&nbsp;!
+            {t.onItsWay}
           </span>
         )}
       </div>
