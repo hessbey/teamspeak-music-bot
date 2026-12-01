@@ -411,6 +411,10 @@ mod tests {
 		assert_eq!(a.id.len(), 12);
 		assert!(a.id.bytes().all(|b| b.is_ascii_hexdigit()) && !a.id.contains("uid"));
 		assert_ne!(leader_id("uid:a"), leader_id("uid:b"));
+		// Known answers (first 6 bytes of SHA-256("tsmb-leader:" + key)): the identifiers shown on
+		// the dashboard must stay the same across versions.
+		assert_eq!(leader_id("uid:abc+/="), "90fcd8780d3a");
+		assert_eq!(leader_id(""), "72a87bdb5b45");
 		let m = &lb.entries[1];
 		assert_eq!((m.name.as_str(), m.wins, m.podiums, m.points), ("Merlin", 0, 1, 350), "win of an abandoned game not counted");
 		// Recent games: most recent first, solo games flagged.
