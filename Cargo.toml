@@ -2,7 +2,7 @@
 name = "ts-music-bot"
 version = "1.8.0"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.95"
 authors = ["hessbey"]
 description = "Music bot for TeamSpeak 3 and TeamSpeak 6 with a web dashboard (YouTube, Spotify, Apple Music, SoundCloud)"
 repository = "https://github.com/hessbey/ts-music"
@@ -33,7 +33,7 @@ tracing = "0.1"
 axum = "0.7"
 argon2 = "0.6"
 ipnet = { version = "2", features = ["serde"] }
-parking_lot = "0.12"
+parking_lot = "0.13"
 unicode-normalization = "0.1"
 subtle = "2"
 sha2 = "0.11"

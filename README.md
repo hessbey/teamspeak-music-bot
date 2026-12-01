@@ -610,7 +610,7 @@ rented server. Solutions, from the simplest to the most technical:
 <details>
 <summary>Build and run on Linux</summary>
 
-Requirements: [Rust](https://rustup.rs) 1.88 or newer (installed with rustup),
+Requirements: [Rust](https://rustup.rs) 1.95 or newer (installed with rustup),
 [Node.js](https://nodejs.org) 22.18 or newer, and [Deno](https://deno.com) in the `PATH` (used by
 yt-dlp for YouTube). Everything else comes from apt:
 

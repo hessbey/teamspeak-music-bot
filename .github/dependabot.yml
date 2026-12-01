@@ -25,7 +25,7 @@ updates:
     schedule:
       interval: weekly
     ignore:
-      # Picked by ref on purpose: `stable`, and `1.88` for the minimum supported Rust version.
+      # Picked by ref on purpose: `stable`, and `1.95` for the minimum supported Rust version.
       - dependency-name: dtolnay/rust-toolchain
     groups:
       github-actions:

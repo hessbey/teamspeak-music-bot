@@ -41,7 +41,7 @@ jobs:
         run: cargo test --locked
 
   msrv:
-    name: Rust 1.88 (minimum supported version)
+    name: Rust 1.95 (minimum supported version)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -49,7 +49,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake pkg-config libopus-dev libssl-dev
-      - uses: dtolnay/rust-toolchain@1.88
+      - uses: dtolnay/rust-toolchain@1.95
       - uses: Swatinem/rust-cache@v2
       - name: Check
         run: cargo check --all-targets --locked

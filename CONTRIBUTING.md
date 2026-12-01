@@ -14,7 +14,7 @@ Thanks for your interest in the project. Bug reports, ideas and pull requests ar
 
 You need:
 
-- [Rust](https://rustup.rs) 1.88 or newer, with `rustfmt` and `clippy`;
+- [Rust](https://rustup.rs) 1.95 or newer, with `rustfmt` and `clippy`;
 - [Node.js](https://nodejs.org) 22.18 or newer (the dashboard tests run TypeScript files directly
   with `node --test`);
 - on Debian or Ubuntu: `sudo apt install build-essential cmake pkg-config libopus-dev libssl-dev`;

@@ -613,7 +613,7 @@ en général un serveur loué. Solutions, de la plus simple à la plus technique
 <details>
 <summary>Compiler et lancer sous Linux</summary>
 
-Prérequis : [Rust](https://rustup.rs) 1.88 ou plus récent (installé avec rustup),
+Prérequis : [Rust](https://rustup.rs) 1.95 ou plus récent (installé avec rustup),
 [Node.js](https://nodejs.org) 22.18 ou plus récent, et [Deno](https://deno.com) dans le `PATH`
 (utilisé par yt-dlp pour YouTube). Le reste s'installe avec apt :
 
