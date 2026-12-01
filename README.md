@@ -153,18 +153,11 @@ Details: [Language](docs/configuration.md#language).
 ```bash
 git pull
 docker compose pull
-docker compose up -d --remove-orphans
+docker compose up -d
 ```
 
 The `data/` folder is kept. On an ARM machine, or to build the image from source, run `git pull`
-then `docker compose up -d --build --remove-orphans` instead: `docker compose pull` only fetches
-the x86-64 image.
-
-The same commands upgrade an older install: `--remove-orphans` removes the container of a version
-before 1.9.1, whose Compose service was called `musicbot`. If a `docker-compose.override.yml` still
-uses `musicbot:`, rename it to `teamspeak-music-bot:`, and point a reverse proxy to
-`http://teamspeak-music-bot:8080` instead of `http://ts-music-bot:8080`. Before 1.9.0 the image
-was `ghcr.io/hessbey/ts-music`; `docker-compose.yml` now uses `ghcr.io/hessbey/teamspeak-music-bot`.
+then `docker compose up -d --build` instead: `docker compose pull` only fetches the x86-64 image.
 
 ## Documentation
 

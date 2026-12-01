@@ -120,25 +120,3 @@ A systemd unit for an installation in `/opt/teamspeak-music-bot` is provided:
 It expects a `musicbot` user, and the binary, a yt-dlp venv in `venv/` and `config.toml` in
 `/opt/teamspeak-music-bot`; adjust the paths if you install elsewhere. The unit updates yt-dlp in
 that venv before each start.
-
-Up to version 1.8.0 the binary, the unit and the folder were called `ts-music-bot`
-(`/opt/ts-music-bot`). To update such an install, move the whole folder, so that `config.toml`,
-`settings.json`, `identity.json` and the other data files come along (otherwise the bot starts as
-a new install, with a new TeamSpeak identity), and recreate the venv, since a moved venv keeps its
-old paths. From the folder that holds the new binary and unit:
-
-```bash
-sudo systemctl disable --now ts-music-bot
-sudo mv /opt/ts-music-bot /opt/teamspeak-music-bot
-sudo rm -rf /opt/teamspeak-music-bot/venv /opt/teamspeak-music-bot/ts-music-bot
-sudo cp teamspeak-music-bot /opt/teamspeak-music-bot/
-sudo python3 -m venv /opt/teamspeak-music-bot/venv
-sudo /opt/teamspeak-music-bot/venv/bin/pip install -U "yt-dlp[default]"
-sudo chown -R musicbot: /opt/teamspeak-music-bot
-sudo rm /etc/systemd/system/ts-music-bot.service
-sudo cp teamspeak-music-bot.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now teamspeak-music-bot
-```
-
-To keep the old folder instead, edit the paths of the new unit so that they point to
-`/opt/ts-music-bot` and to the new binary name.

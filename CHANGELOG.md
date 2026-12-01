@@ -12,11 +12,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - The Docker Compose service and container are now called `teamspeak-music-bot` (formerly
-  `musicbot` and `ts-music-bot`), like the project. To update, run `git pull`,
-  `docker compose pull`, then `docker compose up -d --remove-orphans`: the option removes the old
-  container, which would otherwise keep port 8080. In a `docker-compose.override.yml`, rename
-  `musicbot:` to `teamspeak-music-bot:`; point a reverse proxy to `http://teamspeak-music-bot:8080`.
-  Logs are now read with `docker compose logs teamspeak-music-bot`. The `data/` folder is unchanged.
+  `musicbot` and `ts-music-bot`), like the project.
 
 ## [1.9.0] - 2026-12-01
 
