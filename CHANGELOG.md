@@ -15,6 +15,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - The minimum supported Rust version is now 1.95 (required by `parking_lot` 0.13).
+- Dashboard tooling: ESLint 10, `@types/node` 26 and TypeScript 7 for `npm run typecheck`; the
+  TypeScript 6 API stays installed for typescript-eslint and the Next.js build.
 
 ## [1.8.0] - 2026-11-30
 
