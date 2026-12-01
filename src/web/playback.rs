@@ -138,7 +138,7 @@ impl Action {
 	}
 }
 
-pub(super) async fn action(State(st): State<St>, headers: HeaderMap, Json(a): Json<Action>) -> Response {
+pub(super) async fn action(State(st): State<St>, headers: HeaderMap, JsonBody(a): JsonBody<Action>) -> Response {
 	// Rights are checked before resolving a link (which can take several seconds).
 	let me = match require(&st, &headers, a.op()) {
 		Ok(c) => c,

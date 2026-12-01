@@ -166,7 +166,7 @@ async fn parallel_logins_respect_lockout() {
 	let from = "192.168.1.20:5000";
 	let tries = (0..12).map(|i| {
 		let password = if i == 8 { "bon".to_string() } else { format!("faux{}", i) };
-		login(State(st.clone()), peer(from), HeaderMap::new(), Json(LoginBody { password }))
+		login(State(st.clone()), peer(from), HeaderMap::new(), JsonBody(LoginBody { password }))
 	});
 	let codes: Vec<StatusCode> = futures::future::join_all(tries).await.iter().map(|r| r.status()).collect();
 	let count = |c: StatusCode| codes.iter().filter(|s| **s == c).count();
@@ -176,7 +176,8 @@ async fn parallel_logins_respect_lockout() {
 	let other = limit_key(ip("192.168.1.30"));
 	assert!(reserve_attempt(&st.failures, other).is_ok());
 	let res =
-		login(State(st.clone()), peer("192.168.1.30:5000"), HeaderMap::new(), Json(LoginBody { password: "bon".into() })).await;
+		login(State(st.clone()), peer("192.168.1.30:5000"), HeaderMap::new(), JsonBody(LoginBody { password: "bon".into() }))
+			.await;
 	assert_eq!(res.status(), StatusCode::OK);
 	assert!(!st.failures.lock().contains_key(&other));
 }
@@ -274,7 +275,7 @@ async fn settings_for_listed_admins() {
 	let ts = "f".repeat(64);
 	open(&st, &ts, SessionKind::Ts { uid: "u1".into(), name: "Arthur".into() });
 	let me = || peer("127.0.0.1:5000");
-	let post = |admins: &[&str]| config_post(State(st.clone()), me(), cookie(&ts), Json(edit_with_admins(admins)));
+	let post = |admins: &[&str]| config_post(State(st.clone()), me(), cookie(&ts), JsonBody(edit_with_admins(admins)));
 
 	// Empty list: refused, with the person's identifier and where to add it.
 	let res = config_get(State(st.clone()), me(), cookie(&ts)).await;
@@ -305,7 +306,7 @@ async fn settings_for_listed_admins() {
 	// Existing safeguards still apply: no way to lock oneself out.
 	let mut edit = edit_with_admins(&["u1"]);
 	edit.dashboard.allowed_networks = vec!["10.0.0.0/8".into()];
-	let res = config_post(State(st.clone()), me(), cookie(&ts), Json(edit)).await;
+	let res = config_post(State(st.clone()), me(), cookie(&ts), JsonBody(edit)).await;
 	assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 	assert_eq!(*applied.lock(), 1);
 	// Resetting the statistics and the leaderboard: allowed.
@@ -313,14 +314,14 @@ async fn settings_for_listed_admins() {
 	assert_eq!(blind_leaderboard_reset(State(st.clone()), cookie(&ts)).await.status(), StatusCode::OK);
 	// Dashboard password: reserved to the password session.
 	let body = PasswordBody { current: "x".into(), new: "y".into() };
-	let res = password_post(State(st.clone()), me(), cookie(&ts), Json(body)).await;
+	let res = password_post(State(st.clone()), me(), cookie(&ts), JsonBody(body)).await;
 	assert_eq!(res.status(), StatusCode::FORBIDDEN);
 	assert_eq!(body_json(res).await["error"], "Réservé à la connexion par mot de passe administrateur.");
 
 	// Password session: may remove anyone, including emptying the list.
 	let pw = "e".repeat(64);
 	open(&st, &pw, SessionKind::Password);
-	let res = config_post(State(st.clone()), me(), cookie(&pw), Json(edit_with_admins(&[]))).await;
+	let res = config_post(State(st.clone()), me(), cookie(&pw), JsonBody(edit_with_admins(&[]))).await;
 	assert_eq!(res.status(), StatusCode::OK);
 	assert_eq!(*applied.lock(), 2);
 }
@@ -409,7 +410,7 @@ async fn christmas_theme() {
 	open(&st, &ts, SessionKind::Ts { uid: "u1".into(), name: "Arthur".into() });
 	let theme = |tok: &str, christmas: bool| {
 		let body: Action = serde_json::from_value(serde_json::json!({ "action": "theme", "noel": christmas })).unwrap();
-		action(State(st.clone()), cookie(tok), Json(body))
+		action(State(st.clone()), cookie(tok), JsonBody(body))
 	};
 	let christmas_of = |v: serde_json::Value| v["noel"].clone();
 
@@ -534,12 +535,12 @@ fn sent_code(text: &str) -> String {
 }
 
 async fn request_code(st: &St, from: &str, name: &str) -> Response {
-	login_code(State(st.clone()), peer(from), HeaderMap::new(), Ok(Json(CodeBody { name: name.into() }))).await
+	login_code(State(st.clone()), peer(from), HeaderMap::new(), Ok(JsonBody(CodeBody { name: name.into() }))).await
 }
 
 async fn verify(st: &St, from: &str, challenge: Option<&str>, name: Option<&str>, code: &str) -> Response {
 	let body = VerifyBody { challenge: challenge.map(Into::into), name: name.map(Into::into), code: code.into() };
-	login_verify(State(st.clone()), peer(from), HeaderMap::new(), Ok(Json(body))).await
+	login_verify(State(st.clone()), peer(from), HeaderMap::new(), Ok(JsonBody(body))).await
 }
 
 fn other_code(code: &str) -> String {
@@ -718,7 +719,7 @@ async fn code_failures_do_not_block_password() {
 	assert_eq!((res.status(), body_json(res).await["code"].clone()), (StatusCode::TOO_MANY_REQUESTS, "locked_out".into()));
 	// ...but not for the password (refused here because it is wrong, without a lockout).
 	assert!(locked_out(&st.failures, key).is_none());
-	let res = login(State(st.clone()), peer(from), HeaderMap::new(), Json(LoginBody { password: "faux".into() })).await;
+	let res = login(State(st.clone()), peer(from), HeaderMap::new(), JsonBody(LoginBody { password: "faux".into() })).await;
 	assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }
 
@@ -790,7 +791,7 @@ async fn library_open_to_members() {
 
 	// Import: allowed, even outside the channel. A link to someone else's playlist is refused
 	// without querying the site; so is a line that is not a link.
-	let body = Json(ImportBody { urls: vec![format!("{}&si=x", theirs_url), "pas un lien".into()], name: None });
+	let body = JsonBody(ImportBody { urls: vec![format!("{}&si=x", theirs_url), "pas un lien".into()], name: None });
 	let (status, v) = code(playlists_import(State(st.clone()), cookie(&tok), body).await).await;
 	assert_eq!((status, v["ok"].clone()), (StatusCode::OK, false.into()));
 	let err = v["results"][0]["error"].as_str().unwrap();
@@ -798,13 +799,13 @@ async fn library_open_to_members() {
 	assert_eq!(v["results"][1]["error"], "ce n'est pas un lien.");
 	assert_eq!(st.library.get(&theirs).unwrap().tracks.len(), 2, "someone else's playlist untouched");
 	// At most 5 links per import for a member.
-	let six = Json(ImportBody { urls: (0..6).map(|i| format!("https://youtu.be/v{}", i)).collect(), name: None });
+	let six = JsonBody(ImportBody { urls: (0..6).map(|i| format!("https://youtu.be/v{}", i)).collect(), name: None });
 	let (status, v) = code(playlists_import(State(st.clone()), cookie(&tok), six).await).await;
 	assert_eq!((status, v["error"].clone()), (StatusCode::BAD_REQUEST, "5 liens maximum à la fois.".into()));
 	// One import at a time per member (for instance one already started with !import).
 	let by = Editor { uid: Some("u1".into()), name: "Arthur".into(), admin: false };
 	let held = crate::library::import_guard(&st.library, &by).unwrap();
-	let one = || Json(ImportBody { urls: vec!["pas un lien".into()], name: None });
+	let one = || JsonBody(ImportBody { urls: vec!["pas un lien".into()], name: None });
 	let (status, v) = code(playlists_import(State(st.clone()), cookie(&tok), one()).await).await;
 	assert_eq!((status, v["code"].clone()), (StatusCode::TOO_MANY_REQUESTS, "import_busy".into()));
 	assert_eq!(v["error"], crate::library::MSG_IMPORT_BUSY);
@@ -829,7 +830,7 @@ async fn library_open_to_members() {
 			State(st.clone()),
 			cookie(&tok),
 			axum::extract::Path(id.to_string()),
-			Json(RenameBody { name: name.into() }),
+			JsonBody(RenameBody { name: name.into() }),
 		)
 	};
 	let (status, v) = code(rename(&theirs, "Volée").await).await;
@@ -876,7 +877,7 @@ async fn library_open_to_members() {
 
 	// Saving the queue: passed to the bot, even outside the channel.
 	let bot = answer_next(rx);
-	let res = playlist_from_queue(State(st.clone()), cookie(&tok), Json(SaveQueueBody { name: "Ma file".into() })).await;
+	let res = playlist_from_queue(State(st.clone()), cookie(&tok), JsonBody(SaveQueueBody { name: "Ma file".into() })).await;
 	assert_eq!(res.status(), StatusCode::OK);
 	assert!(matches!(bot.await.unwrap(), Some(WebCmd::SaveQueue(n)) if n == "Ma file"));
 
@@ -921,8 +922,8 @@ fn answer_next(mut rx: mpsc::UnboundedReceiver<Internal>) -> tokio::task::JoinHa
 	})
 }
 
-fn start_body(v: serde_json::Value) -> Json<BlindStartBody> {
-	Json(serde_json::from_value(v).unwrap())
+fn start_body(v: serde_json::Value) -> JsonBody<BlindStartBody> {
+	JsonBody(serde_json::from_value(v).unwrap())
 }
 
 #[tokio::test]
@@ -1052,7 +1053,7 @@ async fn refusals_during_game() {
 	assert_eq!(res.status(), StatusCode::OK, "other playlist readable");
 	let res = lyrics_handler(State(st.clone()), cookie(&tok)).await;
 	assert_eq!(code(res).await, (StatusCode::CONFLICT, "blindtest_running".into()));
-	let body = Json(ImportBody { urls: vec![format!("{}?si=abc", url)], name: None });
+	let body = JsonBody(ImportBody { urls: vec![format!("{}?si=abc", url)], name: None });
 	let res = playlists_import(State(st.clone()), cookie(&tok), body).await;
 	assert_eq!(code(res).await, (StatusCode::CONFLICT, "blindtest_running".into()), "same canonical link");
 	let res = playlist_delete(State(st.clone()), cookie(&tok), axum::extract::Path(id.clone())).await;
@@ -1066,7 +1067,7 @@ async fn refusals_during_game() {
 		serde_json::json!({ "action": "skip" }),
 		serde_json::json!({ "action": "seek", "id": 1, "position": 30 }),
 	] {
-		let res = action(State(st.clone()), cookie(&tok), Json(serde_json::from_value(a).unwrap())).await;
+		let res = action(State(st.clone()), cookie(&tok), JsonBody(serde_json::from_value(a).unwrap())).await;
 		assert_eq!(code(res).await, (StatusCode::CONFLICT, "blindtest_running".into()));
 	}
 	let res = blind_leaderboard_reset(State(st.clone()), cookie(&tok)).await;
@@ -1081,13 +1082,13 @@ async fn refusals_during_game() {
 	assert_eq!((v["phase"].clone(), v["can_play"].clone(), v["can_control"].clone()), ("lobby".into(), true.into(), true.into()));
 	assert_eq!(v["me"]["name"], "Arthur");
 	// Guess while in the lobby.
-	let res = blind_guess(State(st.clone()), cookie(&tok), Json(GuessBody { text: "un".into() })).await;
+	let res = blind_guess(State(st.clone()), cookie(&tok), JsonBody(GuessBody { text: "un".into() })).await;
 	assert_eq!(code(res).await, (StatusCode::CONFLICT, "not_round".into()));
 	// Joining from the password session.
-	let res = blind_join(State(st.clone()), cookie(&pw), Json(JoinBody { name: "Merlin".into() })).await;
+	let res = blind_join(State(st.clone()), cookie(&pw), JsonBody(JoinBody { name: "Merlin".into() })).await;
 	assert_eq!(res.status(), StatusCode::OK);
 	assert_eq!(body_json(res).await["message"], "Tu joues sous le nom « Merlin ».");
-	let res = blind_join(State(st.clone()), cookie(&pw), Json(JoinBody { name: "arthur".into() })).await;
+	let res = blind_join(State(st.clone()), cookie(&pw), JsonBody(JoinBody { name: "arthur".into() })).await;
 	assert_eq!(code(res).await, (StatusCode::CONFLICT, "name_taken".into()));
 	// Summary in /api/state.
 	st.snapshot.write().unwrap().blindtest = st.blind.lock().brief();
@@ -1106,13 +1107,13 @@ async fn seek_action() {
 	open(&st, &pw, SessionKind::Password);
 	let bot = answer_next(rx);
 	let a = serde_json::json!({ "action": "seek", "id": 7, "position": 83 });
-	let res = action(State(st.clone()), cookie(&pw), Json(serde_json::from_value(a.clone()).unwrap())).await;
+	let res = action(State(st.clone()), cookie(&pw), JsonBody(serde_json::from_value(a.clone()).unwrap())).await;
 	assert_eq!(res.status(), StatusCode::OK);
 	assert!(matches!(bot.await.unwrap(), Some(WebCmd::Seek { id: 7, secs: 83 })));
 	// Outside the bot's channel: refused before reaching the bot.
 	let ts = "b".repeat(64);
 	open(&st, &ts, SessionKind::Ts { uid: "u1".into(), name: "Arthur".into() });
-	let res = action(State(st.clone()), cookie(&ts), Json(serde_json::from_value(a).unwrap())).await;
+	let res = action(State(st.clone()), cookie(&ts), JsonBody(serde_json::from_value(a).unwrap())).await;
 	assert_eq!(body_json(res).await["code"], "not_in_channel");
 	assert!(serde_json::from_value::<Action>(serde_json::json!({ "action": "seek", "id": 7, "position": -3 })).is_err());
 }
@@ -1213,6 +1214,17 @@ async fn router_paths() {
 		.unwrap();
 	assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND);
 	assert_eq!(res.json::<serde_json::Value>().await.unwrap()["ok"], false);
+	// Data after the JSON document is ignored, as before axum 0.8.
+	let res = http
+		.post(format!("{}/api/playlists/ffffffffffff/rename", base))
+		.header("cookie", &auth)
+		.header("content-type", "application/json")
+		.body(r#"{"name":"x"} x"#)
+		.send()
+		.await
+		.unwrap();
+	assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND);
+	assert_eq!(res.json::<serde_json::Value>().await.unwrap()["error"], "Playlist introuvable.");
 	// Wrong method on a route with a parameter.
 	assert_eq!(get("/api/playlists/ffffffffffff/sync").await.unwrap().status(), reqwest::StatusCode::METHOD_NOT_ALLOWED);
 	// No route: the dashboard fallback answers with an empty 404 for the API.

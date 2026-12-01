@@ -120,7 +120,7 @@ pub(super) fn draw_pool(
 	pool
 }
 
-pub(super) async fn blind_start(State(st): State<St>, headers: HeaderMap, Json(body): Json<BlindStartBody>) -> Response {
+pub(super) async fn blind_start(State(st): State<St>, headers: HeaderMap, JsonBody(body): JsonBody<BlindStartBody>) -> Response {
 	let me = match require(&st, &headers, Op::BlindStart) {
 		Ok(c) => c,
 		Err(e) => return web_err(e),
@@ -170,7 +170,7 @@ pub(super) struct JoinBody {
 	pub(super) name: String,
 }
 
-pub(super) async fn blind_join(State(st): State<St>, headers: HeaderMap, Json(body): Json<JoinBody>) -> Response {
+pub(super) async fn blind_join(State(st): State<St>, headers: HeaderMap, JsonBody(body): JsonBody<JoinBody>) -> Response {
 	let me = match require(&st, &headers, Op::BlindJoin) {
 		Ok(c) => c,
 		Err(e) => return web_err(e),
@@ -188,7 +188,7 @@ pub(super) struct GuessBody {
 	pub(super) text: String,
 }
 
-pub(super) async fn blind_guess(State(st): State<St>, headers: HeaderMap, Json(body): Json<GuessBody>) -> Response {
+pub(super) async fn blind_guess(State(st): State<St>, headers: HeaderMap, JsonBody(body): JsonBody<GuessBody>) -> Response {
 	// Order of arrival: the time of reception, before taking any lock.
 	let received = Instant::now();
 	let me = match require(&st, &headers, Op::BlindGuess) {

@@ -16,7 +16,7 @@ pub(super) async fn config_post(
 	State(st): State<St>,
 	ConnectInfo(addr): ConnectInfo<SocketAddr>,
 	headers: HeaderMap,
-	Json(edit): Json<crate::panel_config::ConfigEdit>,
+	JsonBody(edit): JsonBody<crate::panel_config::ConfigEdit>,
 ) -> Response {
 	let me = match require(&st, &headers, Op::ConfigPost) {
 		Ok(c) => c,
@@ -76,7 +76,7 @@ pub(super) async fn password_post(
 	State(st): State<St>,
 	ConnectInfo(addr): ConnectInfo<SocketAddr>,
 	headers: HeaderMap,
-	Json(body): Json<PasswordBody>,
+	JsonBody(body): JsonBody<PasswordBody>,
 ) -> Response {
 	let me = match require(&st, &headers, Op::Password) {
 		Ok(c) => c,

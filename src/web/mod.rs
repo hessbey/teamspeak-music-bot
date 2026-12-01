@@ -48,6 +48,7 @@ use crate::settings::Settings;
 
 mod assets;
 mod blindtest;
+mod json_body;
 mod net;
 mod password;
 mod playback;
@@ -61,6 +62,7 @@ mod types;
 
 use self::assets::*;
 use self::blindtest::*;
+use self::json_body::JsonBody;
 pub use self::net::*;
 pub use self::password::*;
 use self::playback::*;

@@ -11,7 +11,7 @@ pub(super) async fn login(
 	State(st): State<St>,
 	ConnectInfo(addr): ConnectInfo<SocketAddr>,
 	headers: HeaderMap,
-	Json(body): Json<LoginBody>,
+	JsonBody(body): JsonBody<LoginBody>,
 ) -> Response {
 	let ip = visitor_ip(&st, addr.ip(), &headers);
 	let key = limit_key(ip);
@@ -145,11 +145,11 @@ pub(super) async fn login_code(
 	State(st): State<St>,
 	ConnectInfo(addr): ConnectInfo<SocketAddr>,
 	headers: HeaderMap,
-	body: Result<Json<CodeBody>, JsonRejection>,
+	body: Result<JsonBody<CodeBody>, JsonRejection>,
 ) -> Response {
 	let ip = visitor_ip(&st, addr.ip(), &headers);
 	let key = limit_key(ip);
-	let Ok(Json(body)) = body else { return invalid("Indique ton pseudo TeamSpeak.") };
+	let Ok(JsonBody(body)) = body else { return invalid("Indique ton pseudo TeamSpeak.") };
 	let Some(name) = valid_name(&body.name) else { return invalid("Indique ton pseudo TeamSpeak (64 caractères au plus).") };
 	let now = Instant::now();
 	// Per-address limits first; the request counts even if the nickname is not found.
@@ -242,13 +242,13 @@ pub(super) async fn login_verify(
 	State(st): State<St>,
 	ConnectInfo(addr): ConnectInfo<SocketAddr>,
 	headers: HeaderMap,
-	body: Result<Json<VerifyBody>, JsonRejection>,
+	body: Result<JsonBody<VerifyBody>, JsonRejection>,
 ) -> Response {
 	// Held until the end, including the delay after a wrong code.
 	let Ok(_slot) = st.code_slots.acquire().await else { return web_err(WebError::bot_unreachable()) };
 	let ip = visitor_ip(&st, addr.ip(), &headers);
 	let key = limit_key(ip);
-	let Ok(Json(body)) = body else { return invalid("Requête invalide.") };
+	let Ok(JsonBody(body)) = body else { return invalid("Requête invalide.") };
 	let Some(code) = login::parse_code(&body.code) else { return invalid("Le code comporte 6 chiffres.") };
 	// Nickname → UID using a copy of the clients, taken before the verification.
 	enum Wanted {

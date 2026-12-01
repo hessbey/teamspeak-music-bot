@@ -61,7 +61,7 @@ fn import_place<'a>(st: &'a AppState, by: &Editor) -> Result<ImportPlace<'a>, We
 	Ok(ImportPlace { _member: None, _admin: Some(permit) })
 }
 
-pub(super) async fn playlists_import(State(st): State<St>, headers: HeaderMap, Json(body): Json<ImportBody>) -> Response {
+pub(super) async fn playlists_import(State(st): State<St>, headers: HeaderMap, JsonBody(body): JsonBody<ImportBody>) -> Response {
 	let me = match require(&st, &headers, Op::PlaylistImport) {
 		Ok(c) => c,
 		Err(e) => return web_err(e),
@@ -153,7 +153,7 @@ pub(super) async fn playlist_rename(
 	State(st): State<St>,
 	headers: HeaderMap,
 	axum::extract::Path(id): axum::extract::Path<String>,
-	Json(body): Json<RenameBody>,
+	JsonBody(body): JsonBody<RenameBody>,
 ) -> Response {
 	if let Err(e) = require_edit(&st, &headers, Op::PlaylistRename, &id) {
 		return web_err(e);
@@ -195,7 +195,7 @@ pub(super) async fn playlist_play(
 	State(st): State<St>,
 	headers: HeaderMap,
 	axum::extract::Path(id): axum::extract::Path<String>,
-	Json(body): Json<PlayBody>,
+	JsonBody(body): JsonBody<PlayBody>,
 ) -> Response {
 	let mode_op = if body.mode == PlayMode::Replace { Op::PlaylistReplace } else { Op::PlaylistPlay };
 	let me = match require(&st, &headers, mode_op) {
@@ -220,7 +220,11 @@ pub(super) struct SaveQueueBody {
 	pub(super) name: String,
 }
 
-pub(super) async fn playlist_from_queue(State(st): State<St>, headers: HeaderMap, Json(body): Json<SaveQueueBody>) -> Response {
+pub(super) async fn playlist_from_queue(
+	State(st): State<St>,
+	headers: HeaderMap,
+	JsonBody(body): JsonBody<SaveQueueBody>,
+) -> Response {
 	let me = match require(&st, &headers, Op::PlaylistFromQueue) {
 		Ok(c) => c,
 		Err(e) => return web_err(e),
