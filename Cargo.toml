@@ -22,7 +22,7 @@ futures = "0.3"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-toml = "0.8"
+toml = "1"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls-no-alpn", "charset", "system-proxy", "json", "query", "form"] }
 regex = "1"
 rand = "0.10"
