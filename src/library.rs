@@ -91,7 +91,7 @@ pub fn may_edit(admin: bool, uid: Option<&str>, added_by: Option<&AddedBy>) -> b
 pub fn edit_refusal(added_by: Option<&AddedBy>, l: Lang) -> String {
 	match added_by {
 		Some(a) => tr!(l,
-			en: format!("Only for the bot administrators and {}, who added this playlist.", a.name),
+			en: format!("Reserved for bot administrators and {}, who added this playlist.", a.name),
 			fr: format!("Réservé aux administrateurs du bot et à {}, qui a ajouté cette playlist.", a.name),
 		),
 		None => crate::access::msg_admin_only(l).to_string(),
@@ -291,7 +291,7 @@ pub fn import_guard(lib: &Arc<Library>, by: &Editor, l: Lang) -> Result<Option<I
 pub fn check_link_count(by: &Editor, n: usize, l: Lang) -> Result<(), String> {
 	if !by.admin && n > MAX_MEMBER_LINKS {
 		return Err(tr!(l,
-			en: format!("{} links at most at once.", MAX_MEMBER_LINKS),
+			en: format!("{} links at most at a time.", MAX_MEMBER_LINKS),
 			fr: format!("{} liens maximum à la fois.", MAX_MEMBER_LINKS),
 		));
 	}

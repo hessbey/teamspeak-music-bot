@@ -26,8 +26,9 @@ identity_level = 8
 # Language of the chat replies and announcements: "en" (English) or "fr" (French). It is also the
 # dashboard language for visitors who have not picked one. Can be changed from the dashboard
 # (Settings › Chat and commands › Bot language).
-# When unset: English for a new install, French for an install that existed before this setting.
-# language = "en"
+# When the key is missing (config.toml copied from an older example): French for an install that
+# already ran before this setting existed, English for a new one.
+language = "en"
 # Command prefix (!play, !skip, ...).
 command_prefix = "!"
 # Also listen to the server chat (in addition to the channel chat and private messages).

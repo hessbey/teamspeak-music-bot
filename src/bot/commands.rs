@@ -126,7 +126,14 @@ pub(super) fn playlists_text(list: &[crate::library::Summary], prefix: &str, l: 
 	for (i, p) in list.iter().take(25).enumerate() {
 		let name = escape(&p.name);
 		m.push_str(&tr!(l,
-			en: format!("\n{}. {} — {} {} ({})", i + 1, name, p.count, l.plural(p.count as u64, "track", "tracks"), p.source),
+			en: format!(
+				"\n{}. {} — {} {} ({})",
+				i + 1,
+				name,
+				p.count,
+				l.plural(p.count as u64, "track", "tracks"),
+				source_label_en(&p.source)
+			),
 			fr: format!("\n{}. {} — {} titre(s) ({})", i + 1, name, p.count, p.source),
 		));
 	}
@@ -137,6 +144,20 @@ pub(super) fn playlists_text(list: &[crate::library::Summary], prefix: &str, l: 
 		));
 	}
 	m
+}
+
+/// English label of a playlist source id (`library::source_of`, "file" for a saved queue). The
+/// ids are stored data and the French listing prints them as they are.
+fn source_label_en(id: &str) -> &str {
+	match id {
+		"youtube" => "YouTube",
+		"spotify" => "Spotify",
+		"apple" => "Apple Music",
+		"soundcloud" => "SoundCloud",
+		"file" => "queue",
+		"autre" => "other",
+		other => other,
+	}
 }
 
 /// Reads the argument of `!loop`, in English or French. `None`: unknown word.
@@ -786,7 +807,7 @@ impl Bot {
 		if reply != ReplyTo::Client(from) {
 			let (what, who) = (escape(&query), escape(from_name));
 			let msg = tr!(self.lang(),
-				en: format!("📜 Lyrics of \"{}\" sent privately to {}.", what, who),
+				en: format!("📜 Lyrics for \"{}\" sent privately to {}.", what, who),
 				fr: format!("📜 Paroles de « {} » envoyées en privé à {}.", what, who),
 			);
 			self.say(con, reply, &msg);
@@ -844,7 +865,7 @@ impl Bot {
 					Some(link) => format!("[URL={}]{}[/URL]", crate::text::escape_url(link), escape(&t.info.title)),
 					None => escape(&t.info.title),
 				};
-				let by = escape(&t.requested_by);
+				let by = escape(crate::i18n::shown_name(&t.requested_by, l));
 				let waiting = self.player.queue.len();
 				tr!(l,
 					en: format!(

@@ -14,7 +14,7 @@ use super::answer::{self, Kind, Target};
 use super::prepare::Prepared;
 use super::score;
 use super::store::{GameRecord, RecordPlayer, RecordTrack};
-use crate::i18n::Lang;
+use crate::i18n::{shown_name, Lang};
 use crate::player::{ExcerptEvent, ExcerptSpec};
 use crate::resolve::TrackInfo;
 use crate::text::{escape, fold};
@@ -408,7 +408,7 @@ impl Engine {
 			(secs, Lang::En) => format!("[b]Blind test in {}![/b]", fmt_wait(secs, bl)),
 			(secs, Lang::Fr) => format!("[b]Blind test dans {} ![/b]", fmt_wait(secs, bl)),
 		};
-		let launcher_name = escape(&game.launcher.name);
+		let launcher_name = escape(shown_name(&game.launcher.name, bl));
 		fx.push(Effect::Say(tr!(bl,
 			en: format!(
 				"{} {} {} of {} s, started by {}. Join the game on the dashboard, \"Blind test\" page. The music \
@@ -428,7 +428,7 @@ impl Engine {
 				launcher_name
 			),
 		)));
-		let launcher_name = game.launcher.name.clone();
+		let launcher_name = shown_name(&game.launcher.name, bl).to_string();
 		game.feed(
 			wall,
 			tr!(bl, en: format!("Game started by {}.", launcher_name), fr: format!("Partie lancée par {}.", launcher_name)),
@@ -513,7 +513,7 @@ impl Engine {
 				let gap = now.saturating_duration_since(since).as_secs().max(1);
 				g.shift(now.saturating_duration_since(since));
 				let text = tr!(g.lang,
-					en: format!("TeamSpeak outage of {} s: the time was given back.", gap),
+					en: format!("TeamSpeak was down for {} s: the lost time was added back.", gap),
 					fr: format!("Coupure TeamSpeak de {} s : le temps a été rendu.", gap),
 				);
 				g.feed(wall, text);
@@ -610,7 +610,9 @@ impl Engine {
 			.iter()
 			.filter(|(i, _)| g.players[*i].rounds_played > 0)
 			.take(3)
-			.map(|&(i, rank)| format!("{}. {} ({})", rank, escape(&g.players[i].name), fmt_points(g.players[i].score, bl)))
+			.map(|&(i, rank)| {
+				format!("{}. {} ({})", rank, escape(shown_name(&g.players[i].name, bl)), fmt_points(g.players[i].score, bl))
+			})
 			.collect();
 		if g.players.iter().all(|p| p.score == 0) {
 			// Everyone tied first at 0: no podium.
@@ -688,8 +690,8 @@ impl Engine {
 					StatusCode::CONFLICT,
 					"already_joined",
 					tr!(l,
-						en: format!("You are already playing as \"{}\".", p.name),
-						fr: format!("Tu joues déjà sous le nom « {} ».", p.name),
+						en: format!("You are already playing as \"{}\".", shown_name(&p.name, l)),
+						fr: format!("Tu joues déjà sous le nom « {} ».", shown_name(&p.name, l)),
 					),
 				));
 			}
@@ -707,9 +709,10 @@ impl Engine {
 				if g.launcher.key == *key {
 					g.launcher.name = name.clone();
 				}
-				let text = tr!(g.lang,
-					en: format!("{} is now called {}.", old, name),
-					fr: format!("{} s'appelle maintenant {}.", old, name),
+				let (gl, shown_old) = (g.lang, shown_name(&old, g.lang));
+				let text = tr!(gl,
+					en: format!("{} is now called {}.", shown_old, shown_name(&name, gl)),
+					fr: format!("{} s'appelle maintenant {}.", shown_old, shown_name(&name, gl)),
 				);
 				g.feed(wall, text);
 			}
@@ -730,7 +733,8 @@ impl Engine {
 					p.count_round(round);
 				}
 				g.players.push(p);
-				let text = tr!(g.lang, en: format!("{} joined the game.", name), fr: format!("{} rejoint la partie.", name));
+				let shown = shown_name(&name, g.lang);
+				let text = tr!(g.lang, en: format!("{} joined the game.", shown), fr: format!("{} rejoint la partie.", shown));
 				g.feed(wall, text);
 			}
 		}
@@ -824,8 +828,8 @@ impl Engine {
 			}
 			let (what, rank_text) = (kind_label(target.kind, gl), ordinal(rank, gl));
 			feed.push(tr!(gl,
-				en: format!("{} found {} ({}).", p.name, what, rank_text),
-				fr: format!("{} a trouvé {} ({}).", p.name, what, rank_text),
+				en: format!("{} found {} ({}).", shown_name(&p.name, gl), what, rank_text),
+				fr: format!("{} a trouvé {} ({}).", shown_name(&p.name, gl), what, rank_text),
 			));
 			found.push(GuessFound {
 				kind: target.kind,
@@ -880,7 +884,8 @@ impl Engine {
 		let gl = g.lang;
 		let msg = match g.phase {
 			Phase::Lobby { .. } => {
-				g.feed(wall, tr!(gl, en: format!("{} started the game.", name), fr: format!("{} lance la partie.", name)));
+				let shown = shown_name(&name, gl);
+				g.feed(wall, tr!(gl, en: format!("{} started the game.", shown), fr: format!("{} lance la partie.", shown)));
 				g.prepare_round(1, now);
 				tr!(l, en: "Here we go!", fr: "C'est parti !")
 			}
@@ -943,6 +948,7 @@ impl Engine {
 		}
 		let name = g.player_index(&actor.key).map_or_else(|| actor.name.clone(), |i| g.players[i].name.clone());
 		// Stored with the result and announced in the channel: bot language.
+		let name = shown_name(&name, self.lang);
 		let reason = tr!(self.lang, en: format!("Game stopped by {}.", name), fr: format!("Partie arrêtée par {}.", name));
 		Ok(self.finish(true, Some(reason), now, wall))
 	}

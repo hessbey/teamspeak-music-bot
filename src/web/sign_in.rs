@@ -264,8 +264,8 @@ fn send_alert(st: &AppState, alert: login::Alert, ip: IpAddr) {
 			let text = tr!(l,
 				en: format!(
 					"[color=orange]Someone typed several wrong codes to log in to the dashboard as you[/color] \
-					 (last address: {}). Code login from the site is blocked for {} for you; send {}login \
-					 to get a code directly.",
+					 (last address: {}). Logging in with a code from the dashboard is blocked for you for {}; \
+					 send {}login to get a code directly.",
 					address,
 					login::lock_text(lock),
 					p

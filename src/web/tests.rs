@@ -192,14 +192,39 @@ fn password_rules() {
 #[tokio::test]
 async fn old_settings_address_redirects() {
 	for old in ["/reglages", "/reglages/"] {
-		let res = static_file(old.parse().unwrap()).await;
+		let res = serve(&old.parse().unwrap(), Lang::En);
 		assert_eq!(res.status(), StatusCode::PERMANENT_REDIRECT, "{}", old);
 		assert_eq!(res.headers()[header::LOCATION], "/settings");
 	}
-	let res = static_file("/reglages?x=1".parse().unwrap()).await;
+	let res = serve(&"/reglages?x=1".parse().unwrap(), Lang::En);
 	assert_eq!(res.headers()[header::LOCATION], "/settings?x=1");
 	// Other paths are not touched.
-	assert_ne!(static_file("/reglages/x".parse().unwrap()).await.status(), StatusCode::PERMANENT_REDIRECT);
+	assert_ne!(serve(&"/reglages/x".parse().unwrap(), Lang::En).status(), StatusCode::PERMANENT_REDIRECT);
+}
+
+/// Pages carry the bot language, so the dashboard shows it before the bot answers.
+#[tokio::test]
+async fn pages_carry_the_bot_language() {
+	let page = |path: &'static str, l: Lang| async move {
+		let res = serve(&path.parse().unwrap(), l);
+		let body = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+		String::from_utf8(body.to_vec()).unwrap()
+	};
+	for l in [Lang::En, Lang::Fr] {
+		let tag = format!("<html lang=\"{0}\" data-bot-lang=\"{0}\"", l.code());
+		for path in ["/", "/settings", "/does-not-exist"] {
+			let body = page(path, l).await;
+			// The 404 page only exists in a built dashboard.
+			if body.contains("<html lang=") {
+				assert!(body.contains(&tag), "{} in {}: {}", path, l, &body[..body.len().min(200)]);
+			}
+		}
+	}
+	assert_eq!(
+		with_bot_lang(b"<!DOCTYPE html><html lang=\"en\"><head>", Lang::Fr),
+		b"<!DOCTYPE html><html lang=\"fr\" data-bot-lang=\"fr\"><head>"
+	);
+	assert_eq!(with_bot_lang(b"body{}", Lang::Fr), b"body{}");
 }
 
 /// Language of a request: `Accept-Language` first, the bot language otherwise; every answer of

@@ -253,9 +253,17 @@ fn playlist_list_texts() {
 	);
 	assert_eq!(
 		playlists_text(&list, "!", Lang::En),
-		"[b]Saved playlists[/b] (!playlist <number> to play one):\n1. Rock — 1 track (youtube)\n2. (b)Pop(/b) — 12 tracks \
-		 (youtube)"
+		"[b]Saved playlists[/b] (!playlist <number> to play one):\n1. Rock — 1 track (YouTube)\n2. (b)Pop(/b) — 12 tracks \
+		 (YouTube)"
 	);
+	// Source ids are stored data: printed as they are in French, as a label in English.
+	let mut odd = [summary("Mix", 2), summary("Saved", 3)];
+	odd[0].source = "autre".into();
+	odd[1].source = "file".into();
+	assert!(playlists_text(&odd, "!", Lang::Fr).ends_with("Mix — 2 titre(s) (autre)\n2. Saved — 3 titre(s) (file)"));
+	let en = playlists_text(&odd, "!", Lang::En);
+	assert!(en.ends_with("Mix — 2 tracks (other)\n2. Saved — 3 tracks (queue)"), "{}", en);
+	crate::i18n::tests::assert_english(&en);
 	let many: Vec<_> = (0..27).map(|i| summary(&format!("P{}", i), 0)).collect();
 	assert!(playlists_text(&many, "!", Lang::Fr).ends_with("\n… et 2 autre(s)."));
 	assert!(playlists_text(&many, "!", Lang::En).ends_with("\n… and 2 more."));
@@ -641,6 +649,37 @@ fn theme_leaves_playback_alone() {
 	bot.handle_web(req(false), None).unwrap();
 	assert!(bot.alone_override && !bot.cfg.ui.christmas);
 	assert!(crate::settings::load(&path).ui.is_none(), "back to the base value: section removed");
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `!np` shows the stored dashboard requester translated in English, unchanged in French.
+#[test]
+fn now_playing_translates_the_dashboard_requester() {
+	let dir = std::env::temp_dir().join(format!("bot-test-{}", crate::auth::random_token()));
+	std::fs::create_dir_all(&dir).unwrap();
+	for (l, expected) in [
+		(Lang::En, "[b]▶ Playing:[/b] Song — 0:00 / 3:20 — requested by Dashboard — 0 tracks queued"),
+		(Lang::Fr, "[b]▶ En cours :[/b] Song — 0:00 / 3:20 — demandé par Tableau de bord — 0 titre(s) en attente"),
+	] {
+		let base = Config::default();
+		let layer = Settings { language: Some(l), ..Default::default() };
+		let cfg = Config::compose(&base, &layer).unwrap();
+		let mut bot = Bot::new(base, layer, dir.join("settings.json"), cfg, Identity::create(), None).unwrap();
+		let info = crate::resolve::TrackInfo {
+			title: "Song".into(),
+			source: crate::resolve::Source::Url("https://youtu.be/x".into()),
+			duration: Some(200),
+			link: None,
+			meta: None,
+		};
+		let by = crate::stats::DASHBOARD_REQUESTER.to_string();
+		bot.player.current = Some(crate::player::Track { id: 1, info, requested_by: by, notify: None });
+		let text = bot.now_playing_text();
+		assert_eq!(text, expected);
+		if l == Lang::En {
+			crate::i18n::tests::assert_english(&text);
+		}
+	}
 	let _ = std::fs::remove_dir_all(&dir);
 }
 

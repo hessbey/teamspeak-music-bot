@@ -108,7 +108,7 @@ async fn paged(
 }
 
 /// Tracks of a link through the API. `l`: language of the collection name made up for an
-/// artist ("Top tracks of ...").
+/// artist ("Top tracks by ...").
 pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client, max: usize, l: Lang) -> Result<Resolved, String> {
 	let base = "https://api.spotify.com/v1";
 	match link.kind {
@@ -139,7 +139,7 @@ pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client, max: usi
 			let name = a
 				.get("name")
 				.and_then(Value::as_str)
-				.map(|n| tr!(l, en: format!("Top tracks of {}", n), fr: format!("Top titres de {}", n)));
+				.map(|n| tr!(l, en: format!("Top tracks by {}", n), fr: format!("Top titres de {}", n)));
 			let top = get(cfg, http, &format!("{}/artists/{}/top-tracks?market=FR", base, link.id)).await?;
 			let mut tracks: Vec<_> =
 				top.get("tracks").and_then(Value::as_array).into_iter().flatten().filter_map(to_track).collect();

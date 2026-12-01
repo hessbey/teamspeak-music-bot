@@ -77,7 +77,7 @@ impl Resolved {
 pub async fn resolve(input: &str, cfg: &Config, http: &reqwest::Client, l: Lang) -> Result<Resolved, String> {
 	let input = input.trim();
 	if input.is_empty() {
-		return Err(tr!(l, en: "give a link or a search.", fr: "donne un lien ou une recherche.").into());
+		return Err(tr!(l, en: "enter a link or search terms.", fr: "donne un lien ou une recherche.").into());
 	}
 
 	if let Some(link) = crate::apple::parse_link(input) {
@@ -961,6 +961,6 @@ mod tests {
 		let http = reqwest::Client::new();
 		let cfg = Config::default();
 		assert_eq!(resolve("  ", &cfg, &http, Lang::Fr).await.unwrap_err(), "donne un lien ou une recherche.");
-		assert_eq!(resolve("  ", &cfg, &http, Lang::En).await.unwrap_err(), "give a link or a search.");
+		assert_eq!(resolve("  ", &cfg, &http, Lang::En).await.unwrap_err(), "enter a link or search terms.");
 	}
 }

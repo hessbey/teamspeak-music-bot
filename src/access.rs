@@ -36,17 +36,17 @@ const MAX_ENDED: usize = 1000;
 pub const OWNER_NAME: &str = "Administrateur";
 
 pub fn msg_admin_only(l: Lang) -> &'static str {
-	tr!(l, en: "Only for the bot administrators.", fr: "Réservé aux administrateurs du bot.")
+	tr!(l, en: "Reserved for bot administrators.", fr: "Réservé aux administrateurs du bot.")
 }
 
 pub fn msg_owner_only(l: Lang) -> &'static str {
-	tr!(l, en: "Only for the administrator password login.", fr: "Réservé à la connexion par mot de passe administrateur.")
+	tr!(l, en: "Reserved for the administrator password login.", fr: "Réservé à la connexion par mot de passe administrateur.")
 }
 
 /// Settings refused to a member: says where their identifier must be listed.
 pub fn msg_settings_member(l: Lang) -> &'static str {
 	tr!(l,
-		en: "Only for the bot administrators: your identifier must be listed in Settings › Chat and commands › Administrators.",
+		en: "Reserved for bot administrators: your identifier must be listed in Settings › Chat and commands › Administrators.",
 		fr: "Réservé aux administrateurs du bot : ton identifiant doit figurer dans Réglages › Chat et commandes › Administrateurs.",
 	)
 }
@@ -134,7 +134,7 @@ pub fn settings_refusal(bot: &BotConfig, uid: &str, l: Lang) -> WebError {
 	if bot.admins.is_empty() {
 		WebError::forbidden(tr!(l,
 			en: format!(
-				"The administrator list is empty: everyone can use the commands, but the settings stay reserved to the administrator password login. To open them through TeamSpeak, add your identifier ({}) in Settings › Chat and commands › Administrators, from a password login.",
+				"The administrator list is empty: everyone can use the commands, but the settings stay reserved for the administrator password login. To open them through TeamSpeak, add your identifier ({}) in Settings › Chat and commands › Administrators, from a password login.",
 				uid
 			),
 			fr: format!(

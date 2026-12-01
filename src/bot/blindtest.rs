@@ -219,7 +219,7 @@ pub(super) fn blind_command_reply(cmd: &str, brief: &Brief, waiting: usize, l: L
 	} else if CMD_QUEUE.contains(&cmd) {
 		Some(tr!(l,
 			en: format!(
-				"Blind test running ({}): {} {} will resume afterwards.",
+				"Blind test running ({}): {} queued {} will play afterwards.",
 				stage,
 				waiting,
 				l.plural(waiting as u64, "track", "tracks")
@@ -256,8 +256,8 @@ mod tests {
 			"[color=orange]Blind test running[/color]: the game is run from the dashboard (Blind test page)."
 		);
 		assert_eq!(reply(CMD_NP[0], 0), "Blind test running: round 3/10. Answer on the dashboard (Blind test page).");
-		assert_eq!(reply(CMD_QUEUE[0], 12), "Blind test running (round 3/10): 12 tracks will resume afterwards.");
-		assert_eq!(reply(CMD_QUEUE[0], 1), "Blind test running (round 3/10): 1 track will resume afterwards.");
+		assert_eq!(reply(CMD_QUEUE[0], 12), "Blind test running (round 3/10): 12 queued tracks will play afterwards.");
+		assert_eq!(reply(CMD_QUEUE[0], 1), "Blind test running (round 3/10): 1 queued track will play afterwards.");
 		assert_eq!(reply(CMD_LYRICS[0], 0), "No lyrics during a blind test.");
 		let lobby = blind_command_reply(CMD_PLAY[0], &brief("lobby", 0), 0, Lang::En).unwrap();
 		assert_eq!(lobby, "[color=orange]Blind test running[/color] (lobby): requests will resume after the game.");

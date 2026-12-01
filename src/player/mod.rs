@@ -1170,7 +1170,7 @@ impl Player {
 		match &self.current {
 			Some(t) => {
 				let state = state_label(self.paused, l);
-				let (title, by) = (t.display(), escape(&t.requested_by));
+				let (title, by) = (t.display(), escape(crate::i18n::shown_name(&t.requested_by, l)));
 				out.push_str(&tr!(l,
 					en: format!("[b]{}:[/b] {} — requested by {}\n", state, title, by),
 					fr: format!("[b]{} :[/b] {} — demandé par {}\n", state, title, by),

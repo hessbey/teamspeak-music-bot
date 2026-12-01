@@ -160,7 +160,7 @@ pub(super) async fn action(State(st): State<St>, headers: HeaderMap, JsonBody(a)
 			if query.is_empty() || query.len() > 2000 {
 				return json_err(
 					StatusCode::BAD_REQUEST,
-					tr!(me.lang, en: "Give a link or a search.", fr: "Donne un lien ou une recherche."),
+					tr!(me.lang, en: "Enter a link or search terms.", fr: "Donne un lien ou une recherche."),
 				);
 			}
 			let cfg = st.cfg.read().unwrap().clone();

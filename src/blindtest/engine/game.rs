@@ -429,7 +429,7 @@ impl Game {
 		text.push('.');
 		if let Some(&(i, _)) = standings_order(&self.players).first().filter(|(i, _)| self.players[*i].score > 0) {
 			let p = &self.players[i];
-			let (name, points) = (escape(&p.name), fmt_points(p.score, l));
+			let (name, points) = (escape(shown_name(&p.name, l)), fmt_points(p.score, l));
 			text.push_str(&tr!(l,
 				en: format!(" Leading: {} ({} pts).", name, points),
 				fr: format!(" En tête : {} ({} pts).", name, points),

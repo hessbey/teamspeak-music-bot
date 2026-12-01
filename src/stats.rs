@@ -386,7 +386,7 @@ pub fn chat_summary(v: &StatsView, prefix: &str, l: Lang) -> String {
 	let tracks = |n: u64| l.plural(n, "track", "tracks");
 	let mut out = tr!(l,
 		en: format!(
-			"[b]Statistics[/b] — all time: {} {} played, {} of listening.\n[b]Last {} days:[/b] {} {}, {}, {} skipped.",
+			"[b]Statistics[/b] — all time: {} {} played, {} listened.\n[b]Last {} days:[/b] {} {}, {}, {} skipped.",
 			v.all_time.plays,
 			tracks(v.all_time.plays),
 			fmt_hours(v.all_time.listened_secs, l),
@@ -415,7 +415,7 @@ pub fn chat_summary(v: &StatsView, prefix: &str, l: Lang) -> String {
 	if let Some(u) = v.users.first().filter(|u| u.listened_secs > 0) {
 		let (name, time) = (escape(&u.name), fmt_hours(u.listened_secs, l));
 		out.push_str(&tr!(l,
-			en: format!("\n[b]Top listener:[/b] {} ({} of listening, {} {} heard)", name, time, u.tracks_heard, tracks(u.tracks_heard)),
+			en: format!("\n[b]Top listener:[/b] {} ({} listened, {} {} heard)", name, time, u.tracks_heard, tracks(u.tracks_heard)),
 			fr: format!("\n[b]Plus grand auditeur :[/b] {} ({} d'écoute, {} titre(s) entendu(s))", name, time, u.tracks_heard),
 		));
 	}
@@ -523,7 +523,7 @@ mod tests {
 		assert!(text.contains("Plus grand auditeur :[/b] Merlin (7 min d'écoute, 4 titre(s)"), "{}", text);
 		assert!(text.contains("Plus gros DJ :[/b] Arthur (2 titre(s)"), "{}", text);
 		let en = chat_summary(&v, "!", crate::i18n::Lang::En);
-		assert!(en.contains("Top listener:[/b] Merlin (7 min of listening, 4 tracks heard)"), "{}", en);
+		assert!(en.contains("Top listener:[/b] Merlin (7 min listened, 4 tracks heard)"), "{}", en);
 		assert!(en.contains("Top DJ:[/b] Arthur (2 tracks requested"), "{}", en);
 	}
 
@@ -642,7 +642,7 @@ mod tests {
 		let v = compute(&entries, now, 30);
 		let en = chat_summary(&v, "!", Lang::En);
 		assert_english(&en);
-		assert!(en.starts_with("[b]Statistics[/b] — all time: 2 tracks played, 1 h 3 min of listening."), "{}", en);
+		assert!(en.starts_with("[b]Statistics[/b] — all time: 2 tracks played, 1 h 3 min listened."), "{}", en);
 		assert!(en.contains("[b]Last 30 days:[/b] 2 tracks, 1 h 3 min, 1 skipped."), "{}", en);
 		let fr = chat_summary(&v, "!", Lang::Fr);
 		assert!(fr.starts_with("[b]Statistiques[/b] — depuis le début : 2 titre(s) joué(s), 1 h 03 d'écoute."), "{}", fr);

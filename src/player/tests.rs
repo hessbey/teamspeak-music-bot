@@ -684,6 +684,19 @@ async fn queue_text_in_both_languages() {
 	assert!(fr.contains("… et 1 autre(s).\n🔁 Répétition de la file activée."), "{}", fr);
 }
 
+/// The stored dashboard requester ("Tableau de bord") is shown translated in English and
+/// unchanged in French.
+#[tokio::test]
+async fn queue_text_translates_the_dashboard_requester() {
+	let mut p = new_player();
+	playing(&mut p, crate::stats::DASHBOARD_REQUESTER);
+	assert_eq!(p.queue_text(15), "[b]▶ En cours :[/b] Titre (3:20) — demandé par Tableau de bord\nLa file d'attente est vide.");
+	p.set_lang(Lang::En);
+	let en = p.queue_text(15);
+	assert_eq!(en, "[b]▶ Playing:[/b] Titre (3:20) — requested by Dashboard\nThe queue is empty.");
+	crate::i18n::tests::assert_english(&en.replace("Titre", "Song"));
+}
+
 #[tokio::test]
 async fn announcements_follow_the_bot_language() {
 	let mut p = new_player();

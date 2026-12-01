@@ -78,11 +78,13 @@ pub(super) fn ordinal(rank: u32, l: Lang) -> String {
 
 /// Answer to a player who joined or kept their nickname.
 pub(super) fn playing_as(name: &str, l: Lang) -> String {
+	let name = shown_name(name, l);
 	tr!(l, en: format!("You are playing as \"{}\".", name), fr: format!("Tu joues sous le nom « {} ».", name))
 }
 
 /// Game feed line when someone skips a round.
 pub(super) fn round_skipped_by(name: &str, l: Lang) -> String {
+	let name = shown_name(name, l);
 	tr!(l, en: format!("Round skipped by {}.", name), fr: format!("Manche passée par {}.", name))
 }
 

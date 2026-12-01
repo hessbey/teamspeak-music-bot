@@ -136,14 +136,29 @@ impl Settings {
 	}
 }
 
+/// Whether the bot already ran with this configuration before this start: config.toml exists,
+/// or the data directory (next to the identity file) holds a file an earlier version wrote:
+/// settings.json, the identity file (created on every start, so an install configured only with
+/// environment variables has it even without config.toml or settings.json), the listening
+/// history or the playlist library. Checked before startup creates any of them.
+pub fn is_existing_install(config_file: &Path, identity_file: &Path) -> bool {
+	let dir = identity_file.parent().unwrap_or_else(|| Path::new(""));
+	config_file.exists()
+		|| path_for(identity_file).exists()
+		|| identity_file.exists()
+		|| dir.join("history.jsonl").exists()
+		|| dir.join("library.json").exists()
+}
+
 /// Language of an install where neither config.toml nor settings.json sets one.
 ///
-/// Rule: an install that already existed before the language setting (a `settings.json` or a
-/// `config.toml` file is present) keeps French, the only language it ever spoke; a new install
-/// (neither file) starts in English. Startup saves the result in settings.json right away, so the
-/// choice never changes on its own afterwards (settings.json exists from then on).
-pub fn initial_language(had_config_file: bool, had_settings_file: bool) -> Lang {
-	if had_config_file || had_settings_file {
+/// Rule: an install that already existed before the language setting (see
+/// [`is_existing_install`]: config.toml, settings.json, the identity file or another data file is
+/// present) keeps French, the only language it ever spoke; a new install (none of them) starts in
+/// English. Startup saves the result in settings.json right away, so the choice never changes on
+/// its own afterwards (settings.json exists from then on).
+pub fn initial_language(existing_install: bool) -> Lang {
+	if existing_install {
 		Lang::Fr
 	} else {
 		Lang::En
@@ -155,11 +170,11 @@ impl Settings {
 	/// settings.json (without environment variables). When neither sets a language, it is chosen
 	/// with `initial_language` and recorded in `self.language`; returns `true` when the settings
 	/// must then be saved.
-	pub fn resolve_language(&mut self, stored: &Config, had_config_file: bool, had_settings_file: bool) -> bool {
+	pub fn resolve_language(&mut self, stored: &Config, existing_install: bool) -> bool {
 		if stored.bot.language.is_some() {
 			return false;
 		}
-		self.language = Some(initial_language(had_config_file, had_settings_file));
+		self.language = Some(initial_language(existing_install));
 		true
 	}
 }
@@ -266,12 +281,31 @@ mod tests {
 
 	#[test]
 	fn initial_language_rule() {
-		// New install: English.
-		assert_eq!(initial_language(false, false), Lang::En);
-		// Existing install (either file present): French, as before the setting existed.
-		assert_eq!(initial_language(true, false), Lang::Fr);
-		assert_eq!(initial_language(false, true), Lang::Fr);
-		assert_eq!(initial_language(true, true), Lang::Fr);
+		// New install: English. Existing install: French, as before the setting existed.
+		assert_eq!(initial_language(false), Lang::En);
+		assert_eq!(initial_language(true), Lang::Fr);
+	}
+
+	#[test]
+	fn existing_install_detection() {
+		let dir = std::env::temp_dir().join(format!("install-test-{}", crate::auth::random_token()));
+		std::fs::create_dir_all(&dir).unwrap();
+		let (config, identity) = (dir.join("config.toml"), dir.join("data").join("identity.json"));
+		std::fs::create_dir_all(identity.parent().unwrap()).unwrap();
+		// Empty data directory, no config.toml: new install.
+		assert!(!is_existing_install(&config, &identity));
+		// Each file an earlier version left behind marks an existing install. The identity file
+		// alone is what an install configured only with environment variables has.
+		let data = identity.parent().unwrap();
+		for file in
+			[config.clone(), data.join("settings.json"), identity.clone(), data.join("history.jsonl"), data.join("library.json")]
+		{
+			std::fs::write(&file, "{}").unwrap();
+			assert!(is_existing_install(&config, &identity), "{}", file.display());
+			std::fs::remove_file(&file).unwrap();
+		}
+		assert!(!is_existing_install(&config, &identity));
+		let _ = std::fs::remove_dir_all(&dir);
 	}
 
 	#[test]
@@ -280,7 +314,7 @@ mod tests {
 		// Existing settings.json without a language: French, recorded.
 		let mut s: Settings = serde_json::from_str(r#"{"volume":40}"#).unwrap();
 		let stored = Config::compose_without_env(&base, &s);
-		assert!(s.resolve_language(&stored, false, true));
+		assert!(s.resolve_language(&stored, true));
 		assert_eq!(s.language, Some(Lang::Fr));
 		let text = serde_json::to_string(&s).unwrap();
 		assert!(text.contains(r#""language":"fr""#), "{}", text);
@@ -288,15 +322,15 @@ mod tests {
 		let mut back: Settings = serde_json::from_str(&text).unwrap();
 		let stored = Config::compose_without_env(&base, &back);
 		assert_eq!(stored.lang(), Lang::Fr);
-		assert!(!back.resolve_language(&stored, false, true));
+		assert!(!back.resolve_language(&stored, true));
 		// New install: English, recorded too (settings.json will exist on the next start).
 		let mut fresh = Settings::default();
-		assert!(fresh.resolve_language(&Config::compose_without_env(&base, &fresh), false, false));
+		assert!(fresh.resolve_language(&Config::compose_without_env(&base, &fresh), false));
 		assert_eq!(fresh.language, Some(Lang::En));
 		// A language in config.toml wins and nothing is written.
 		let toml_fr: Config = toml::from_str("[bot]\nlanguage = \"fr\"").unwrap();
 		let mut s = Settings::default();
-		assert!(!s.resolve_language(&Config::compose_without_env(&toml_fr, &s), true, false));
+		assert!(!s.resolve_language(&Config::compose_without_env(&toml_fr, &s), true));
 		assert_eq!(s.language, None);
 	}
 

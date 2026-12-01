@@ -63,10 +63,10 @@ async fn main() -> Result<()> {
 	}
 
 	tracing::info!("teamspeak-music-bot version {}", env!("CARGO_PKG_VERSION"));
-	let had_config_file = config_path.exists();
 	let base = config::Config::load_file(&config_path)?;
 	let settings_path = settings::path_for(&base.server.identity_file);
-	let had_settings_file = settings_path.exists();
+	// Before anything is created in the data directory (see `settings::initial_language`).
+	let existing_install = settings::is_existing_install(&config_path, &base.server.identity_file);
 	let mut layer = settings::load(&settings_path);
 	let mut cfg = match config::Config::compose(&base, &layer) {
 		Ok(c) => c,
@@ -107,7 +107,7 @@ async fn main() -> Result<()> {
 	layer.capture(&stored, &base);
 	// No language set anywhere yet: English for a new install, French for an existing one (see
 	// `settings::initial_language`). Saved below, once the data directory exists.
-	let save_language = layer.resolve_language(&stored, had_config_file, had_settings_file);
+	let save_language = layer.resolve_language(&stored, existing_install);
 	if save_language {
 		cfg.bot.language = layer.language;
 	}

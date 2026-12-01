@@ -106,6 +106,21 @@ macro_rules! tr {
 	};
 }
 
+/// Display name of a stored name in `l`. Two names are stored in French whatever the language
+/// (history, records and game players depend on them staying the same): the requester of what
+/// is started from the dashboard (`stats::DASHBOARD_REQUESTER`) and the name of a password
+/// session (`access::OWNER_NAME`). They are translated only when shown; every other name (a
+/// TeamSpeak nickname, a blind test nickname) is returned unchanged.
+pub fn shown_name(name: &str, l: Lang) -> &str {
+	if name == crate::stats::DASHBOARD_REQUESTER {
+		tr!(l, en: "Dashboard", fr: crate::stats::DASHBOARD_REQUESTER)
+	} else if name == crate::access::OWNER_NAME {
+		tr!(l, en: "Administrator", fr: crate::access::OWNER_NAME)
+	} else {
+		name
+	}
+}
+
 #[cfg(test)]
 pub mod tests {
 	use super::*;
@@ -184,6 +199,16 @@ pub mod tests {
 		assert_eq!(Lang::Fr.plural(2, "titre", "titres"), "titres");
 		assert_eq!(tr!(Lang::En, en: "Hello", fr: "Bonjour"), "Hello");
 		assert_eq!(tr!(Lang::Fr, en: format!("{} tracks", 2), fr: format!("{} titres", 2)), "2 titres");
+	}
+
+	#[test]
+	fn stored_names_are_translated_when_shown() {
+		assert_eq!(shown_name(crate::stats::DASHBOARD_REQUESTER, Lang::En), "Dashboard");
+		assert_eq!(shown_name(crate::stats::DASHBOARD_REQUESTER, Lang::Fr), "Tableau de bord");
+		assert_eq!(shown_name(crate::access::OWNER_NAME, Lang::En), "Administrator");
+		assert_eq!(shown_name(crate::access::OWNER_NAME, Lang::Fr), "Administrateur");
+		assert_eq!(shown_name("Arthur", Lang::En), "Arthur");
+		assert_eq!(shown_name("Arthur", Lang::Fr), "Arthur");
 	}
 
 	#[test]

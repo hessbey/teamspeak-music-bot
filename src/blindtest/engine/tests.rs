@@ -962,3 +962,46 @@ fn english_endings() {
 	let feed: Vec<String> = t.poll(&arthur()).feed.into_iter().map(|f| f.text).collect();
 	assert_eq!(feed, ["Partie lancée par Arthur.", "Merlin joined the game."]);
 }
+
+/// A game started, skipped and stopped by a password session (stored name
+/// `access::OWNER_NAME`): its name is translated in English texts, unchanged in French.
+#[test]
+fn owner_name_is_shown_translated() {
+	use crate::access::OWNER_NAME;
+	use crate::i18n::tests::assert_english;
+	let owner = PlayerKey::Session("owner-session".into());
+	let owner_actor = Actor { key: owner.clone(), name: OWNER_NAME.into(), is_admin: true, is_owner: true };
+	for l in [Lang::En, Lang::Fr] {
+		let mut t = T::new();
+		t.e.set_lang(l);
+		let pool = (0..10).map(candidate).collect();
+		let (now, wall) = (t.now, t.wall());
+		let start = Launcher { key: owner.clone(), name: OWNER_NAME.into() };
+		let (_, fx) = t.e.start(settings(3, 60), pool, start, now, wall, l).unwrap();
+		t.fx.extend(fx);
+		t.e.skip(&owner_actor, &SkipAt::default(), now, wall, l).unwrap();
+		t.until("round", std::slice::from_ref(&owner));
+		t.run(30_000, std::slice::from_ref(&owner));
+		let feed: Vec<String> = t.poll(&owner).feed.into_iter().map(|f| f.text).collect();
+		let (now, wall) = (t.now, t.wall());
+		let fx = t.e.stop(&owner_actor, now, wall, l).unwrap();
+		t.fx.extend(fx);
+		let says = t.says();
+		let reason = t.poll(&owner).last_result.unwrap().reason.unwrap();
+		match l {
+			Lang::En => {
+				assert!(says[0].contains("started by Administrator."), "{}", says[0]);
+				assert_eq!(feed[..2], ["Game started by Administrator.", "Administrator started the game."]);
+				assert_eq!(reason, "Game stopped by Administrator.");
+				for text in says.iter().chain(&feed).chain([&reason]) {
+					assert_english(text);
+				}
+			}
+			Lang::Fr => {
+				assert!(says[0].contains("lancé par Administrateur."), "{}", says[0]);
+				assert_eq!(feed[..2], ["Partie lancée par Administrateur.", "Administrateur lance la partie."]);
+				assert_eq!(reason, "Partie arrêtée par Administrateur.");
+			}
+		}
+	}
+}
