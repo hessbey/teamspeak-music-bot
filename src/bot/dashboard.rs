@@ -196,7 +196,7 @@ impl Bot {
 				}
 				if shuffle {
 					use rand::seq::SliceRandom;
-					tracks.shuffle(&mut rand::thread_rng());
+					tracks.shuffle(&mut rand::rng());
 				}
 				if mode == crate::web::PlayMode::Replace {
 					self.player.stop();

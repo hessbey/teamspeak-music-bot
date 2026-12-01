@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rand::Rng;
+use rand::RngExt;
 use serde_json::Value;
 
 use super::engine::Candidate;
@@ -78,7 +78,7 @@ fn percent(d: i64, percent: i64) -> i64 {
 
 /// Excerpt start in a track of `d` seconds for `l` seconds of play: between 15 % and 70 % of
 /// the track, at least 15 s after the start, and the excerpt ends at least 10 s before the end.
-pub fn excerpt_start(d: u64, l: u64, rng: &mut impl Rng) -> u64 {
+pub fn excerpt_start(d: u64, l: u64, rng: &mut impl RngExt) -> u64 {
 	let (d, l) = (d as i64, l as i64);
 	let lo = 15.max(percent(d, 15));
 	let hi = percent(d, 70).min(d - l - 10);
@@ -86,7 +86,7 @@ pub fn excerpt_start(d: u64, l: u64, rng: &mut impl Rng) -> u64 {
 	if hi < lo {
 		return lo.max(0) as u64;
 	}
-	rng.gen_range(lo..=hi) as u64
+	rng.random_range(lo..=hi) as u64
 }
 
 /// Link and info of the media to play.
@@ -165,7 +165,7 @@ pub async fn prepare(
 	let answer = meta::answer_for(info, details.as_ref()).ok_or("titre inexploitable")?;
 	let d = media_duration(details.as_ref(), media.soundcloud_duration, info.duration);
 	let d = usable_duration(d, details.as_ref().is_some_and(|x| x.is_live), l)?;
-	let start = excerpt_start(d, l, &mut rand::thread_rng());
+	let start = excerpt_start(d, l, &mut rand::rng());
 	let info_json = match &media.json {
 		Some(json) => {
 			let path = info_json_path(&tmp_dir, game, slot);
@@ -195,7 +195,7 @@ mod tests {
 	use super::*;
 
 	fn check(d: u64, l: u64) {
-		let mut rng = rand::thread_rng();
+		let mut rng = rand::rng();
 		let (lo, hi) = (15.max((d * 15 + 50) / 100), ((d * 70 + 50) / 100).min(d - l - 10));
 		for _ in 0..500 {
 			let s = excerpt_start(d, l, &mut rng);
@@ -215,7 +215,7 @@ mod tests {
 		check(200, 35);
 		check(900, 13);
 		// D = 200 s, L = 35 s: start between 30 and 140 s.
-		let mut rng = rand::thread_rng();
+		let mut rng = rand::rng();
 		let all: Vec<u64> = (0..2000).map(|_| excerpt_start(200, 35, &mut rng)).collect();
 		assert_eq!((*all.iter().min().unwrap(), *all.iter().max().unwrap()), (30, 140));
 	}

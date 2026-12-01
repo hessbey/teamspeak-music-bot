@@ -111,7 +111,7 @@ pub(super) fn draw_pool(
 			}
 		}
 	}
-	pool.shuffle(&mut rand::thread_rng());
+	pool.shuffle(&mut rand::rng());
 	let fresh: Vec<Candidate> = pool.iter().filter(|c| !recent.contains(&c.key)).cloned().collect();
 	if fresh.len() >= rounds as usize + 5 {
 		pool = fresh;

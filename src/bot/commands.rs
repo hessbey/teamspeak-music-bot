@@ -461,7 +461,7 @@ impl Bot {
 					let mut tracks = p.tracks.clone();
 					if shuffle {
 						use rand::seq::SliceRandom;
-						tracks.shuffle(&mut rand::thread_rng());
+						tracks.shuffle(&mut rand::rng());
 					}
 					let res = Resolved { tracks, collection: Some(p.name.clone()), truncated: false };
 					if let Some(msg) = self.add_tracks(res, from_name, notify, false) {

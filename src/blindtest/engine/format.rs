@@ -3,9 +3,9 @@
 use super::*;
 
 pub(super) fn random_hex(n: usize) -> String {
-	use rand::Rng;
-	let mut rng = rand::thread_rng();
-	(0..n).map(|_| char::from_digit(rng.gen_range(0..16), 16).unwrap()).collect()
+	use rand::RngExt;
+	let mut rng = rand::rng();
+	(0..n).map(|_| char::from_digit(rng.random_range(0..16), 16).unwrap()).collect()
 }
 
 /// Unix milliseconds of the instant `t`, given `wall` for `now`.

@@ -603,7 +603,7 @@ impl Player {
 		if self.blind {
 			return;
 		}
-		self.queue.make_contiguous().shuffle(&mut rand::thread_rng());
+		self.queue.make_contiguous().shuffle(&mut rand::rng());
 		self.sync_preload();
 	}
 
