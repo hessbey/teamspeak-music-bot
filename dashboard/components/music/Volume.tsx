@@ -4,7 +4,9 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 
 import { useBot } from '@/lib/bot';
+import { useLang } from '@/lib/i18n';
 import { Icon } from './icons';
+import { messages } from './messages';
 import styles from './NowPlaying.module.css';
 
 const SEND_DELAY = 260;
@@ -12,6 +14,7 @@ const SEND_DELAY = 260;
 /** `denied`: why the volume cannot be changed (slider disabled), or null. */
 export default function Volume({ volume, max, denied = null }: { volume: number; max: number; denied?: string | null }) {
   const { act } = useBot();
+  const t = messages[useLang().lang].volume;
   const id = useId();
   const [value, setValue] = useState(volume);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -70,11 +73,11 @@ export default function Volume({ volume, max, denied = null }: { volume: number;
   }
 
   const ratio = max > 0 ? value / max : 0;
-  const muteLabel = value > 0 ? 'Couper le son' : 'Rétablir le son';
+  const muteLabel = value > 0 ? t.mute : t.unmute;
   return (
     <div className={styles.volume} title={denied ?? undefined}>
       <span id={`${id}-l`} className={styles.setLabel}>
-        Volume
+        {t.label}
       </span>
       <div className={styles.volRow}>
         <button
@@ -97,7 +100,7 @@ export default function Volume({ volume, max, denied = null }: { volume: number;
           onChange={(e) => change(Number(e.target.value))}
           disabled={!!denied}
           aria-labelledby={`${id}-l`}
-          aria-valuetext={`${value} %`}
+          aria-valuetext={t.value(value)}
           style={{ '--ratio': ratio } as CSSProperties}
         />
         <output className={styles.volValue} aria-hidden="true">

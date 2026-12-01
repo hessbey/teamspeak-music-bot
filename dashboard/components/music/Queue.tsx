@@ -1,9 +1,9 @@
-// "File d'attente" card: numbered list, reordering by drag and drop (framer-motion's Reorder,
+// Queue card: numbered list, reordering by drag and drop (framer-motion's Reorder,
 // handle), with the keyboard (Space + arrows) or with the move up/down buttons.
 // Stepped movements (staircase easing curves), with no spring or scaling.
 //
 // Performance: the bot sends up to 300 tracks, refreshed every second. The list only shows the
-// first 50 ("Afficher 50 de plus" button), in a height-limited area, and it is only rendered
+// first 50 ("Show 50 more" button), in a height-limited area, and it is only rendered
 // again if the order or content of the tracks actually changes.
 import { AnimatePresence, Reorder, motion, useDragControls } from 'framer-motion';
 import {
@@ -21,12 +21,15 @@ import {
 import { api, safeHref } from '@/lib/api';
 import { useBot } from '@/lib/bot';
 import { hiddenQueueText, QUEUE_SET_ASIDE } from '@/components/access';
-import { fmtDuration, fmtHours, plural } from '@/lib/format';
+import { fmtDuration } from '@/lib/format';
+import { commonMessages, fmtDate, fmtHours, fmtNumber, useLang } from '@/lib/i18n';
 import { disabledReason } from '@/lib/perm';
 import type { Snapshot, TrackView } from '@/lib/types';
 import { ConfirmDialog, PromptDialog } from './Dialog';
 import { Icon } from './icons';
+import { messages as musicMessages } from './messages';
 import { STEPS_3, STEPS_4, useMotionPrefs } from './motion';
+import { messages } from './queue.messages';
 import styles from './Queue.module.css';
 
 /** Number of tracks shown at once. */
@@ -86,11 +89,15 @@ function useStableTracks(queue: TrackView[]): Map<number, TrackView> {
   }, [queue]);
 }
 
-const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
-const dayFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long' });
+const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+const DAY: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' };
 
 export default function Queue({ state }: { state: Snapshot }) {
   const { act, toast } = useBot();
+  const { lang } = useLang();
+  const t = messages[lang];
+  const tRef = useRef(t);
+  tRef.current = t;
   const actRef = useRef(act);
   actRef.current = act;
   const { rich, still } = useMotionPrefs();
@@ -166,10 +173,10 @@ export default function Queue({ state }: { state: Snapshot }) {
 
   const announceMove = useCallback(
     (id: number, to: number) => {
-      const t = byIdRef.current.get(id);
-      if (!t) return;
+      const track = byIdRef.current.get(id);
+      if (!track) return;
       const total = Math.max(totalRef.current, orderRef.current.length);
-      announce(`« ${t.title} » déplacé en position ${to + 1} sur ${total}.`);
+      announce(tRef.current.moved(track.title, to + 1, total));
     },
     [announce],
   );
@@ -348,7 +355,7 @@ export default function Queue({ state }: { state: Snapshot }) {
       const title = byIdRef.current.get(id)?.title;
       setOrder(rest);
       holdUntil.current = Date.now() + 1500;
-      if (title) announce(`« ${title} » retiré de la file.`);
+      if (title) announce(tRef.current.removed(title));
       // Focus on the next (or previous) row so as not to lose it.
       requestAnimationFrame(() => {
         const target = rest[Math.min(idx, rest.length - 1)];
@@ -373,10 +380,10 @@ export default function Queue({ state }: { state: Snapshot }) {
   async function saveAsPlaylist(name: string) {
     try {
       const r = await api.saveQueueAsPlaylist(name);
-      toast(r.message ?? 'Playlist enregistrée.');
+      toast(r.message ?? t.saved);
       return true;
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erreur', true);
+      toast(e instanceof Error ? e.message : commonMessages[lang].error, true);
       return false;
     }
   }
@@ -398,7 +405,7 @@ export default function Queue({ state }: { state: Snapshot }) {
     !state.paused &&
     state.connected &&
     (!state.current || state.current.duration != null)
-      ? timeFmt.format(new Date(Date.now() + (remainingCurrent + state.queue_duration) * 1000))
+      ? fmtDate(lang, Date.now() / 1000 + remainingCurrent + state.queue_duration, TIME)
       : null;
   const hasAny = state.queue_len > 0 || !!state.current;
 
@@ -413,13 +420,13 @@ export default function Queue({ state }: { state: Snapshot }) {
     <section className={`card ${styles.card}`} aria-labelledby={`${uid}-t`}>
       <div className={styles.head}>
         <h2 id={`${uid}-t`} className={`card-title ${styles.title}`}>
-          File d&apos;attente
+          {t.title}
           {state.queue_len > 0 && (
             <>
               <span className={`px-chip px-chip--danger ${styles.count}`} aria-hidden="true">
-                {state.queue_len.toLocaleString('fr-FR')}
+                {fmtNumber(lang, state.queue_len)}
               </span>
-              <span className="visually-hidden"> ({plural(state.queue_len, 'titre', 'titres')})</span>
+              <span className="visually-hidden">{t.countHidden(state.queue_len)}</span>
             </>
           )}
         </h2>
@@ -432,7 +439,7 @@ export default function Queue({ state }: { state: Snapshot }) {
             title={saveDenied ?? undefined}
           >
             <Icon name="coffre" />
-            Enregistrer comme playlist
+            {t.saveAs}
           </button>
           <button
             type="button"
@@ -442,7 +449,7 @@ export default function Queue({ state }: { state: Snapshot }) {
             title={clearDenied ?? undefined}
           >
             <Icon name="poubelle" />
-            Vider
+            {t.clear}
           </button>
         </div>
       </div>
@@ -451,20 +458,16 @@ export default function Queue({ state }: { state: Snapshot }) {
         <p className={styles.summary}>
           <Icon name="sablier" size="s" />
           <span>
-            {plural(state.queue_len, 'titre', 'titres')} ·{' '}
-            {state.queue_duration > 0 ? fmtHours(state.queue_duration) : 'durée inconnue'}
-            {unknown > 0 && state.queue_duration > 0 && (
-              <> (+ {plural(unknown, 'durée inconnue', 'durées inconnues')})</>
-            )}
-            {endsAt && <> · fin vers {endsAt}</>}
+            {t.tracks(state.queue_len)} ·{' '}
+            {state.queue_duration > 0 ? fmtHours(lang, state.queue_duration) : t.unknownDuration}
+            {unknown > 0 && state.queue_duration > 0 && t.unknownExtra(unknown)}
+            {endsAt && t.endsAt(endsAt)}
           </span>
         </p>
       )}
 
       <p id={`${uid}-aide`} className="visually-hidden">
-        {locked
-          ? `File en lecture seule : ${locked}`
-          : 'Glisse la poignée pour déplacer un titre, ou sélectionne une ligne puis appuie sur Espace, déplace-la avec les flèches et appuie de nouveau sur Espace. Échap annule.'}
+        {locked ? t.readOnly(locked) : t.help}
       </p>
       <p className="visually-hidden" role="status">
         {said}
@@ -474,13 +477,13 @@ export default function Queue({ state }: { state: Snapshot }) {
         <div className={styles.empty}>
           <Icon name="sablier" size="l" className={styles.emptyIcon} />
           <p className={styles.emptyTitle}>{hiddenQueueText(state.queue_len)}</p>
-          <p className="muted">Pendant le blind test, la file d&apos;attente est mise de côté et ses titres restent cachés.</p>
+          <p className="muted">{t.hiddenHint}</p>
         </div>
       ) : visible.length === 0 ? (
         <div className={styles.empty}>
           <Icon name="note" size="l" className={styles.emptyIcon} />
-          <p className={styles.emptyTitle}>La file d&apos;attente est vide.</p>
-          <p className="muted">Ajoute un titre ou lance une de tes playlists : le ménestrel attend.</p>
+          <p className={styles.emptyTitle}>{t.empty}</p>
+          <p className="muted">{t.emptyHint}</p>
         </div>
       ) : (
         <QueueList
@@ -505,7 +508,7 @@ export default function Queue({ state }: { state: Snapshot }) {
 
       {!hidden && (notShown > 0 || canShowLess) && (
         <div className={styles.moreRow}>
-          {notShown > 0 && <p className={styles.more}>… et {plural(notShown, 'autre titre', 'autres titres')}</p>}
+          {notShown > 0 && <p className={styles.more}>{t.moreTracks(notShown)}</p>}
           <div className={styles.moreBtns}>
             {canShowMore && (
               <button
@@ -513,12 +516,12 @@ export default function Queue({ state }: { state: Snapshot }) {
                 className="btn btn--small btn--ghost"
                 onClick={() => setLimit((l) => l + PAGE)}
               >
-                Afficher {Math.min(PAGE, values.length - visible.length)} de plus
+                {t.showMore(Math.min(PAGE, values.length - visible.length))}
               </button>
             )}
             {canShowLess && (
               <button type="button" className="btn btn--small btn--ghost" onClick={() => setLimit(PAGE)}>
-                N&apos;afficher que les {PAGE} premiers
+                {t.showFirst(PAGE)}
               </button>
             )}
           </div>
@@ -527,25 +530,20 @@ export default function Queue({ state }: { state: Snapshot }) {
 
       <ConfirmDialog
         open={confirmClear}
-        title="Vider la file ?"
-        message={
-          <p>
-            {plural(state.queue_len, 'titre sera retiré', 'titres seront retirés')} de la file d&apos;attente. Le titre
-            en cours continue.
-          </p>
-        }
-        confirmLabel="Vider la file"
+        title={t.clearTitle}
+        message={<p>{t.clearText(state.queue_len)}</p>}
+        confirmLabel={t.clearConfirm}
         danger
         onConfirm={() => act({ action: 'clear' })}
         onClose={() => setConfirmClear(false)}
       />
       <PromptDialog
         open={saveOpen}
-        title="Enregistrer comme playlist"
-        message={<p>Le titre en cours et toute la file d&apos;attente seront gardés dans tes playlists.</p>}
-        label="Nom de la playlist"
-        initialValue={`File du ${dayFmt.format(new Date())}`}
-        submitLabel="Enregistrer"
+        title={t.saveTitle}
+        message={<p>{t.saveText}</p>}
+        label={t.saveLabel}
+        initialValue={t.saveDefault(fmtDate(lang, Date.now() / 1000, DAY))}
+        submitLabel={t.save}
         onSubmit={saveAsPlaylist}
         onClose={() => setSaveOpen(false)}
       />
@@ -672,6 +670,9 @@ const QueueItem = memo(function QueueItem({
   onMove,
   onRemove,
 }: ItemProps) {
+  const { lang } = useLang();
+  const t = messages[lang].item;
+  const requester = musicMessages[lang].requester;
   const controls = useDragControls();
   const [lifted, setLifted] = useState(false);
   // Grabbed with the keyboard (Space): same look as during a drag.
@@ -722,18 +723,24 @@ const QueueItem = memo(function QueueItem({
         {locked ? null : grabbed ? (
           <>
             <kbd>↑</kbd>
-            <kbd>↓</kbd> déplacer · <kbd>Espace</kbd> poser · <kbd>Échap</kbd> annuler
+            <kbd>↓</kbd>
+            {t.move}
+            <kbd>{t.space}</kbd>
+            {t.drop}
+            <kbd>{t.escape}</kbd>
+            {t.cancel}
           </>
         ) : (
           <>
-            <kbd>Espace</kbd> pour déplacer
+            <kbd>{t.space}</kbd>
+            {t.toMove}
           </>
         )}
       </span>
       <span
         className={`${styles.grip} ${locked ? styles.gripOff : ''}`}
         aria-hidden="true"
-        title={locked ?? 'Glisser pour déplacer'}
+        title={locked ?? t.drag}
         onPointerDown={(e) => {
           e.preventDefault();
           if (!locked) controls.start(e);
@@ -744,7 +751,7 @@ const QueueItem = memo(function QueueItem({
       <span className={styles.num} aria-hidden="true">
         {index + 1}
       </span>
-      <span className="visually-hidden">Position {index + 1} : </span>
+      <span className="visually-hidden">{t.position(index + 1)}</span>
       <div className={styles.main}>
         {href ? (
           <a
@@ -756,7 +763,7 @@ const QueueItem = memo(function QueueItem({
             title={title}
           >
             {title}
-            <span className="visually-hidden"> (ouvre un nouvel onglet)</span>
+            <span className="visually-hidden">{t.newTab}</span>
           </a>
         ) : (
           <span className={styles.trackTitle} title={title}>
@@ -765,14 +772,14 @@ const QueueItem = memo(function QueueItem({
         )}
       </div>
       <div className={styles.meta}>
-        <span className={styles.dur} title={duration == null ? 'Durée inconnue' : undefined}>
+        <span className={styles.dur} title={duration == null ? t.unknownDuration : undefined}>
           {duration == null ? '—:—' : fmtDuration(duration)}
         </span>
-        <span className={styles.by} title={`Demandé par ${requestedBy}`}>
+        <span className={styles.by} title={t.requestedByTitle(requester(requestedBy))}>
           <Icon name="utilisateur" size="s" />
           <span className={styles.byName}>
-            <span className="visually-hidden">demandé par </span>
-            {requestedBy}
+            <span className="visually-hidden">{t.requestedBy}</span>
+            {requester(requestedBy)}
           </span>
         </span>
       </div>
@@ -783,8 +790,8 @@ const QueueItem = memo(function QueueItem({
           data-act="up"
           onClick={() => onMove(id, -1)}
           disabled={index === 0 || !!locked}
-          aria-label={`Monter « ${title} »`}
-          title={locked ?? 'Monter'}
+          aria-label={t.upLabel(title)}
+          title={locked ?? t.up}
         >
           <Icon name="haut" />
         </button>
@@ -794,8 +801,8 @@ const QueueItem = memo(function QueueItem({
           data-act="down"
           onClick={() => onMove(id, 1)}
           disabled={last || !!locked}
-          aria-label={`Descendre « ${title} »`}
-          title={locked ?? 'Descendre'}
+          aria-label={t.downLabel(title)}
+          title={locked ?? t.down}
         >
           <Icon name="bas" />
         </button>
@@ -806,8 +813,8 @@ const QueueItem = memo(function QueueItem({
         data-act="remove"
         onClick={() => onRemove(id)}
         disabled={!!locked}
-        aria-label={`Retirer « ${title} » de la file`}
-        title={locked ?? 'Retirer'}
+        aria-label={t.removeLabel(title)}
+        title={locked ?? t.remove}
       >
         <Icon name="croix" />
       </button>

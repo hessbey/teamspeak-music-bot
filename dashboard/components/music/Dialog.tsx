@@ -2,8 +2,10 @@
 // button), styled as a nailed parchment poster. Two variants: confirmation and name input.
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
+import { useLang } from '@/lib/i18n';
 import styles from './Dialog.module.css';
 import { Icon } from './icons';
+import { messages } from './messages';
 
 interface BaseProps {
   open: boolean;
@@ -77,6 +79,7 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
 }: BaseProps & { message: ReactNode; confirmLabel: string; danger?: boolean; onConfirm: () => void }) {
+  const t = messages[useLang().lang].dialog;
   const id = useId();
   return (
     <Frame open={open} title={title} onClose={onClose} titleId={`${id}-t`} describedBy={`${id}-d`}>
@@ -88,7 +91,7 @@ export function ConfirmDialog({
       </div>
       <div className={styles.actions}>
         <button type="button" className="btn btn--ghost" onClick={onClose} autoFocus>
-          Annuler
+          {t.cancel}
         </button>
         <button
           type="button"
@@ -126,6 +129,7 @@ export function PromptDialog({
   /** Returns true if the operation succeeded (the dialog then closes). */
   onSubmit: (value: string) => Promise<boolean>;
 }) {
+  const t = messages[useLang().lang].dialog;
   const id = useId();
   const [value, setValue] = useState(initialValue);
   const [busy, setBusy] = useState(false);
@@ -180,11 +184,11 @@ export function PromptDialog({
         </label>
         <div className={styles.actions}>
           <button type="button" className="btn btn--ghost" onClick={onClose}>
-            Annuler
+            {t.cancel}
           </button>
           <button type="submit" className="btn btn--primary" disabled={busy || !value.trim()}>
             {busy && <Icon name="sablier" className={styles.wait} />}
-            {busy ? 'Enregistrement…' : submitLabel}
+            {busy ? t.saving : submitLabel}
           </button>
         </div>
       </form>

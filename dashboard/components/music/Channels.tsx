@@ -3,11 +3,12 @@
 import { useId, useMemo, useState, type CSSProperties } from 'react';
 
 import { useBot } from '@/lib/bot';
-import { plural } from '@/lib/format';
+import { LOCALES, useLang } from '@/lib/i18n';
 import { canJoinChannel, joinChannelReason } from '@/lib/perm';
 import type { ChannelView, Snapshot } from '@/lib/types';
 import styles from './Channels.module.css';
 import { Icon } from './icons';
+import { messages } from './messages';
 
 // Colours of the initial tokens (art style palette, light text always readable on top).
 const TINCTURES = [
@@ -56,6 +57,8 @@ function treeLines(channels: ChannelView[]): TreeLines[] {
 
 export default function Channels({ state }: { state: Snapshot }) {
   const { act } = useBot();
+  const { lang } = useLang();
+  const t = messages[lang].channels;
   const uid = useId();
   const [joining, setJoining] = useState<number | null>(null);
 
@@ -75,21 +78,21 @@ export default function Channels({ state }: { state: Snapshot }) {
   return (
     <section className="card" aria-labelledby={`${uid}-t`}>
       <h2 id={`${uid}-t`} className="card-title">
-        Canaux
+        {t.title}
       </h2>
       <p className={styles.lead}>
         {state.connected ? (
           <>
-            <strong>{state.server_name || 'Serveur TeamSpeak'}</strong> ·{' '}
-            {plural(people, 'personne connectée', 'personnes connectées')}
+            <strong>{state.server_name || t.server}</strong> ·{' '}
+            {t.online(people)}
           </>
         ) : (
-          'Le bot n’est pas connecté au serveur.'
+          t.offline
         )}
       </p>
 
       {state.channels.length === 0 ? (
-        <p className="empty">Aucun canal visible.</p>
+        <p className="empty">{t.none}</p>
       ) : (
         <ul className={styles.tree} role="list">
           {state.channels.map((c, i) => {
@@ -105,21 +108,21 @@ export default function Channels({ state }: { state: Snapshot }) {
               <span className={styles.tags}>
                 {here && (
                   <span className="px-chip px-chip--accent">
-                    <Icon name="note" size="s" /> Le bot est ici
+                    <Icon name="note" size="s" /> {t.botHere}
                   </span>
                 )}
                 {home && (
                   <span className="px-chip px-chip--muted">
-                    <Icon name="maison" size="s" /> Départ
+                    <Icon name="maison" size="s" /> {t.home}
                   </span>
                 )}
                 {you && (
                   <span className="px-chip px-chip--muted">
-                    <Icon name="utilisateur" size="s" /> Tu es ici
+                    <Icon name="utilisateur" size="s" /> {t.youHere}
                   </span>
                 )}
                 <span className={styles.countTag}>
-                  <span className="visually-hidden">{plural(others.length, 'personne', 'personnes')}</span>
+                  <span className="visually-hidden">{t.people(others.length)}</span>
                   <span aria-hidden="true">{others.length}</span>
                 </span>
               </span>
@@ -155,20 +158,20 @@ export default function Channels({ state }: { state: Snapshot }) {
                       className={`btn btn--small btn--ghost ${styles.join}`}
                       onClick={() => join(c)}
                       disabled={joining !== null || !!denied}
-                      title={denied ?? `Faire venir le bot dans « ${c.name} »`}
+                      title={denied ?? t.joinTitle(c.name)}
                     >
                       {joining === c.id ? (
                         <Icon name="sablier" className={styles.wait} />
                       ) : (
                         <Icon name="entrer" />
                       )}
-                      Venir ici
-                      <span className="visually-hidden"> : faire venir le bot dans « {c.name} »</span>
+                      {t.join}
+                      <span className="visually-hidden">{t.joinHidden(c.name)}</span>
                     </button>
                   )}
                 </div>
                 {c.users.length > 0 && (
-                  <ul className={styles.users} role="list" aria-label={`Présents dans ${c.name}`}>
+                  <ul className={styles.users} role="list" aria-label={t.present(c.name)}>
                     {c.users.map((u, i) => {
                       const bot = u === state.bot_name;
                       return (
@@ -181,11 +184,11 @@ export default function Channels({ state }: { state: Snapshot }) {
                             {bot ? (
                               <Icon name="note" size="s" />
                             ) : (
-                              (u.match(/\p{L}|\p{N}/u)?.[0] ?? '?').toLocaleUpperCase('fr-FR')
+                              (u.match(/\p{L}|\p{N}/u)?.[0] ?? '?').toLocaleUpperCase(LOCALES[lang])
                             )}
                           </span>
                           <span className={styles.userName}>{u}</span>
-                          {bot && <span className="visually-hidden"> (le bot)</span>}
+                          {bot && <span className="visually-hidden">{t.theBot}</span>}
                         </li>
                       );
                     })}

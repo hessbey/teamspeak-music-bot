@@ -35,11 +35,16 @@ test('sent position: the whole second before the line, clamped', () => {
 test('accessible name of the line', () => {
   assert.equal(clockText(83.45), '1:23');
   assert.equal(clockText(3723), '1:02:03');
-  assert.equal(seekLabel(83.45, 'Premier vers'), 'Aller à 1:23 : Premier vers');
-  assert.equal(seekLabel(18.9, '  '), 'Aller à 0:18 : pause instrumentale');
-  assert.equal(lineExcerpt(LINES[2][1]), 'Et le refrain revient encore une fois…');
-  assert.equal(lineExcerpt('a'.repeat(60)), `${'a'.repeat(40)}…`);
-  assert.equal(lineExcerpt('  Un   vers\tcourt '), 'Un vers court');
+  assert.equal(seekLabel('fr', 83.45, 'Premier vers'), 'Aller à 1:23 : Premier vers');
+  assert.equal(seekLabel('fr', 18.9, '  '), 'Aller à 0:18 : pause instrumentale');
+  assert.equal(lineExcerpt('fr', LINES[2][1]), 'Et le refrain revient encore une fois…');
+  assert.equal(lineExcerpt('fr', 'a'.repeat(60)), `${'a'.repeat(40)}…`);
+  assert.equal(lineExcerpt('fr', '  Un   vers\tcourt '), 'Un vers court');
+});
+
+test('accessible name of the line in English', () => {
+  assert.equal(seekLabel('en', 83.45, 'First verse'), 'Go to 1:23: First verse');
+  assert.equal(seekLabel('en', 18.9, '  '), 'Go to 0:18: instrumental break');
 });
 
 test('end of the wait for the target line', () => {

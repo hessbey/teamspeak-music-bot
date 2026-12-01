@@ -1,18 +1,25 @@
 // Lyrics panel for the current track (GET /api/lyrics), reloaded when the track changes while the
 // panel is open. Synced lyrics: karaoke (see Karaoke.tsx); otherwise plain text. The
-// "Grand format" button opens the lyrics in full screen, readable from afar.
+// "Large view" button opens the lyrics in full screen, readable from afar.
 // In the karaoke view (panel and full screen), clicking a line moves playback there.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { api } from '@/lib/api';
+import { useLang } from '@/lib/i18n';
 import type { Lyrics as LyricsData } from '@/lib/types';
 import type { PlayClock } from './clock';
 import { Icon } from './icons';
 import Karaoke, { type SeekControl } from './Karaoke';
+import { messages } from './lyrics.messages';
 import styles from './Lyrics.module.css';
 import { useMotionPrefs } from './motion';
 
-type Status = { kind: 'loading' } | { kind: 'ok'; data: LyricsData } | { kind: 'error'; message: string };
+/** Error: `changed` (the track changed while loading), or the bot's message (null: none). The
+ *  text is chosen at render time, in the viewer's language. */
+type Status =
+  | { kind: 'loading' }
+  | { kind: 'ok'; data: LyricsData }
+  | { kind: 'error'; changed: boolean; message: string | null };
 
 /** Lyrics already loaded. The key ties the id to the title: ids start again from zero when the
  *  bot restarts, so the id alone could point to another song. Only the latest tracks are kept (a
@@ -56,6 +63,8 @@ interface Props {
 
 export default function Lyrics({ trackId, trackTitle, id, clock, paused, seek, onClose, onFocusLost }: Props) {
   const { rich } = useMotionPrefs();
+  const { lang } = useLang();
+  const t = messages[lang].panel;
   const uid = useId();
   const key = `${trackId}:${trackTitle}`;
   const [status, setStatus] = useState<Status>(() => {
@@ -66,7 +75,7 @@ export default function Lyrics({ trackId, trackTitle, id, clock, paused, seek, o
   // The panel opens in steps; no new animation when the track changes.
   const [enter] = useState(rich);
   const panel = useRef<HTMLDivElement>(null);
-  // The "Grand format" button disappears while the next track's lyrics are loading (or if it has
+  // The "Large view" button disappears while the next track's lyrics are loading (or if it has
   // none): when the full-screen view closes, focus then returns to the close button.
   const bigBtn = useRef<HTMLButtonElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
@@ -108,10 +117,10 @@ export default function Lyrics({ trackId, trackTitle, id, clock, paused, seek, o
           if (!alive) return;
           if (got === key) setStatus({ kind: 'ok', data });
           else if (++tries < 3) retry = setTimeout(load, 1500);
-          else setStatus({ kind: 'error', message: 'Le titre vient de changer : paroles indisponibles.' });
+          else setStatus({ kind: 'error', changed: true, message: null });
         })
         .catch((e: unknown) => {
-          if (alive) setStatus({ kind: 'error', message: e instanceof Error ? e.message : 'Paroles indisponibles.' });
+          if (alive) setStatus({ kind: 'error', changed: false, message: e instanceof Error ? e.message : null });
         });
     };
     load();
@@ -125,6 +134,7 @@ export default function Lyrics({ trackId, trackTitle, id, clock, paused, seek, o
   const title = ok ? ok.title || trackTitle : trackTitle;
   const synced = ok?.synced && ok.synced.length > 0 ? ok.synced : null;
   const hasText = !!ok && (!!synced || !!ok.text);
+  const errorText = status.kind !== 'error' ? '' : status.changed ? t.changed : (status.message ?? t.unavailable);
 
   // The displayed lyrics are those of track `ok.track_id` (checked by the cache key).
   const lyricsTrack = ok?.track_id ?? null;
@@ -143,7 +153,7 @@ export default function Lyrics({ trackId, trackTitle, id, clock, paused, seek, o
         lines={synced}
         clock={clock}
         big={large}
-        label={`Paroles synchronisées de « ${title} »`}
+        label={t.syncedOf(title)}
         seek={karaokeSeek}
       />
     ) : (
@@ -151,7 +161,7 @@ export default function Lyrics({ trackId, trackTitle, id, clock, paused, seek, o
         className={`${styles.plain} ${large ? styles.plainBig : ''}`}
         tabIndex={0}
         role="region"
-        aria-label={`Paroles de « ${title} »`}
+        aria-label={t.lyricsOf(title)}
       >
         {ok?.text}
       </div>
@@ -162,14 +172,14 @@ export default function Lyrics({ trackId, trackTitle, id, clock, paused, seek, o
       <div className={styles.head}>
         <h3 id={`${uid}-t`} className={styles.kicker}>
           <Icon name="paroles" size="s" />
-          Paroles
-          {synced && <span className="px-chip px-chip--accent">Karaoké</span>}
+          {t.title}
+          {synced && <span className="px-chip px-chip--accent">{t.karaoke}</span>}
         </h3>
         <div className={styles.tools}>
           {hasText && (
             <button ref={bigBtn} type="button" className="btn btn--small" onClick={() => setBig(true)}>
               <Icon name="agrandir" />
-              Grand format
+              {t.large}
             </button>
           )}
           <button
@@ -177,8 +187,8 @@ export default function Lyrics({ trackId, trackTitle, id, clock, paused, seek, o
             type="button"
             className="btn btn--small btn--ghost btn--icon"
             onClick={onClose}
-            aria-label="Masquer les paroles"
-            title="Masquer les paroles"
+            aria-label={t.hide}
+            title={t.hide}
           >
             <Icon name="croix" />
           </button>
@@ -187,12 +197,12 @@ export default function Lyrics({ trackId, trackTitle, id, clock, paused, seek, o
 
       {status.kind === 'loading' && (
         <p className={styles.note} role="status">
-          <Icon name="sablier" className={styles.wait} /> Le scribe recopie les paroles…
+          <Icon name="sablier" className={styles.wait} /> {t.loading}
         </p>
       )}
       {status.kind === 'error' && (
         <p className={styles.note} role="status">
-          {status.message}
+          {errorText}
         </p>
       )}
       {ok && (
@@ -204,7 +214,7 @@ export default function Lyrics({ trackId, trackTitle, id, clock, paused, seek, o
           {hasText ? (
             body(false)
           ) : (
-            <p className={styles.note}>Aucune parole trouvée pour ce titre (morceau instrumental ?).</p>
+            <p className={styles.note}>{t.none}</p>
           )}
         </>
       )}
@@ -224,11 +234,7 @@ export default function Lyrics({ trackId, trackTitle, id, clock, paused, seek, o
           body(true)
         ) : (
           <p className={`${styles.note} ${styles.bigNote}`} role="status">
-            {status.kind === 'loading'
-              ? 'Le scribe recopie les paroles…'
-              : status.kind === 'error'
-                ? status.message
-                : 'Aucune parole trouvée pour ce titre (morceau instrumental ?).'}
+            {status.kind === 'loading' ? t.loading : status.kind === 'error' ? errorText : t.none}
           </p>
         )}
       </GrandFormat>
@@ -260,6 +266,7 @@ function GrandFormat({
   const inner = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const uid = useId();
+  const t = messages[useLang().lang].big;
   const closeRef = useRef(onClose);
   const returnRef = useRef(returnFocus);
   useEffect(() => {
@@ -369,19 +376,19 @@ function GrandFormat({
                 </h2>
                 <p className={styles.bigArtist}>
                   {artist}
-                  {paused && <span className="px-chip px-chip--muted">En pause</span>}
+                  {paused && <span className="px-chip px-chip--muted">{t.paused}</span>}
                 </p>
               </div>
               <div className={styles.tools}>
                 {canFull && (
                   <button type="button" className="btn" onClick={toggleFull}>
                     <Icon name={full ? 'reduire' : 'agrandir'} />
-                    {full ? 'Quitter le plein écran' : 'Plein écran'}
+                    {full ? t.exitFull : t.full}
                   </button>
                 )}
                 <button type="button" className="btn btn--primary" onClick={onClose}>
                   <Icon name="croix" />
-                  Fermer
+                  {t.close}
                 </button>
               </div>
             </div>

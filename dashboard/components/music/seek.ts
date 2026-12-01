@@ -1,6 +1,9 @@
 // Go to a line of the synced lyrics: position sent to the bot, texts of the line's button, and
-// end of the wait for the targeted line. Pure functions with no runtime imports (tested by
-// seek.test.ts under Node).
+// end of the wait for the targeted line. Pure functions (tested by seek.test.ts under Node: runtime
+// imports keep a relative path and their `.ts` extension).
+
+import type { Lang } from '../../lib/i18n/core.ts';
+import { messages } from './lyrics.messages.ts';
 
 /** A synced line: [start in seconds, text]. */
 export type SyncedLine = [number, string];
@@ -39,18 +42,18 @@ export function clockText(secs: number): string {
 }
 
 /** Start of a line for its accessible name (cut at the last word before `max` characters). */
-export function lineExcerpt(text: string, max = 40): string {
+export function lineExcerpt(lang: Lang, text: string, max = 40): string {
   const t = text.replace(/\s+/g, ' ').trim();
-  if (!t) return 'pause instrumentale';
+  if (!t) return messages[lang].seek.instrumental;
   if (t.length <= max) return t;
   const cut = t.slice(0, max);
   const space = cut.lastIndexOf(' ');
   return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.!?…-]+$/, '')}…`;
 }
 
-/** Accessible name of a line's button: "Aller à 1:23 : début de la ligne". */
-export function seekLabel(start: number, text: string): string {
-  return `Aller à ${clockText(start)} : ${lineExcerpt(text)}`;
+/** Accessible name of a line's button: "Go to 1:23: start of the line". */
+export function seekLabel(lang: Lang, start: number, text: string): string {
+  return messages[lang].seek.label(clockText(start), lineExcerpt(lang, text));
 }
 
 /** Line chosen by a seek the bot accepted: `from`, the whole second where playback resumes,

@@ -20,8 +20,10 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 
+import { useLang } from '@/lib/i18n';
 import type { PlayClock } from './clock';
 import { Icon } from './icons';
+import { messages } from './lyrics.messages';
 import styles from './Lyrics.module.css';
 import { useMotionPrefs } from './motion';
 import { aimReached, clockText, currentLine, holds, lineAt, seekLabel, seekTarget, type Hold, type SyncedLine } from './seek';
@@ -35,7 +37,7 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 const LINE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'Home', 'End']);
 /** Duration of an automatic scroll (ms). */
 const GLIDE_MS = 420;
-/** Storage for the "clique sur une ligne" tip: seen once a line has been chosen. */
+/** Storage for the "click a line" tip: seen once a line has been chosen. */
 const TIP_KEY = 'tsmb-karaoke-astuce';
 
 /** True if a line has already been chosen in this browser (storage unavailable: tip shown). */
@@ -116,6 +118,8 @@ interface Props {
 
 export default function Karaoke({ lines, clock, label, big = false, seek }: Props) {
   const { rich, still } = useMotionPrefs();
+  const { lang } = useLang();
+  const t = messages[lang].karaoke;
   const [cur, setCur] = useState(() => lineAt(lines, clock.read()));
   const curRef = useRef(cur);
   const [aim, setAim] = useState<Aim | null>(null);
@@ -360,7 +364,7 @@ export default function Karaoke({ lines, clock, label, big = false, seek }: Prop
                   <Icon name="note" className={styles.note1} />
                   <Icon name="note" className={styles.note2} />
                   <Icon name="note" className={styles.note3} />
-                  {!canSeek && <span className="visually-hidden">Pause instrumentale</span>}
+                  {!canSeek && <span className="visually-hidden">{t.instrumental}</span>}
                 </span>
               ) : (
                 text
@@ -378,9 +382,9 @@ export default function Karaoke({ lines, clock, label, big = false, seek }: Prop
                       type="button"
                       className={styles.seek}
                       tabIndex={i === tabbable ? 0 : -1}
-                      aria-label={seekLabel(start, text)}
+                      aria-label={seekLabel(lang, start, text)}
                       aria-busy={aimed || undefined}
-                      title={`Aller à ${clockText(start)}`}
+                      title={t.goTo(clockText(start))}
                       onClick={() => goTo(i)}
                       onKeyDown={(e) => onLineKey(e, i)}
                     >
@@ -398,7 +402,7 @@ export default function Karaoke({ lines, clock, label, big = false, seek }: Prop
           <div className={styles.resumeBar} style={{ right: gutter }}>
             <button type="button" className={`btn btn--small btn--primary ${styles.resume}`} onClick={resume}>
               <Icon name="lecture" size="s" />
-              Revenir à la ligne en cours
+              {t.backToLine}
             </button>
           </div>
         )}
@@ -407,13 +411,13 @@ export default function Karaoke({ lines, clock, label, big = false, seek }: Prop
         <p id={noteId} className={`${styles.seekNote} ${big ? styles.seekNoteBig : ''}`}>
           {note === 'denied' ? (
             <>
-              <span className={styles.seekNoteLabel}>Lignes non cliquables.</span> {denied}
+              <span className={styles.seekNoteLabel}>{t.notClickable}</span> {denied}
             </>
           ) : (
             <>
               <Icon name="lecture" size="s" />
-              <span className={styles.onPointer}>Clique sur une ligne pour y aller.</span>
-              <span className={styles.onTouch}>Touche une ligne pour y aller.</span>
+              <span className={styles.onPointer}>{t.tipPointer}</span>
+              <span className={styles.onTouch}>{t.tipTouch}</span>
             </>
           )}
         </p>

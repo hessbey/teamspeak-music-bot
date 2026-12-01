@@ -4,7 +4,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 
 import { safeHref } from '@/lib/api';
 import { useBot } from '@/lib/bot';
-import { fmtDuration, plural } from '@/lib/format';
+import { fmtDuration } from '@/lib/format';
+import { useLang } from '@/lib/i18n';
 import { canSetVolume, disabledReason, seekReason } from '@/lib/perm';
 import type { LoopMode, Snapshot } from '@/lib/types';
 import { LYRICS_IN_GAME } from '@/components/access';
@@ -12,6 +13,7 @@ import { usePlayClock } from './clock';
 import { ConfirmDialog } from './Dialog';
 import { Icon, type IconName } from './icons';
 import Lyrics, { type LyricsSeek } from './Lyrics';
+import { messages } from './messages';
 import { useMotionPrefs } from './motion';
 import styles from './NowPlaying.module.css';
 import Platine from './Platine';
@@ -19,14 +21,17 @@ import Progress, { EmptyProgress } from './Progress';
 import { splitTitle } from './title';
 import Volume from './Volume';
 
-const LOOPS: { mode: LoopMode; label: string; hint: string; icon: IconName }[] = [
-  { mode: 'off', label: 'Aucune', hint: 'Pas de répétition', icon: 'sansBoucle' },
-  { mode: 'track', label: 'Titre', hint: 'Répéter le titre en cours', icon: 'boucleUn' },
-  { mode: 'queue', label: 'File', hint: "Répéter toute la file d'attente", icon: 'boucle' },
+const LOOPS: { mode: LoopMode; icon: IconName }[] = [
+  { mode: 'off', icon: 'sansBoucle' },
+  { mode: 'track', icon: 'boucleUn' },
+  { mode: 'queue', icon: 'boucle' },
 ];
 
 export default function NowPlaying({ state }: { state: Snapshot }) {
   const { act } = useBot();
+  const { lang } = useLang();
+  const all = messages[lang];
+  const t = all.now;
   const { still, rich } = useMotionPrefs();
   const uid = useId();
   const lyricsId = `${uid}-paroles`;
@@ -104,14 +109,14 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
   const { artist, song } = game ? { artist: null, song: cur?.title ?? '' } : splitTitle(cur?.title ?? '');
   const href = safeHref(cur?.link);
   const status = !state.connected
-    ? 'Hors ligne'
+    ? t.status.offline
     : !cur
-      ? 'Silence'
+      ? t.status.silence
       : state.auto_paused
-        ? 'Pause automatique'
+        ? t.status.autoPaused
         : state.paused
-          ? 'En pause'
-          : 'En lecture';
+          ? t.status.paused
+          : t.status.playing;
   const statusKind = !state.connected ? 'px-chip--danger' : playing ? 'px-chip--ok' : 'px-chip--muted';
 
   // "Ensuite": when repeating the track (or a queue reduced to the current track only), the
@@ -141,7 +146,7 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
                 <i />
                 <i />
               </span>
-              En cours
+              {t.title}
             </h2>
             <span className={`px-chip ${statusKind} ${styles.status}`}>{status}</span>
           </div>
@@ -155,7 +160,7 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
                     {href ? (
                       <a href={href} target="_blank" rel="noopener noreferrer" className={styles.songLink}>
                         {song}
-                        <span className="visually-hidden"> (ouvre un nouvel onglet)</span>
+                        <span className="visually-hidden">{t.newTab}</span>
                       </a>
                     ) : (
                       song
@@ -164,14 +169,15 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
                   <p className={styles.requester}>
                     <Icon name="utilisateur" size="s" />
                     <span>
-                      Demandé par <strong>{cur.requested_by}</strong>
+                      {t.requestedBy}
+                      <strong>{all.requester(cur.requested_by)}</strong>
                     </span>
                   </p>
                 </>
               ) : (
                 <>
-                  <p className={styles.song}>La taverne est calme</p>
-                  <p className={styles.requester}>Ajoute un titre pour lancer la musique.</p>
+                  <p className={styles.song}>{t.idleTitle}</p>
+                  <p className={styles.requester}>{t.idleHint}</p>
                 </>
               )}
             </div>
@@ -189,8 +195,8 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
               className="btn btn--round"
               onClick={() => run('shuffle', () => act({ action: 'shuffle' }))}
               disabled={state.queue_len < 2 || busy === 'shuffle' || !!denied}
-              aria-label="Mélanger la file d'attente"
-              title={denied ?? "Mélanger la file d'attente"}
+              aria-label={t.shuffle}
+              title={denied ?? t.shuffle}
             >
               <Icon name="aleatoire" />
             </button>
@@ -199,8 +205,8 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
               className="btn btn--round"
               onClick={() => setConfirmStop(true)}
               disabled={(!cur && state.queue_len === 0) || !!stopDenied}
-              aria-label="Arrêter la lecture et vider la file"
-              title={stopDenied ?? 'Arrêter'}
+              aria-label={t.stopLabel}
+              title={stopDenied ?? t.stop}
             >
               <Icon name="stop" />
             </button>
@@ -209,8 +215,8 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
               className="btn btn--round btn--primary"
               onClick={() => run('play', () => act({ action: state.paused ? 'resume' : 'pause' }, { quiet: true }))}
               disabled={!cur || busy === 'play' || !!denied}
-              aria-label={state.paused ? 'Reprendre la lecture' : 'Mettre en pause'}
-              title={denied ?? (state.paused ? 'Reprendre' : 'Pause')}
+              aria-label={state.paused ? t.resumeLabel : t.pauseLabel}
+              title={denied ?? (state.paused ? t.resume : t.pause)}
             >
               <Icon name={showPlay ? 'lecture' : 'pause'} />
             </button>
@@ -219,8 +225,8 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
               className="btn btn--round"
               onClick={() => run('skip', () => act({ action: 'skip' }))}
               disabled={!cur || busy === 'skip' || !!denied}
-              aria-label="Titre suivant"
-              title={denied ?? 'Suivant'}
+              aria-label={t.skipLabel}
+              title={denied ?? t.skip}
             >
               <Icon name="suivant" />
             </button>
@@ -235,33 +241,36 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
               aria-controls={lyricsOpen ? lyricsId : undefined}
             >
               <Icon name="paroles" />
-              Paroles
+              {t.lyrics}
             </button>
           </div>
 
           <div className={styles.settings}>
             <div className={styles.loop} role="radiogroup" aria-labelledby={`${uid}-rep`}>
               <span id={`${uid}-rep`} className={styles.setLabel}>
-                Répétition
+                {t.repeat}
               </span>
               <div className={styles.seg}>
-                {LOOPS.map(({ mode, label, hint, icon }) => (
-                  <label key={mode} className={`${styles.segItem} ${loop === mode ? styles.segOn : ''}`} title={denied ?? hint}>
-                    <input
-                      type="radio"
-                      name={`${uid}-repetition`}
-                      value={mode}
-                      checked={loop === mode}
-                      disabled={!!denied}
-                      onChange={() => changeLoop(mode)}
-                      className={styles.segInput}
-                    />
-                    <span className={styles.segText}>
-                      <Icon name={icon} />
-                      {label}
-                    </span>
-                  </label>
-                ))}
+                {LOOPS.map(({ mode, icon }) => {
+                  const { label, hint } = t.loops[mode];
+                  return (
+                    <label key={mode} className={`${styles.segItem} ${loop === mode ? styles.segOn : ''}`} title={denied ?? hint}>
+                      <input
+                        type="radio"
+                        name={`${uid}-repetition`}
+                        value={mode}
+                        checked={loop === mode}
+                        disabled={!!denied}
+                        onChange={() => changeLoop(mode)}
+                        className={styles.segInput}
+                      />
+                      <span className={styles.segText}>
+                        <Icon name={icon} />
+                        {label}
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
             </div>
             <Volume volume={state.volume} max={state.max_volume || 100} denied={volumeDenied} />
@@ -269,14 +278,14 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
 
           {next && (
             <p className={styles.nextUp}>
-              <span className={styles.nextLabel}>Ensuite</span>
+              <span className={styles.nextLabel}>{t.upNext}</span>
               <span className={styles.nextTitle} title={next.title}>
                 {next.title}
               </span>
               {repeatCurrent && (
                 <span className="px-chip px-chip--accent">
                   <Icon name="boucleUn" size="s" />
-                  répété
+                  {t.repeated}
                 </span>
               )}
               {next.duration != null && <span className={styles.nextDur}>{fmtDuration(next.duration)}</span>}
@@ -306,17 +315,9 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
 
       <ConfirmDialog
         open={confirmStop}
-        title="Arrêter la musique ?"
-        message={
-          <p>
-            La lecture s&apos;arrête
-            {state.queue_len > 0 ? (
-              <> et la file d&apos;attente ({plural(state.queue_len, 'titre', 'titres')}) est vidée</>
-            ) : null}
-            .
-          </p>
-        }
-        confirmLabel="Arrêter"
+        title={t.stopTitle}
+        message={<p>{t.stopText(state.queue_len)}</p>}
+        confirmLabel={t.stopConfirm}
         danger
         onConfirm={() => act({ action: 'stop' })}
         onClose={() => setConfirmStop(false)}

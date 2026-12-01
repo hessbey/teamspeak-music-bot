@@ -5,7 +5,9 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { fmtDuration } from '@/lib/format';
+import { useLang } from '@/lib/i18n';
 import type { PlayClock } from './clock';
+import { messages } from './messages';
 import styles from './NowPlaying.module.css';
 
 /** Grid step: the filled part is always a multiple of 4 px. */
@@ -20,6 +22,7 @@ interface Props {
 }
 
 export default function Progress({ clock, duration, paused, smooth }: Props) {
+  const t = messages[useLang().lang].progress;
   const fillRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLSpanElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
@@ -64,7 +67,7 @@ export default function Progress({ clock, duration, paused, smooth }: Props) {
         barRef.current.setAttribute('aria-valuenow', String(sec));
         barRef.current.setAttribute(
           'aria-valuetext',
-          duration ? `${fmtDuration(sec)} sur ${fmtDuration(duration)}` : `${fmtDuration(sec)} écoulées`,
+          duration ? t.of(fmtDuration(sec), fmtDuration(duration)) : t.elapsed(fmtDuration(sec)),
         );
       }
     };
@@ -83,7 +86,7 @@ export default function Progress({ clock, duration, paused, smooth }: Props) {
       if (timer) clearInterval(timer);
       ro?.disconnect();
     };
-  }, [clock, smooth, duration]);
+  }, [clock, smooth, duration, t]);
 
   const live = !duration;
   return (
@@ -92,7 +95,7 @@ export default function Progress({ clock, duration, paused, smooth }: Props) {
         ref={barRef}
         className={`${styles.bar} ${live ? styles.barLive : ''} ${paused ? styles.barPaused : ''}`}
         role="progressbar"
-        aria-label="Progression du titre"
+        aria-label={t.label}
         aria-valuemin={0}
         aria-valuemax={duration ?? undefined}
       >
@@ -101,7 +104,7 @@ export default function Progress({ clock, duration, paused, smooth }: Props) {
       </div>
       <div className={styles.times}>
         <span ref={timeRef}>{initialTime}</span>
-        <span>{live ? 'Durée inconnue' : fmtDuration(duration)}</span>
+        <span>{live ? t.unknown : fmtDuration(duration)}</span>
       </div>
     </div>
   );

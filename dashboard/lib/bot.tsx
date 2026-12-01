@@ -4,7 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { api, ApiError, hasCode, UNAUTHORIZED_EVENT, type Action } from './api';
-import { isLang, useLang } from './i18n';
+import { commonMessages, isLang, useLang } from './i18n';
 import type { Snapshot, VerifyBody } from './types';
 
 export type AuthState = 'checking' | 'out' | 'in';
@@ -39,7 +39,7 @@ interface BotContext {
   setMotion: (m: MotionLevel) => void;
   /** Christmas theme, shared by everyone (a bot setting, followed live). */
   noel: boolean;
-  /** The initial password has not been changed yet (updated by the Réglages page; only known to
+  /** The initial password has not been changed yet (updated by the Settings page; only known to
    *  a password session). */
   initialPassword: boolean;
   setInitialPassword: (v: boolean) => void;
@@ -63,7 +63,7 @@ function readSaison(): boolean {
 
 /**
  * Animation level: "full" for everyone by default. Only the user's explicit choice (header button,
- * Réglages › Animations), kept in localStorage, changes it; the system "reduce motion" preference
+ * Settings › Animations), kept in localStorage, changes it; the system "reduce motion" preference
  * is not taken into account.
  */
 function readMotion(): MotionLevel {
@@ -77,7 +77,10 @@ function readMotion(): MotionLevel {
 }
 
 export function BotProvider({ children }: { children: ReactNode }) {
-  const { setBotLang } = useLang();
+  const { lang, setBotLang } = useLang();
+  /** Viewer language, read by the callbacks below (generic error texts). */
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const [auth, setAuth] = useState<AuthState>('checking');
   const [state, setState] = useState<Snapshot | null>(null);
   const [offline, setOffline] = useState<string | null>(null);
@@ -125,7 +128,7 @@ export function BotProvider({ children }: { children: ReactNode }) {
       if (e instanceof ApiError && e.status === 401) {
         setAuth('out');
       } else {
-        setOffline(e instanceof Error ? e.message : 'Erreur');
+        setOffline(e instanceof Error ? e.message : commonMessages[langRef.current].error);
         setAuth((a) => (a === 'checking' ? 'out' : a));
       }
     }
@@ -136,7 +139,7 @@ export function BotProvider({ children }: { children: ReactNode }) {
     refresh();
     const onUnauthorized = (e: Event) => {
       gen.current += 1;
-      // On first load without a session, « Connexion requise. » tells nobody anything useful.
+      // On first load without a session, "Login required." tells nobody anything useful.
       const detail = (e as CustomEvent<unknown>).detail;
       if (authRef.current === 'in' && typeof detail === 'string' && detail) setAuthMessage(detail);
       setAuth('out');
@@ -222,7 +225,7 @@ export function BotProvider({ children }: { children: ReactNode }) {
         await refresh();
         return true;
       } catch (e) {
-        toast(e instanceof Error ? e.message : 'Erreur', true);
+        toast(e instanceof Error ? e.message : commonMessages[langRef.current].error, true);
         return false;
       }
     },
