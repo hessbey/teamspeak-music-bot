@@ -15,12 +15,13 @@ import Podium from '@/components/stats/Podium';
 import RankedBars from '@/components/stats/RankedBars';
 import RecentTable from '@/components/stats/RecentTable';
 import SourceSplit from '@/components/stats/SourceSplit';
+import { messages } from '@/components/stats/messages';
 import styles from '@/components/stats/Stats.module.css';
 import { api } from '@/lib/api';
 import { useBot } from '@/lib/bot';
-import { BLIND_TEST_RUNNING, disabledReason } from '@/lib/perm';
 import { DEFAULT_BOT_NAME } from '@/lib/brand';
-import { fmtDate, plural } from '@/lib/format';
+import { commonMessages, fmtDate, fmtNumber, useLang, useT, type Lang } from '@/lib/i18n';
+import { BLIND_TEST_RUNNING, disabledReason } from '@/lib/perm';
 import type { Leaderboard, StatsView } from '@/lib/types';
 
 const DAYS_KEY = 'tsmb-stats-days';
@@ -36,20 +37,27 @@ function readDays(): number {
   return 30;
 }
 
-const shortDate = new Intl.DateTimeFormat('fr-FR', {
-  day: 'numeric',
-  month: 'long',
-});
+const SHORT_DATE: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' };
 
-function rangeText(view: StatsView): string {
+function rangeText(lang: Lang, view: StatsView): string {
+  const t = messages[lang].page;
   const start = periodStart(view) / 1000;
-  if (view.days >= 3650) return view.first_play ? `Depuis le ${fmtDate(view.first_play)}` : '';
+  if (view.days >= 3650) return view.first_play ? t.since(fmtDate(lang, view.first_play)) : '';
   const sameYear = new Date(start * 1000).getFullYear() === new Date(view.now * 1000).getFullYear();
-  return `Du ${sameYear ? shortDate.format(new Date(start * 1000)) : fmtDate(start)} au ${fmtDate(view.now)}`;
+  return t.range(sameYear ? fmtDate(lang, start, SHORT_DATE) : fmtDate(lang, start), fmtDate(lang, view.now));
 }
 
 export default function StatsPage() {
   const { toast, state, motion } = useBot();
+  const { lang } = useLang();
+  const t = useT(messages);
+  const tp = t.page;
+  const common = useT(commonMessages);
+  // Fallback texts of the loaders (stable callbacks): the language at the time of the failure.
+  const langRef = useRef(lang);
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
   // Only the bot's name is used here: a string, so memoized components do not re-render on every
   // state refresh (every second).
   const botName = state?.bot_name ?? '';
@@ -95,7 +103,7 @@ export default function StatsPage() {
       setError(null);
     } catch (e) {
       if (id !== req.current) return;
-      if (!quiet) setError(e instanceof Error ? e.message : 'Statistiques indisponibles.');
+      if (!quiet) setError(e instanceof Error ? e.message : messages[langRef.current].page.statsUnavailable);
     } finally {
       if (id === req.current) setLoading(false);
     }
@@ -113,7 +121,7 @@ export default function StatsPage() {
       if (!boardIsEmpty(b)) setBoardSeen(true);
     } catch (e) {
       if (id !== boardReq.current) return;
-      if (!quiet) setBoardError(e instanceof Error ? e.message : 'Classement indisponible.');
+      if (!quiet) setBoardError(e instanceof Error ? e.message : messages[langRef.current].page.boardUnavailable);
     } finally {
       if (id === boardReq.current) setBoardLoading(false);
     }
@@ -138,14 +146,14 @@ export default function StatsPage() {
   const resetBoard = useCallback(async () => {
     try {
       const r = await api.resetLeaderboard();
-      toast(r.message ?? 'Classement remis à zéro.');
+      toast(r.message ?? tp.boardReset);
       if (days !== null) await loadBoard(days);
       return true;
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erreur', true);
+      toast(e instanceof Error ? e.message : common.error, true);
       return false;
     }
-  }, [days, loadBoard, toast]);
+  }, [days, loadBoard, toast, tp.boardReset, common.error]);
 
   const choose = (d: number) => {
     setDays(d);
@@ -156,14 +164,14 @@ export default function StatsPage() {
     }
   };
 
-  const series = useMemo(() => (view ? buildSeries(view) : null), [view]);
+  const series = useMemo(() => (view ? buildSeries(lang, view) : null), [lang, view]);
   const heat = useMemo(() => (view ? buildHeat(view) : null), [view]);
 
   const reset = async () => {
     setResetting(true);
     try {
       const r = await api.resetStats();
-      toast(r.message ?? 'Statistiques remises à zéro.');
+      toast(r.message ?? tp.statsReset);
       setConfirmReset(false);
       if (days !== null) await load(days);
       // After clearing, the page may switch to its empty state: the button no longer exists.
@@ -173,7 +181,7 @@ export default function StatsPage() {
         }
       });
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erreur', true);
+      toast(e instanceof Error ? e.message : common.error, true);
     } finally {
       setResetting(false);
     }
@@ -222,32 +230,33 @@ export default function StatsPage() {
         ? view.top_tracks.slice(0, 3).map((t) => ({
             title: t.title,
             plays: t.plays,
-            caption: nb(plural(t.plays, 'lecture', 'lectures')),
-            detail: fmtListen(t.secs),
+            caption: nb(messages[lang].common.playCount(t.plays)),
+            detail: fmtListen(lang, t.secs),
             link: t.link,
           }))
         : [],
-    [view],
+    [lang, view],
   );
 
   return (
     <div className={`${styles.root} ${animated ? '' : styles.still}`}>
       <Head>
-        <title>{`Statistiques · ${botName || DEFAULT_BOT_NAME}`}</title>
+        <title>{`${tp.title} · ${botName || DEFAULT_BOT_NAME}`}</title>
       </Head>
       <div className={`page-head ${styles.head}`}>
         <div>
-          <h1 className="page-title">Statistiques</h1>
-          <p className="page-sub">Le registre de la taverne : ce qui se joue, quand, et qui tient la musique.</p>
+          <h1 className="page-title">{tp.title}</h1>
+          <p className="page-sub">{tp.sub}</p>
         </div>
       </div>
 
       <div className={styles.filters}>
         {days !== null && (!nothingYet || boardShown) && <PeriodPicker value={days} onChange={choose} />}
-        {view && !nothingYet && <span className={styles.since}>{rangeText(view)}</span>}
+        {view && !nothingYet && <span className={styles.since}>{rangeText(lang, view)}</span>}
         {loading && view && (
           <span className={styles.refreshing} role="status">
-            Mise à jour<span className={styles.dots}>…</span>
+            {tp.updating}
+            <span className={styles.dots}>…</span>
           </span>
         )}
       </div>
@@ -256,11 +265,11 @@ export default function StatsPage() {
         <div className={styles.errorBanner} role="alert">
           <span className={`px-icon px-icon--croix ${styles.errorIcon}`} aria-hidden="true" />
           <span className={styles.errorText}>
-            <strong>Impossible de lire les statistiques.</strong> {error}
-            {view && view.days !== days && ' Les chiffres affichés sont ceux de la période précédente.'}
+            <strong>{tp.loadFailed}</strong> {error}
+            {view && view.days !== days && tp.previousPeriod}
           </span>
           <button type="button" className="btn btn--small" onClick={() => days !== null && load(days)}>
-            Réessayer
+            {t.common.retry}
           </button>
         </div>
       )}
@@ -270,7 +279,8 @@ export default function StatsPage() {
           <div className={`card ${styles.loadingBox}`} aria-busy="true">
             <span className={`px-icon px-icon--note px-icon--l px-anim-sautille ${styles.loadingIcon}`} aria-hidden="true" />
             <span>
-              On feuillette le registre<span className={styles.dots}>…</span>
+              {tp.loading}
+              <span className={styles.dots}>…</span>
             </span>
           </div>
         )
@@ -278,43 +288,41 @@ export default function StatsPage() {
         <section className={`card ${styles.emptyCard} ${styles.rise}`} aria-labelledby="stats-empty-t">
           <span className={`px-icon px-icon--note px-icon--xl ${styles.emptyArt}`} aria-hidden="true" />
           <h2 className={styles.emptyTitle} id="stats-empty-t" tabIndex={-1}>
-            Le registre est encore vierge
+            {tp.emptyTitle}
           </h2>
           <p className={styles.emptyText}>
-            Chaque titre joué ici sera noté au registre : temps d&apos;écoute, heures de pointe, titres favoris et habitués de la taverne.
-            Lance un premier air depuis la page Musique, ou avec <code>!play</code> dans TeamSpeak.
+            {tp.emptyBefore}
+            <code>!play</code>
+            {tp.emptyAfter}
           </p>
           <Link href="/" className="btn btn--primary">
-            Lancer un titre
+            {tp.emptyAction}
           </Link>
         </section>
       ) : (
         <div className={`${styles.body} ${stale ? styles.stale : ''}`} aria-busy={loading}>
           <KpiTiles view={view} series={series} animated={animated} />
           {truncated && (
-            <p className={styles.capNote}>
-              Graphiques et carte jour × heure calculés sur les {view.events.length.toLocaleString('fr-FR')} dernières lectures ; les
-              chiffres clés et les classements portent sur toute la période.
-            </p>
+            <p className={styles.capNote}>{tp.capNote(fmtNumber(lang, view.events.length))}</p>
           )}
 
-          <Members view={view} animated={animated} range={rangeText(view)} />
+          <Members view={view} animated={animated} range={rangeText(lang, view)} />
 
           {leaderboard}
 
           <div className={styles.grid}>
             <Podium
               entries={podium}
-              heading="L'estrade des tubes"
-              listLabel="Les trois titres les plus joués"
+              heading={tp.podiumHeading}
+              listLabel={tp.podiumList}
               motion={motion}
               hovered={hover}
               onHover={setHover}
               className={`${styles.span7} ${styles.stretch} ${styles.rise}`}
             />
             <RankedBars
-              title="Top des titres"
-              sub={view.top_tracks.length ? `Les plus joués, sur ${total.toLocaleString('fr-FR')} lectures.` : undefined}
+              title={tp.topTitle}
+              sub={view.top_tracks.length ? tp.topSub(total) : undefined}
               items={trackItems}
               total={total}
               animated={animated}
@@ -330,34 +338,33 @@ export default function StatsPage() {
 
             <section className={`card ${styles.chartCard} ${styles.span12} ${styles.rise}`} aria-labelledby="recent-t">
               <h2 className="card-title" id="recent-t">
-                Dernières écoutes
+                {tp.recentTitle}
               </h2>
-              <p className={styles.cardSub}>Les {view.recent.length} derniers titres, toutes périodes confondues.</p>
-              {view.recent.length ? <RecentTable view={view} /> : <p className="empty">Aucune écoute récente.</p>}
+              <p className={styles.cardSub}>{tp.recentSub(view.recent.length)}</p>
+              {view.recent.length ? <RecentTable view={view} /> : <p className="empty">{tp.recentNone}</p>}
             </section>
 
             <section className={`card ${styles.span12}`} aria-labelledby="reset-t">
               <h2 className="card-title" id="reset-t">
-                Remise à zéro
+                {tp.resetTitle}
               </h2>
               <div className={styles.danger}>
                 <p className={styles.dangerText}>
-                  Efface tout l&apos;historique d&apos;écoute (une copie de sauvegarde est gardée sur le serveur). Les playlists et les
-                  réglages ne sont pas touchés.
+                  {tp.resetText}
                   {resetDenied && <> {resetDenied}</>}
                 </p>
                 {confirmReset ? (
                   <div
                     className="row"
                     role="group"
-                    aria-label="Confirmer la remise à zéro"
+                    aria-label={tp.resetConfirm}
                     onKeyDown={(e) => {
                       if (e.key === 'Escape' && !resetting) setConfirmReset(false);
                     }}
                   >
                     {/* aria-disabled rather than disabled: a disabled button would lose keyboard focus. */}
                     <button type="button" className="btn btn--danger" onClick={() => !resetting && reset()} aria-disabled={resetting}>
-                      {resetting ? 'Effacement…' : 'Oui, tout effacer'}
+                      {resetting ? t.common.clearing : tp.resetYes}
                     </button>
                     <button
                       ref={cancelBtn}
@@ -366,7 +373,7 @@ export default function StatsPage() {
                       onClick={() => !resetting && setConfirmReset(false)}
                       aria-disabled={resetting}
                     >
-                      Annuler
+                      {t.common.cancel}
                     </button>
                   </div>
                 ) : (
@@ -378,7 +385,7 @@ export default function StatsPage() {
                     disabled={!!resetDenied}
                     title={resetDenied ?? undefined}
                   >
-                    Remettre à zéro
+                    {tp.resetButton}
                   </button>
                 )}
               </div>

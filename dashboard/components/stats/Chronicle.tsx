@@ -1,8 +1,10 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 
-import { fmtDate, plural } from '@/lib/format';
+import { fmtDate, useLang, useT, type Lang } from '@/lib/i18n';
 import type { StatsView } from '@/lib/types';
-import { fmtListen, fmtPct, hourName, nb, pct, premier, WEEKDAYS, type Heat, type Series } from './compute';
+import { fmtListen, fmtPct, nb, pct, type Heat, type Series } from './compute';
+import { fmtDay, hourName, premier, shownName, TIME_OPTS, WEEKDAYS } from './locale';
+import { messages, type Seg } from './messages';
 import { sourceShares } from './sources';
 import styles from './Stats.module.css';
 
@@ -14,33 +16,47 @@ interface Props {
   className?: string;
 }
 
-const sealDate = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-const sealTime = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const SEAL_DATE: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric' };
 
-const LEAD: Record<Series['granularity'], string> = {
-  day: 'Le jour le plus animé fut',
-  week: 'La semaine la plus animée fut',
-  month: 'Le mois le plus animé fut',
-};
+/** Dates in a sentence: "1er novembre 2026" (fr), "November 1, 2026" (en). */
+const sentenceDate: Record<Lang, (s: string) => string> = { en: (s) => s, fr: premier };
+
+/** Sentence pieces: bold names and values, quoted title. */
+function segs(list: Seg[]): ReactNode {
+  return list.map((s, i) =>
+    typeof s === 'string' ? (
+      s
+    ) : 'b' in s ? (
+      <strong key={i}>{s.b}</strong>
+    ) : (
+      <span key={i} className={styles.quoted}>
+        {s.q}
+      </span>
+    ),
+  );
+}
 
 /** Summary of the whole page in sentences, village crier style: the text view of the charts. */
 function Chronicle({ view, series, heat, botName, className }: Props) {
+  const { lang } = useLang();
+  const t = useT(messages).chronicle;
   const p = view.period;
-  const who = botName || 'le bot';
+  const who = botName || t.theBot;
+  const listen = (secs: number) => fmtListen(lang, secs);
   const opening =
     view.days >= 3650
       ? view.first_play
-        ? `Depuis le premier air, le ${premier(fmtDate(view.first_play))}`
-        : 'Depuis le début'
+        ? t.sinceFirst(sentenceDate[lang](fmtDate(lang, view.first_play)))
+        : t.sinceStart
       : view.days === 365
-        ? 'Durant les douze derniers mois'
-        : `Durant les ${view.days} derniers jours`;
+        ? t.lastYear
+        : t.lastDays(view.days);
 
   const perDay = p.listened_secs / series.spanDays;
   const peak = series.peak;
   const top = view.top_tracks[0];
   const fan = view.top_requesters[0];
-  const shares = sourceShares(view.sources);
+  const shares = sourceShares(lang, view.sources);
   const lead = shares.reduce<(typeof shares)[number] | null>((a, s) => (!a || s.plays > a.plays ? s : a), null);
   const sealed = new Date(view.now * 1000);
   const ear = view.users.reduce<StatsView['users'][number] | null>((a, u) => (!a || u.listened_secs > a.listened_secs ? u : a), null);
@@ -48,73 +64,54 @@ function Chronicle({ view, series, heat, botName, className }: Props) {
   return (
     <section className={`card ${styles.chartCard} ${className ?? ''}`} aria-labelledby="chronique-t">
       <h2 className="card-title" id="chronique-t">
-        La gazette du crieur
+        {t.title}
       </h2>
       <div className={styles.chronicle}>
         {p.plays > 0 ? (
-          <p>
-            {opening}, {who} a joué <strong>{nb(plural(p.plays, 'titre', 'titres'))}</strong> pour{' '}
-            <strong>{fmtListen(p.listened_secs)}</strong> d&apos;écoute, soit environ {fmtListen(perDay)} par jour.
-          </p>
+          <p>{segs(t.played(opening, who, nb(t.tracks(p.plays)), listen(p.listened_secs), listen(perDay)))}</p>
         ) : (
-          <p>
-            {opening}, aucun titre n&apos;a été joué : la scène est restée vide. Les nouvelles plus anciennes t&apos;attendent sur une période plus
-            longue.
-          </p>
+          <p>{t.nothing(opening)}</p>
         )}
         {peak && (
           <p>
-            {LEAD[series.granularity]} <strong>{peak.phrase}</strong>, avec {nb(plural(peak.plays, 'lecture', 'lectures'))}
-            {heat.peak && (
-              <>
-                {' '}
-                ; l&apos;heure de pointe tombe{' '}
-                <strong>
-                  le {WEEKDAYS[heat.peak.day]} vers {hourName(heat.peak.hour)}
-                </strong>
-              </>
+            {segs(
+              t.busiest(
+                series.granularity,
+                peak.phrase,
+                nb(t.plays(peak.plays)),
+                heat.peak ? t.peakWhen(WEEKDAYS[lang][heat.peak.day], hourName(lang, heat.peak.hour)) : null,
+              ),
             )}
-            .
           </p>
         )}
         {top && (
           <p>
-            Le titre favori est <span className={styles.quoted}>«&nbsp;{top.title}&nbsp;»</span>, joué{' '}
-            {nb(plural(top.plays, 'fois', 'fois'))}.
-            {fan && (
-              <>
-                {' '}
-                <strong>{fan.name}</strong> est le plus gros demandeur avec {nb(plural(fan.plays, 'demande', 'demandes'))}
-                {p.distinct_requesters > 1 && <>, parmi {nb(plural(p.distinct_requesters, 'mélomane', 'mélomanes'))}</>}.
-              </>
-            )}
+            {segs(t.favorite(top.title, nb(t.times(top.plays))))}
+            {fan &&
+              segs(
+                t.fan(shownName(lang, fan.name), nb(t.requests(fan.plays)), p.distinct_requesters > 1 ? nb(t.lovers(p.distinct_requesters)) : null),
+              )}
           </p>
         )}
         {p.heard_secs > 0 && (
           <p>
-            Côté tablée, {nb(plural(p.distinct_listeners, 'auditeur a', 'auditeurs ont'))} écouté{' '}
-            <strong>{fmtListen(p.heard_secs)}</strong> de musique en tout (chacun compté à part)
-            {ear && ear.listened_secs > 0 && (
-              <>
-                {' '}
-                ; <strong>{ear.name}</strong> est resté le plus longtemps à l&apos;écoute, avec {fmtListen(ear.listened_secs)}
-              </>
+            {segs(
+              t.heard(
+                nb(t.listeners(p.distinct_listeners)),
+                listen(p.heard_secs),
+                ear && ear.listened_secs > 0 ? { name: shownName(lang, ear.name), time: listen(ear.listened_secs) } : null,
+              ),
             )}
-            .
           </p>
         )}
         {lead && (
           <p>
-            <strong>{lead.label}</strong> fournit {fmtPct(pct(lead.plays, p.plays || lead.plays))} des lectures.{' '}
-            {p.skips > 0
-              ? nb(`${plural(p.skips, 'titre a été passé', 'titres ont été passés')} avant la fin (${fmtPct(pct(p.skips, p.plays))}).`)
-              : "Aucun titre n'a été passé avant la fin."}
-            {p.failures > 0 && ` ${nb(plural(p.failures, 'lecture a échoué', 'lectures ont échoué'))}.`}
+            {segs(t.source(lead.label, fmtPct(lang, pct(lead.plays, p.plays || lead.plays))))}
+            {p.skips > 0 ? nb(t.skipped(p.skips, fmtPct(lang, pct(p.skips, p.plays)))) : t.noSkip}
+            {p.failures > 0 && nb(t.failed(p.failures))}
           </p>
         )}
-        <p className={styles.seal}>
-          Écrit le {premier(sealDate.format(sealed))} à {sealTime.format(sealed)}.
-        </p>
+        <p className={styles.seal}>{t.seal(sentenceDate[lang](fmtDay(lang, sealed, SEAL_DATE)), fmtDay(lang, sealed, TIME_OPTS[lang]))}</p>
       </div>
     </section>
   );

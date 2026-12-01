@@ -1,8 +1,14 @@
 // Computations for the Statistics page: grouping of plays by day / week / month and by
-// (weekday × hour), in the browser's time zone.
+// (weekday × hour), in the browser's time zone, with labels in the viewer's language.
+// Pure module (Node tests load it directly): runtime imports keep their `.ts` extension.
 
-import { fmtHours } from '@/lib/format';
-import type { StatsView } from '@/lib/types';
+import type { Lang } from '../../lib/i18n/core.ts';
+import { fmtHours, fmtNumber } from '../../lib/i18n/format.ts';
+import type { StatsView } from '../../lib/types';
+import { fmtDay, premier } from './locale.ts';
+import { messages } from './messages.ts';
+
+export { hourName, hourPhrase, hourRange, premier } from './locale.ts';
 
 export type Granularity = 'day' | 'week' | 'month';
 
@@ -11,11 +17,12 @@ export interface Bucket {
   start: number;
   /** Exclusive end (ms). */
   end: number;
-  /** Short label for the axis ("3 nov."). */
+  /** Short label for the axis ("3 nov.", "Nov 3"). */
   short: string;
-  /** Full label ("mardi 3 novembre 2026"). */
+  /** Full label ("mardi 3 novembre 2026", "Tuesday, November 3, 2026"). */
   long: string;
-  /** Wording for a sentence ("le mardi 3 novembre 2026", "celle du 19 au 25 octobre 2026"). */
+  /** Wording for a sentence ("le mardi 3 novembre 2026", "celle du 19 au 25 octobre 2026";
+   *  "Tuesday, November 3, 2026", "October 19–25, 2026"). */
   phrase: string;
   /** Slot cut by the start or end of the period (current day, sliding window). */
   partial: 'start' | 'end' | null;
@@ -37,25 +44,57 @@ export interface Series {
 
 const DAY = 86_400_000;
 
-const fmtShortDay = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
-const fmtLongDay = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-const fmtMonth = new Intl.DateTimeFormat('fr-FR', { month: 'short', year: '2-digit' });
-const fmtLongMonth = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' });
-const fmtLongNoYear = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long' });
-const fmtLongDate = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-
-/** "1 novembre" → "1er novembre" (Intl does not write the ordinal). */
-export function premier(s: string): string {
-  return s.replace(/(^|\s)1(?=\s)/, (_, sp: string) => `${sp}1er`);
-}
+const SHORT_DAY: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
+const LONG_DAY: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' };
+const LONG_MONTH: Intl.DateTimeFormatOptions = { month: 'long', year: 'numeric' };
+const LONG_NO_YEAR: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' };
+const LONG_DATE: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric' };
 
 /** "du 19 au 25 octobre 2026", "du 28 septembre au 4 octobre 2026", "du 29 décembre 2025 au 4 janvier 2026". */
-function spanText(a: Date, b: Date): string {
-  const end = premier(fmtLongDate.format(b));
-  if (a.getFullYear() !== b.getFullYear()) return `du ${premier(fmtLongDate.format(a))} au ${end}`;
-  if (a.getMonth() !== b.getMonth()) return `du ${premier(fmtLongNoYear.format(a))} au ${end}`;
+function spanFr(a: Date, b: Date): string {
+  const end = premier(fmtDay('fr', b, LONG_DATE));
+  if (a.getFullYear() !== b.getFullYear()) return `du ${premier(fmtDay('fr', a, LONG_DATE))} au ${end}`;
+  if (a.getMonth() !== b.getMonth()) return `du ${premier(fmtDay('fr', a, LONG_NO_YEAR))} au ${end}`;
   return `du ${a.getDate() === 1 ? '1er' : a.getDate()} au ${end}`;
 }
+
+/** "October 19–25, 2026", "September 28 – October 4, 2026", "December 29, 2025 – January 4, 2026". */
+function spanEn(a: Date, b: Date): string {
+  const end = fmtDay('en', b, LONG_DATE);
+  if (a.getFullYear() !== b.getFullYear()) return `${fmtDay('en', a, LONG_DATE)} – ${end}`;
+  if (a.getMonth() !== b.getMonth()) return `${fmtDay('en', a, LONG_NO_YEAR)} – ${end}`;
+  return `${fmtDay('en', a, { month: 'long' })} ${a.getDate()}–${b.getDate()}, ${b.getFullYear()}`;
+}
+
+type Labels = { short: string; long: string; phrase: string };
+
+/** Labels of a slot starting at `d` (`end`: exclusive end of the slot), per language. */
+const LABELS: Record<Lang, (d: Date, end: Date, g: Granularity) => Labels> = {
+  en: (d, end, g) => {
+    if (g === 'day') {
+      const long = fmtDay('en', d, LONG_DAY);
+      return { short: fmtDay('en', d, SHORT_DAY), long, phrase: long };
+    }
+    if (g === 'week') {
+      const span = spanEn(d, new Date(end.getTime() - 1));
+      return { short: fmtDay('en', d, SHORT_DAY), long: `week of ${span}`, phrase: span };
+    }
+    const long = fmtDay('en', d, LONG_MONTH);
+    return { short: `${fmtDay('en', d, { month: 'short' })} '${String(d.getFullYear()).slice(-2)}`, long, phrase: long };
+  },
+  fr: (d, end, g) => {
+    if (g === 'day') {
+      const long = premier(fmtDay('fr', d, LONG_DAY));
+      return { short: fmtDay('fr', d, SHORT_DAY), long, phrase: `le ${long}` };
+    }
+    if (g === 'week') {
+      const span = spanFr(d, new Date(end.getTime() - 1));
+      return { short: fmtDay('fr', d, SHORT_DAY), long: `semaine ${span}`, phrase: `celle ${span}` };
+    }
+    const long = fmtDay('fr', d, LONG_MONTH);
+    return { short: fmtDay('fr', d, { month: 'short', year: '2-digit' }), long, phrase: long };
+  },
+};
 
 function startOfDay(ms: number): Date {
   const d = new Date(ms);
@@ -79,19 +118,6 @@ function next(d: Date, g: Granularity): Date {
   return new Date(d.getFullYear(), d.getMonth() + 1, 1);
 }
 
-function labels(d: Date, end: Date, g: Granularity): { short: string; long: string; phrase: string } {
-  if (g === 'day') {
-    const long = premier(fmtLongDay.format(d));
-    return { short: fmtShortDay.format(d), long, phrase: `le ${long}` };
-  }
-  if (g === 'week') {
-    const span = spanText(d, new Date(end.getTime() - 1));
-    return { short: fmtShortDay.format(d), long: `semaine ${span}`, phrase: `celle ${span}` };
-  }
-  const long = fmtLongMonth.format(d);
-  return { short: fmtMonth.format(d), long, phrase: long };
-}
-
 const UNIT_MS: Record<Granularity, number> = { day: DAY, week: 7 * DAY, month: 30.4375 * DAY };
 
 /** Actual start of the displayed period (ms). */
@@ -101,7 +127,8 @@ export function periodStart(view: StatsView): number {
   return first != null && first > since ? first : since;
 }
 
-export function buildSeries(view: StatsView): Series {
+export function buildSeries(lang: Lang, view: StatsView): Series {
+  const labels = LABELS[lang];
   const endMs = view.now * 1000;
   const startMs = Math.min(periodStart(view), endMs);
   const calendarDays = Math.max(1, Math.ceil((endMs - startOfDay(startMs).getTime()) / DAY));
@@ -155,13 +182,10 @@ export function buildSeries(view: StatsView): Series {
   return { granularity, buckets, max, peak, spanDays: spanMs / DAY, mean: total / units };
 }
 
-/** Name of the partial slot for the tooltip and the table ("jour partiel", "semaine partielle"). */
-export function partialLabel(g: Granularity): string {
-  return g === 'week' ? 'semaine partielle' : g === 'month' ? 'mois partiel' : 'jour partiel';
+/** Name of the partial slot for the tooltip and the table ("jour partiel", "partial week"). */
+export function partialLabel(lang: Lang, g: Granularity): string {
+  return messages[lang].partial[g];
 }
-
-export const WEEKDAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
-export const WEEKDAYS_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 
 export interface HeatCell {
   day: number;
@@ -218,47 +242,41 @@ export function niceTicks(max: number, target = 4): number[] {
   return ticks;
 }
 
-/** "2 h – 3 h": for the tooltip and the table. */
-export function hourRange(h: number): string {
-  return `${h}\u00a0h – ${(h + 1) % 24}\u00a0h`;
-}
-
-/** Hour in a sentence: "2 h", "midi", "minuit". */
-export function hourName(h: number): string {
-  const x = ((h % 24) + 24) % 24;
-  return x === 0 ? 'minuit' : x === 12 ? 'midi' : `${x}\u00a0h`;
-}
-
-/** "entre 2 h et 3 h", "entre 23 h et minuit": for sentences. */
-export function hourPhrase(h: number): string {
-  return `entre ${hourName(h)} et ${hourName(h + 1)}`;
-}
-
 /** No-break spaces between a number and its unit ("9 échecs", "22 min" no longer wrap). */
 export function nb(s: string): string {
-  return s.replace(/(\d) (?=\S)/g, '$1\u00a0').replace(/ (?=[%»:;!?])/g, '\u00a0');
+  return s.replace(/(\d) (?=\S)/g, '$1 ').replace(/ (?=[%»:;!?])/g, ' ');
 }
 
 export function pct(part: number, whole: number): number {
   return whole > 0 ? (part / whole) * 100 : 0;
 }
 
-export function fmtPct(p: number): string {
-  if (p > 0 && p < 1) return '<\u00a01\u00a0%';
-  return `${Math.round(p).toLocaleString('fr-FR')}\u00a0%`;
+const PCT: Record<Lang, { below1: string; value: (n: string) => string }> = {
+  en: { below1: '<1%', value: (n) => `${n}%` },
+  fr: { below1: '< 1 %', value: (n) => `${n} %` },
+};
+
+/** "12 %" (fr), "12%" (en); "< 1 %" for a small non-zero share. */
+export function fmtPct(lang: Lang, p: number): string {
+  if (p > 0 && p < 1) return PCT[lang].below1;
+  return PCT[lang].value(fmtNumber(lang, Math.round(p)));
 }
 
-/** Compact number: 1 284 / 12,9 k / 4,2 M. */
-export function compact(n: number): string {
-  if (n < 10_000) return n.toLocaleString('fr-FR');
-  if (n < 1_000_000) return `${(n / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })}\u00a0k`;
-  return `${(n / 1_000_000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })}\u00a0M`;
+const COMPACT: Record<Lang, { k: string; m: string }> = {
+  en: { k: 'k', m: 'M' },
+  fr: { k: ' k', m: ' M' },
+};
+
+/** Compact number: 1 284 / 12,9 k / 4,2 M (fr); 1,284 / 12.9k / 4.2M (en). */
+export function compact(lang: Lang, n: number): string {
+  if (n < 10_000) return fmtNumber(lang, n);
+  if (n < 1_000_000) return `${fmtNumber(lang, n / 1000, { maximumFractionDigits: 1 })}${COMPACT[lang].k}`;
+  return `${fmtNumber(lang, n / 1_000_000, { maximumFractionDigits: 1 })}${COMPACT[lang].m}`;
 }
 
-/** Short, readable listening time: "45 s", "12 min", "3 h 05". */
-export function fmtListen(secs: number): string {
+/** Short, readable listening time: "45 s", "12 min", "3 h 05" (fr), "3 h 5 min" (en). */
+export function fmtListen(lang: Lang, secs: number): string {
   if (secs <= 0) return '—';
-  if (secs < 60) return `${Math.round(secs)}\u00a0s`;
-  return fmtHours(secs).replace(/ /g, '\u00a0');
+  if (secs < 60) return `${Math.round(secs)} s`;
+  return fmtHours(lang, secs).replace(/ /g, ' ');
 }
-

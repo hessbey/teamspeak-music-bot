@@ -1,10 +1,11 @@
 import { memo, useCallback, useState, type KeyboardEvent } from 'react';
 
-import { plural } from '@/lib/format';
+import { fmtNumber, useLang, useT } from '@/lib/i18n';
 import ChartCard, { PeriodEmpty, Tip } from './ChartCard';
 import { fmtListen, fmtPct, nb, pct } from './compute';
 import { blurClose, leaveHandler, markHandlers, useTapAway, useWidth } from './hooks';
-import { sourceShares } from './sources';
+import { messages } from './messages';
+import { sourceShares, type SourceDef } from './sources';
 import styles from './Stats.module.css';
 
 interface Props {
@@ -15,10 +16,15 @@ interface Props {
 
 /** Breakdown by source: one bar in crisp slices (a single whole) + legend with numbers. */
 function SourceSplit({ sources, animated, className }: Props) {
-  const shares = sourceShares(sources);
+  const { lang } = useLang();
+  const msgs = useT(messages);
+  const t = msgs.sources;
+  const c = msgs.common;
+  const shares = sourceShares(lang, sources);
   const total = shares.reduce((a, s) => a + s.plays, 0);
+  const share = (plays: number) => fmtPct(lang, pct(plays, total));
   const [ref, width, node] = useWidth<HTMLDivElement>();
-  const [active, setActive] = useState<string | null>(null);
+  const [active, setActive] = useState<SourceDef['key'] | null>(null);
   const close = useCallback(() => setActive(null), []);
   useTapAway(node, active !== null, close);
 
@@ -53,15 +59,15 @@ function SourceSplit({ sources, animated, className }: Props) {
     <table className={styles.table}>
       <thead>
         <tr>
-          <th scope="col">Source</th>
+          <th scope="col">{c.source}</th>
           <th scope="col" className={styles.num}>
-            Lectures
+            {c.plays}
           </th>
           <th scope="col" className={styles.num}>
-            Part
+            {c.share}
           </th>
           <th scope="col" className={styles.num}>
-            Écoute
+            {c.listening}
           </th>
         </tr>
       </thead>
@@ -69,9 +75,9 @@ function SourceSplit({ sources, animated, className }: Props) {
         {shares.map((s) => (
           <tr key={s.key}>
             <td>{s.label}</td>
-            <td className={styles.num}>{s.plays.toLocaleString('fr-FR')}</td>
-            <td className={styles.num}>{fmtPct(pct(s.plays, total))}</td>
-            <td className={styles.num}>{fmtListen(s.secs)}</td>
+            <td className={styles.num}>{fmtNumber(lang, s.plays)}</td>
+            <td className={styles.num}>{share(s.plays)}</td>
+            <td className={styles.num}>{fmtListen(lang, s.secs)}</td>
           </tr>
         ))}
       </tbody>
@@ -80,8 +86,8 @@ function SourceSplit({ sources, animated, className }: Props) {
 
   return (
     <ChartCard
-      title="Sources"
-      sub={lead ? nb(`${lead.label} fournit ${fmtPct(pct(lead.plays, total))} des lectures.`) : undefined}
+      title={t.title}
+      sub={lead ? nb(t.lead(lead.label, share(lead.plays))) : undefined}
       className={className}
       table={table}
       empty={total === 0 ? <PeriodEmpty /> : undefined}
@@ -91,16 +97,14 @@ function SourceSplit({ sources, animated, className }: Props) {
           className={styles.segBar}
           role="img"
           tabIndex={0}
-          aria-label={`Répartition des lectures par source : ${shares
-            .map((s) => `${s.label} ${fmtPct(pct(s.plays, total))}`)
-            .join(', ')}. Flèches gauche et droite pour parcourir.`}
+          aria-label={t.bar(shares.map((s) => `${s.label} ${share(s.plays)}`).join(', '))}
           onKeyDown={move}
           onBlur={blurClose(close)}
         >
           {width > 0 &&
             shares.map((s, i) => {
               const p = pct(s.plays, total);
-              const label = fmtPct(p);
+              const label = fmtPct(lang, p);
               const fits = segW(p) >= label.length * 8 + 16;
               return (
                 <span
@@ -122,20 +126,18 @@ function SourceSplit({ sources, animated, className }: Props) {
         </div>
         {act && (
           <Tip x={centers[idx]} y={34} width={width} below>
-            <span className={styles.tipValue}>{nb(plural(act.plays, 'lecture', 'lectures'))}</span>
+            <span className={styles.tipValue}>{nb(c.playCount(act.plays))}</span>
             <span className={styles.tipRow}>
               <span className={styles.tipKey} style={{ background: act.color }} />
               <span className={styles.tipLabel}>
-                {act.label} · {fmtPct(pct(act.plays, total))}
+                {act.label} · {share(act.plays)}
               </span>
             </span>
-            <span className={styles.tipLabel}>{fmtListen(act.secs)} d&apos;écoute</span>
+            <span className={styles.tipLabel}>{c.ofListening(fmtListen(lang, act.secs))}</span>
           </Tip>
         )}
         <div className="visually-hidden" aria-live="polite">
-          {act
-            ? `${act.label} : ${plural(act.plays, 'lecture', 'lectures')}, ${fmtPct(pct(act.plays, total))}, ${fmtListen(act.secs)} d'écoute.`
-            : ''}
+          {act ? t.live(act.label, act.plays, share(act.plays), fmtListen(lang, act.secs)) : ''}
         </div>
         <ul className={styles.legend}>
           {shares.map((s) => (
@@ -147,10 +149,10 @@ function SourceSplit({ sources, animated, className }: Props) {
               <span className={styles.swatch} style={{ background: s.color }} aria-hidden="true" />
               <span className={styles.legendName}>{s.label}</span>
               <span className={styles.legendNum}>
-                {s.plays.toLocaleString('fr-FR')}
-                <span className="visually-hidden"> lectures</span>
+                {fmtNumber(lang, s.plays)}
+                <span className="visually-hidden">{t.playsHidden}</span>
               </span>
-              <span className={styles.legendTime}>{fmtListen(s.secs)}</span>
+              <span className={styles.legendTime}>{fmtListen(lang, s.secs)}</span>
             </li>
           ))}
         </ul>

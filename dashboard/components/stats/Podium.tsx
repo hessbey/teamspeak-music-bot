@@ -4,6 +4,8 @@ import { Component, memo, useEffect, useId, useMemo, useRef, useState, type Reac
 import { useWebgl } from '@/components/three/webgl';
 import { safeHref } from '@/lib/api';
 import type { MotionLevel } from '@/lib/bot';
+import { fmtNumber, useLang, useT } from '@/lib/i18n';
+import { messages } from './messages';
 import styles from './Podium.module.css';
 import type { PodiumEntry as SceneEntry } from './PodiumScene';
 
@@ -70,20 +72,22 @@ interface Props {
 }
 
 const MEDALS = [styles.medal1, styles.medal2, styles.medal3];
-const PLACES = ['Premier', 'Deuxième', 'Troisième'];
 
 /** Displayed rank of each place: the one provided (ties), otherwise the place, clamped to 1–3. */
 function ranksOf(top: PodiumEntry[]): number[] {
   return top.map((t, i) => Math.min(Math.max(t.rank ?? i + 1, 1), 3));
 }
 
-/** Name of a place for screen readers ("Premier", "Premier ex æquo"…). */
-function placeName(ranks: number[], i: number): string {
+/** Name of a place for screen readers ("Premier", "Premier ex æquo", "First (tied)"…). */
+function placeName(t: (typeof messages)['en']['podium'], ranks: number[], i: number): string {
   const r = ranks[i];
-  return ranks.some((o, j) => j !== i && o === r) ? `${PLACES[r - 1]} ex æquo` : PLACES[r - 1];
+  const place = t.places[r - 1];
+  return ranks.some((o, j) => j !== i && o === r) ? t.tied(place) : place;
 }
 
 function Podium({ entries, heading, listLabel, motion, hovered: hoveredProp, onHover: onHoverProp, className }: Props) {
+  const { lang } = useLang();
+  const t = useT(messages).podium;
   const top = useMemo(() => entries.slice(0, 3), [entries]);
   const sceneEntries = useMemo(() => top.map((t) => ({ title: t.title, plays: t.plays })), [top]);
   const ranks = useMemo(() => ranksOf(top), [top]);
@@ -157,46 +161,46 @@ function Podium({ entries, heading, listLabel, motion, hovered: hoveredProp, onH
       </div>
       <ol className={styles.names} aria-label={listLabel}>
         {[0, 1, 2].map((i) => {
-          const t = top[i];
-          const href = t ? safeHref(t.link) : undefined;
-          const rank = t ? ranks[i] : i + 1;
+          const e = top[i];
+          const href = e ? safeHref(e.link) : undefined;
+          const rank = e ? ranks[i] : i + 1;
           return (
             <li
               key={i}
               className={`${styles.name} ${styles[`name${i + 1}`]} ${hovered === i ? styles.nameActive : ''}`}
-              onPointerEnter={() => t && onHover(i)}
+              onPointerEnter={() => e && onHover(i)}
               onPointerLeave={() => onHover(null)}
             >
               <span className={`${styles.medal} ${MEDALS[rank - 1]}`} aria-hidden="true">
                 {rank}
               </span>
-              {t ? (
+              {e ? (
                 <span className={styles.nameText}>
-                  <span className="visually-hidden">{placeName(ranks, i)} : </span>
+                  <span className="visually-hidden">{t.placePrefix(placeName(t, ranks, i))}</span>
                   {href ? (
                     <a
                       className={styles.title}
                       href={href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      title={t.title}
+                      title={e.title}
                       onFocus={() => onHover(i)}
                       onBlur={() => onHover(null)}
                     >
-                      {t.title}
+                      {e.title}
                     </a>
                   ) : (
-                    <span className={styles.title} title={t.title}>
-                      {t.title}
+                    <span className={styles.title} title={e.title}>
+                      {e.title}
                     </span>
                   )}
                   <span className={styles.meta}>
-                    <strong>{t.caption ?? t.plays.toLocaleString('fr-FR')}</strong>
-                    {t.detail && <> · {t.detail}</>}
+                    <strong>{e.caption ?? fmtNumber(lang, e.plays)}</strong>
+                    {e.detail && <> · {e.detail}</>}
                   </span>
                 </span>
               ) : (
-                <span className={styles.vacant}>Place libre</span>
+                <span className={styles.vacant}>{t.vacant}</span>
               )}
             </li>
           );

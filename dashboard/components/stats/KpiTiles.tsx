@@ -1,9 +1,10 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { plural } from '@/lib/format';
+import { fmtNumber, useLang, useT, type Lang } from '@/lib/i18n';
 import type { StatsView } from '@/lib/types';
 import { compact, fmtPct, nb, pct, type Series } from './compute';
 import { useWidth } from './hooks';
+import { messages } from './messages';
 import styles from './Stats.module.css';
 
 const COUNT_STEPS = 10;
@@ -35,39 +36,18 @@ function useCountUp(value: number, enabled: boolean): number {
   return v;
 }
 
-/** Duration in "number + unit" chunks for a readable large value. */
-function durationParts(secs: number): [string, string][] {
+/** Days, hours and minutes of a duration (days only from 48 hours on). */
+function split(secs: number): { d: number; h: number; m: number } {
   const s = Math.max(0, Math.round(secs));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (h >= 48) {
-    return [
-      [Math.floor(h / 24).toLocaleString('fr-FR'), 'j'],
-      [String(h % 24), 'h'],
-    ];
-  }
-  if (h > 0)
-    return [
-      [String(h), 'h'],
-      [String(m).padStart(2, '0'), ''],
-    ];
-  return [[String(m), 'min']];
+  return h >= 48 ? { d: Math.floor(h / 24), h: h % 24, m } : { d: 0, h, m };
 }
 
-function durationText(secs: number): string {
-  const s = Math.round(secs);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  if (h >= 48) return `${Math.floor(h / 24)} jours et ${h % 24} heures`;
-  if (h > 0) return `${h} heure${h > 1 ? 's' : ''} et ${m} minute${m > 1 ? 's' : ''}`;
-  return `${m} minute${m > 1 ? 's' : ''}`;
-}
-
-function shortDuration(secs: number): string {
+/** Short duration ("42 min", "3 h 05"), from rounded minutes. */
+function shortDuration(lang: Lang, secs: number): string {
   const m = Math.round(secs / 60);
-  if (m < 60) return `${m} min`;
-  const h = Math.floor(m / 60);
-  return `${h} h ${String(m % 60).padStart(2, '0')}`;
+  return messages[lang].kpi.shortDuration(m < 60 ? 0 : Math.floor(m / 60), m < 60 ? m : m % 60);
 }
 
 /** Pixel mini histogram: one column per slot, height in 4 px steps. */
@@ -139,6 +119,11 @@ interface Props {
 }
 
 function KpiTiles({ view, series, animated }: Props) {
+  const { lang } = useLang();
+  const msgs = useT(messages);
+  const t = msgs.kpi;
+  const common = msgs.common;
+  const num = (n: number) => fmtNumber(lang, n);
   const p = view.period;
   const all = view.all_time;
   const isAll = view.days >= 3650;
@@ -160,33 +145,32 @@ function KpiTiles({ view, series, animated }: Props) {
 
   const perDay = p.listened_secs / series.spanDays;
   const playsSpark = series.buckets.map((b) => b.plays);
+  const listened = split(p.listened_secs);
+  const listenedText = t.durationText(listened.d, listened.h, listened.m);
+  const secsParts = split(secs);
   const secsSpark = series.buckets.map((b) => b.secs);
 
   return (
     <div className={styles.tiles}>
       <Tile
         icon="note"
-        label="Titres joués"
-        spoken={p.plays.toLocaleString('fr-FR')}
-        sub={
-          isAll
-            ? `env. ${(p.plays / series.spanDays).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} par jour`
-            : `${compact(all.plays)} depuis le début`
-        }
+        label={t.played}
+        spoken={num(p.plays)}
+        sub={isAll ? t.perDay(fmtNumber(lang, p.plays / series.spanDays, { maximumFractionDigits: 1 })) : t.sinceStart(compact(lang, all.plays))}
         spark={playsSpark}
         delay={0}
       >
-        {Math.round(plays).toLocaleString('fr-FR')}
+        {num(Math.round(plays))}
       </Tile>
       <Tile
         icon="horloge"
-        label="Musique jouée"
-        spoken={durationText(p.listened_secs)}
-        sub={p.plays > 0 ? `env. ${shortDuration(perDay)} par jour` : 'Silence complet'}
+        label={t.music}
+        spoken={listenedText}
+        sub={p.plays > 0 ? t.perDay(shortDuration(lang, perDay)) : t.silence}
         spark={secsSpark}
         delay={60}
       >
-        {durationParts(secs).map(([n, u], i) => (
+        {t.durationParts(secsParts.d, secsParts.h, secsParts.m).map(([n, u], i) => (
           <span key={i}>
             {n}
             {u && <span className={styles.tileUnit}>{u}</span>}
@@ -195,44 +179,44 @@ function KpiTiles({ view, series, animated }: Props) {
       </Tile>
       <Tile
         icon="liste"
-        label="Répertoire"
-        spoken={`${plural(p.distinct_tracks, 'titre différent', 'titres différents')}`}
-        sub={isAll ? `titres différents, sur ${compact(p.plays)} lectures` : `titres différents · ${compact(all.distinct_tracks)} depuis le début`}
+        label={t.repertoire}
+        spoken={t.distinctSpoken(p.distinct_tracks)}
+        sub={isAll ? t.distinctAll(compact(lang, p.plays)) : t.distinctPeriod(compact(lang, all.distinct_tracks))}
         delay={120}
       >
-        {Math.round(distinct).toLocaleString('fr-FR')}
+        {num(Math.round(distinct))}
       </Tile>
       <Tile
         icon="utilisateur"
-        label={hasListeners ? 'Auditeurs' : 'Mélomanes'}
-        spoken={people.toLocaleString('fr-FR')}
+        label={hasListeners ? t.listeners : t.musicLovers}
+        spoken={num(people)}
         sub={
           hasListeners
             ? listenersRequesting > 0
-              ? `dont ${requestingExact ? '' : 'au moins '}${plural(listenersRequesting, 'a demandé', 'ont demandé')} des titres`
+              ? t.listenersRequesting(listenersRequesting, requestingExact)
               : p.distinct_requesters > 0
-                ? `${plural(p.distinct_requesters, 'membre a', 'membres ont')} demandé des titres`
-                : 'aucun n’a rien demandé'
+                ? t.membersRequesting(p.distinct_requesters)
+                : t.noneRequested
             : people > 0
-              ? `env. ${plural(Math.round(p.requested_plays / people), 'titre', 'titres')} chacun`
-              : 'Personne encore'
+              ? t.perPerson(Math.round(p.requested_plays / people))
+              : t.nobodyYet
         }
         delay={180}
       >
-        {Math.round(peopleN).toLocaleString('fr-FR')}
+        {num(Math.round(peopleN))}
       </Tile>
       <Tile
         icon="suivant"
-        label="Titres passés"
-        spoken={p.skips.toLocaleString('fr-FR')}
+        label={t.skipped}
+        spoken={num(p.skips)}
         sub={
           <>
-            {p.plays > 0 ? nb(`${fmtPct(pct(p.skips, p.plays))} des lectures`) : 'Aucune lecture'}
+            {p.plays > 0 ? nb(common.ofPlays(fmtPct(lang, pct(p.skips, p.plays)))) : common.noPlays}
             {p.failures > 0 && (
               <>
                 {' '}
                 <span className={styles.nowrap}>
-                  · {p.failures.toLocaleString('fr-FR')}&nbsp;échec{p.failures > 1 ? 's' : ''}
+                  · {t.failures(p.failures)}
                 </span>
               </>
             )}
@@ -240,7 +224,7 @@ function KpiTiles({ view, series, animated }: Props) {
         }
         delay={240}
       >
-        {Math.round(skips).toLocaleString('fr-FR')}
+        {num(Math.round(skips))}
       </Tile>
     </div>
   );

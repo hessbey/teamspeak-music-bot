@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { fmtNumber, useLang, useT } from '@/lib/i18n';
 import type { Leaderboard } from '@/lib/types';
 import lb from './BlindLeaderboard.module.css';
 import {
@@ -20,11 +21,12 @@ import {
   rankEntries,
   rankText,
   roundsText,
-  SOLO_NOTE,
+  soloNote,
   summary,
   whenText,
   winnerText,
 } from './leaderboard';
+import { messages } from './leaderboard.messages';
 import styles from './Stats.module.css';
 
 interface Props {
@@ -47,6 +49,9 @@ const MEDAL = [styles.medal1, styles.medal2, styles.medal3];
 /** "Blind test — tableau d'honneur" card of the Statistics page. */
 function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry, onReset }: Props) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const { lang } = useLang();
+  const t = useT(messages).card;
+  const num = (n: number) => fmtNumber(lang, n);
   const [allRows, setAllRows] = useState(false);
   const [allGames, setAllGames] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -59,7 +64,7 @@ function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry,
   const scrolled = useRef(false);
 
   const ranked = useMemo(() => (board ? rankEntries(board.entries) : []), [board]);
-  const sub = board ? summary(board) : '';
+  const sub = board ? summary(lang, board) : '';
 
   // Focus: "Annuler" when the confirmation opens, then back to the originating button (or to the
   // card title if it has disappeared: nothing left to clear).
@@ -106,18 +111,18 @@ function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry,
     >
       <h2 className="card-title" id={titleId} ref={heading} tabIndex={-1}>
         <span className="px-icon px-icon--enigme" aria-hidden="true" />
-        Blind test — tableau d&apos;honneur
+        {t.title}
       </h2>
 
       {error && (
         <div className={lb.error} role="alert">
           <span className="px-icon px-icon--croix px-icon--s" aria-hidden="true" />
           <span className={lb.errorText}>
-            <strong>Impossible de lire le tableau d&apos;honneur.</strong> {error}
-            {board && ' Le classement affiché est celui du dernier chargement réussi.'}
+            <strong>{t.loadFailed}</strong> {error}
+            {board && t.stale}
           </span>
           <button type="button" className="btn btn--small" onClick={onRetry}>
-            Réessayer
+            {t.retry}
           </button>
         </div>
       )}
@@ -125,18 +130,22 @@ function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry,
       {!board ? (
         !error && (
           <p className={lb.loading} aria-busy="true">
-            On déroule le parchemin<span className={styles.dots}>…</span>
+            {t.loading}
+            <span className={styles.dots}>…</span>
           </p>
         )
       ) : empty ? (
         <div className={lb.empty}>
           <span className={`px-icon px-icon--trophee px-icon--xl ${lb.emptyArt}`} aria-hidden="true" />
           <div className={lb.emptyBody}>
-            <p className={lb.emptyText}>{emptyText(board.days)}</p>
-            <p className={lb.emptyHint}>Les points de chaque partie s&apos;ajoutent ici, joueur par joueur. {SOLO_NOTE}</p>
+            <p className={lb.emptyText}>{emptyText(lang, board.days)}</p>
+            <p className={lb.emptyHint}>
+              {t.emptyHint}
+              {soloNote(lang)}
+            </p>
           </div>
           <Link href="/blindtest" className="btn btn--primary">
-            Jouer une partie
+            {t.play}
           </Link>
         </div>
       ) : (
@@ -147,54 +156,52 @@ function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry,
             <>
               <div className={`${styles.tableFlow} ${lb.flow}`}>
                 <table className={`${styles.table} ${lb.table}`}>
-                  <caption className="visually-hidden">
-                    Tableau d&apos;honneur du blind test : joueurs classés par points, puis par victoires, puis par moyenne par manche.
-                  </caption>
+                  <caption className="visually-hidden">{t.caption}</caption>
                   <thead>
                     <tr>
                       <th scope="col" className={lb.colRank}>
-                        Rang
+                        {t.rank}
                       </th>
-                      <th scope="col">Joueur</th>
+                      <th scope="col">{t.player}</th>
                       <th scope="col" className={styles.num}>
-                        Points
-                      </th>
-                      <th scope="col" className={styles.num}>
-                        Parties
+                        {t.points}
                       </th>
                       <th scope="col" className={styles.num}>
-                        Victoires
+                        {t.gamesCol}
                       </th>
                       <th scope="col" className={styles.num}>
-                        Podiums
+                        {t.wins}
                       </th>
                       <th scope="col" className={styles.num}>
-                        <abbr title="Moyenne de points par manche">Moy. par manche</abbr>
+                        {t.podiums}
                       </th>
                       <th scope="col" className={styles.num}>
-                        Titres
+                        <abbr title={t.avgTitle}>{t.avg}</abbr>
                       </th>
                       <th scope="col" className={styles.num}>
-                        Artistes
+                        {t.titlesCol}
                       </th>
                       <th scope="col" className={styles.num}>
-                        <abbr title="Featurings">Feat.</abbr>
+                        {t.artistsCol}
                       </th>
                       <th scope="col" className={styles.num}>
-                        Meilleure partie
+                        <abbr title={t.featsTitle}>{t.featsCol}</abbr>
+                      </th>
+                      <th scope="col" className={styles.num}>
+                        {t.best}
                       </th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((r, i) => {
                       const e = r.entry;
-                      const g = gamesCell(e);
+                      const g = gamesCell(lang, e);
                       const medal = r.rank <= 3 ? MEDAL[r.rank - 1] : '';
                       return (
                         <tr key={e.id} className={`${lb.row} ${r.rank === 1 ? lb.first : ''} ${styles.rise}`} style={animated ? { animationDelay: `${i * 30}ms` } : undefined}>
                           <td className={lb.cellRank}>
                             <span className={`${styles.rankNum} ${medal}`}>
-                              <span className="visually-hidden">{rankText(r)}</span>
+                              <span className="visually-hidden">{rankText(lang, r)}</span>
                               {r.rank === 1 ? (
                                 <span className="px-icon px-icon--couronne px-icon--s" aria-hidden="true" />
                               ) : (
@@ -202,41 +209,41 @@ function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry,
                               )}
                             </span>
                           </td>
-                          <th scope="row" className={lb.cellName} title={lastPlayedText(e, board.now) || undefined}>
+                          <th scope="row" className={lb.cellName} title={lastPlayedText(lang, e, board.now) || undefined}>
                             {e.name}
-                            {r.tied && <span className={lb.tied}>ex æquo</span>}
+                            {r.tied && <span className={lb.tied}>{t.tied}</span>}
                           </th>
-                          <td className={`${styles.num} ${lb.cellPoints}`} data-label="Points">
-                            {e.points.toLocaleString('fr-FR')}
+                          <td className={`${styles.num} ${lb.cellPoints}`} data-label={t.points}>
+                            {num(e.points)}
                           </td>
-                          <td className={`${styles.num} ${lb.stat}`} data-label="Parties">
+                          <td className={`${styles.num} ${lb.stat}`} data-label={t.gamesCol}>
                             {g.total}
                             {g.solo && (
-                              <span className={lb.solo} title="Les parties jouées seul ne comptent pas dans le classement.">
+                              <span className={lb.solo} title={t.soloTitle}>
                                 {g.solo}
                               </span>
                             )}
                           </td>
-                          <td className={`${styles.num} ${lb.stat}`} data-label="Victoires">
-                            {e.wins.toLocaleString('fr-FR')}
+                          <td className={`${styles.num} ${lb.stat}`} data-label={t.wins}>
+                            {num(e.wins)}
                           </td>
-                          <td className={`${styles.num} ${lb.stat}`} data-label="Podiums">
-                            {e.podiums.toLocaleString('fr-FR')}
+                          <td className={`${styles.num} ${lb.stat}`} data-label={t.podiums}>
+                            {num(e.podiums)}
                           </td>
-                          <td className={`${styles.num} ${lb.stat}`} data-label="Moy. par manche">
-                            {fmtAvg(e.avg_round, e.rounds)}
+                          <td className={`${styles.num} ${lb.stat}`} data-label={t.avg}>
+                            {fmtAvg(lang, e.avg_round, e.rounds)}
                           </td>
-                          <td className={`${styles.num} ${lb.stat}`} data-label="Titres">
-                            {e.titles.toLocaleString('fr-FR')}
+                          <td className={`${styles.num} ${lb.stat}`} data-label={t.titlesCol}>
+                            {num(e.titles)}
                           </td>
-                          <td className={`${styles.num} ${lb.stat}`} data-label="Artistes">
-                            {e.artists.toLocaleString('fr-FR')}
+                          <td className={`${styles.num} ${lb.stat}`} data-label={t.artistsCol}>
+                            {num(e.artists)}
                           </td>
-                          <td className={`${styles.num} ${lb.stat}`} data-label="Feat." title={foundSpoken(e)}>
-                            {e.feats.toLocaleString('fr-FR')}
+                          <td className={`${styles.num} ${lb.stat}`} data-label={t.featsCol} title={foundSpoken(lang, e)}>
+                            {num(e.feats)}
                           </td>
-                          <td className={`${styles.num} ${lb.stat}`} data-label="Meilleure partie">
-                            {e.best_game > 0 ? fmtPts(e.best_game) : '—'}
+                          <td className={`${styles.num} ${lb.stat}`} data-label={t.best}>
+                            {e.best_game > 0 ? fmtPts(lang, e.best_game) : '—'}
                           </td>
                         </tr>
                       );
@@ -251,41 +258,41 @@ function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry,
                   onClick={() => setAllRows((v) => !v)}
                   aria-expanded={allRows}
                 >
-                  {allRows ? 'Réduire' : `Voir les ${ranked.length} joueurs`}
+                  {allRows ? t.showLess : t.showPlayers(ranked.length)}
                 </button>
               )}
             </>
           ) : (
-            <p className="empty">Personne n&apos;est encore classé sur cette période : il faut une partie à deux joueurs ou plus.</p>
+            <p className="empty">{t.nobodyRanked}</p>
           )}
           <p className={lb.note}>
             <span className="px-icon px-icon--utilisateur px-icon--s" aria-hidden="true" />
-            {SOLO_NOTE}
+            {soloNote(lang)}
           </p>
 
           {board.recent_games.length > 0 && (
             <div className={lb.games}>
               <h3 className={lb.gamesTitle} id={`${uid}-g`}>
-                Dernières parties
+                {t.recent}
               </h3>
               <div className={`${styles.tableFlow} ${lb.gamesFlow}`}>
                 <table className={`${styles.table} ${lb.gamesTable}`} aria-labelledby={`${uid}-g`}>
                   <thead>
                     <tr>
-                      <th scope="col">Date</th>
-                      <th scope="col">Vainqueur</th>
-                      <th scope="col">Joueurs</th>
-                      <th scope="col">Playlists</th>
-                      <th scope="col">Manches</th>
+                      <th scope="col">{t.date}</th>
+                      <th scope="col">{t.winner}</th>
+                      <th scope="col">{t.playersCol}</th>
+                      <th scope="col">{t.playlists}</th>
+                      <th scope="col">{t.roundsCol}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {games.map((g, i) => {
-                      const winner = winnerText(g);
+                      const winner = winnerText(lang, g);
                       return (
                         <tr key={`${g.t}-${i}`} className={g.solo ? lb.soloGame : undefined}>
                           <td className={lb.gWhen}>
-                            <time dateTime={new Date(g.t * 1000).toISOString()}>{whenText(g.t, board.now)}</time>
+                            <time dateTime={new Date(g.t * 1000).toISOString()}>{whenText(lang, g.t, board.now)}</time>
                           </td>
                           <td className={lb.gWinner}>
                             {winner ? (
@@ -294,23 +301,23 @@ function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry,
                                 {winner}
                               </span>
                             ) : (
-                              <span className={lb.muted}>{noWinnerText(g)}</span>
+                              <span className={lb.muted}>{noWinnerText(lang, g)}</span>
                             )}
                           </td>
                           <td className={lb.gPlayers}>
                             {g.solo ? (
-                              <span className="px-chip px-chip--muted" title="Partie hors classement">
-                                {playersText(g)}
+                              <span className="px-chip px-chip--muted" title={t.unranked}>
+                                {playersText(lang, g)}
                               </span>
                             ) : (
-                              playersText(g)
+                              playersText(lang, g)
                             )}
                           </td>
                           <td className={lb.gPlaylists} title={g.playlists.length > 2 ? g.playlists.join(', ') : undefined}>
-                            {playlistsText(g.playlists)}
+                            {playlistsText(lang, g.playlists)}
                           </td>
                           <td className={lb.gRounds}>
-                            {g.aborted ? <span className={lb.aborted}>{roundsText(g)}</span> : roundsText(g)}
+                            {g.aborted ? <span className={lb.aborted}>{roundsText(lang, g)}</span> : roundsText(lang, g)}
                           </td>
                         </tr>
                       );
@@ -325,7 +332,7 @@ function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry,
                   onClick={() => setAllGames((v) => !v)}
                   aria-expanded={allGames}
                 >
-                  {allGames ? 'Réduire' : `Voir les ${board.recent_games.length} parties`}
+                  {allGames ? t.showLess : t.showGames(board.recent_games.length)}
                 </button>
               )}
             </div>
@@ -336,22 +343,21 @@ function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry,
       {resettable && (
         <div className={`${styles.danger} ${lb.reset}`}>
           <p className={styles.dangerText}>
-            Efface le tableau d&apos;honneur et les parties enregistrées (une copie est gardée sur le serveur). L&apos;historique
-            d&apos;écoute n&apos;est pas touché.
+            {t.resetText}
             {resetDenied && <> {resetDenied}</>}
           </p>
           {confirm ? (
             <div
               className="row"
               role="group"
-              aria-label="Confirmer la remise à zéro du classement"
+              aria-label={t.resetConfirm}
               onKeyDown={(e) => {
                 if (e.key === 'Escape' && !resetting) setConfirm(false);
               }}
             >
               {/* aria-disabled rather than disabled: a disabled button would lose keyboard focus. */}
               <button type="button" className="btn btn--danger" onClick={() => !resetting && reset()} aria-disabled={resetting}>
-                {resetting ? 'Effacement…' : 'Oui, effacer le classement'}
+                {resetting ? t.clearing : t.resetYes}
               </button>
               <button
                 ref={cancelBtn}
@@ -360,7 +366,7 @@ function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry,
                 onClick={() => !resetting && setConfirm(false)}
                 aria-disabled={resetting}
               >
-                Annuler
+                {t.cancel}
               </button>
             </div>
           ) : (
@@ -372,7 +378,7 @@ function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry,
               disabled={!!resetDenied}
               title={resetDenied ?? undefined}
             >
-              Remettre le classement à zéro
+              {t.resetButton}
             </button>
           )}
         </div>

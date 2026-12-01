@@ -1,9 +1,11 @@
 import { memo, useCallback, useState, type KeyboardEvent } from 'react';
 
-import { plural } from '@/lib/format';
+import { useLang, useT } from '@/lib/i18n';
 import ChartCard, { PeriodEmpty, Tip } from './ChartCard';
-import { fmtListen, hourPhrase, hourRange, nb, WEEKDAYS, WEEKDAYS_SHORT, type Heat, type HeatCell } from './compute';
+import { fmtListen, nb, type Heat, type HeatCell } from './compute';
 import { blurClose, leaveHandler, markHandlers, useTapAway, useWidth } from './hooks';
+import { hourLabel, hourPhrase, hourRange, WEEKDAYS, WEEKDAYS_SHORT } from './locale';
+import { messages } from './messages';
 import styles from './Stats.module.css';
 
 /** Five distinct levels: 0 (no plays) then four quarters of the maximum. */
@@ -22,6 +24,10 @@ const cellKey = (c: HeatCell) => c.day * 24 + c.hour;
 
 /** Day × hour map in pixel cells. */
 function Heatmap({ heat, animated, className }: Props) {
+  const { lang } = useLang();
+  const t = useT(messages);
+  const days = WEEKDAYS[lang];
+  const daysShort = WEEKDAYS_SHORT[lang];
   const [ref, width, node] = useWidth<HTMLDivElement>();
   // Active cell identified by (day, hour): it stays put right after a data refresh.
   const [activeKey, setActive] = useState<number | null>(null);
@@ -32,7 +38,7 @@ function Heatmap({ heat, animated, className }: Props) {
 
   // Wide: days as rows, hours as columns. Narrow: the other way round (usable with a finger).
   const wide = width >= 520;
-  const labelW = wide ? 44 : 40;
+  const labelW = wide ? 44 : t.heat.hourAxisWidth;
   const headH = 24;
   const cols = wide ? 24 : 7;
   const rows = wide ? 7 : 24;
@@ -56,28 +62,28 @@ function Heatmap({ heat, animated, className }: Props) {
   };
 
   const peak = heat.peak;
-  const sub = peak ? nb(`Heure de pointe : le ${WEEKDAYS[peak.day]} ${hourPhrase(peak.hour)} (${plural(peak.plays, 'lecture', 'lectures')}).`) : undefined;
+  const sub = peak ? nb(t.heat.sub(days[peak.day], hourPhrase(lang, peak.hour), peak.plays)) : undefined;
 
   const table = (
-    <div className={styles.tableScroll} tabIndex={0} role="region" aria-label="Tableau : lectures par jour de la semaine et par heure">
+    <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={t.heat.tableLabel}>
       <table className={styles.table}>
         <thead>
           <tr>
-            <th scope="col">Jour</th>
+            <th scope="col">{t.heat.day}</th>
             {Array.from({ length: 24 }, (_, h) => (
               <th key={h} scope="col" className={styles.num}>
-                {h}&nbsp;h
+                {hourLabel(lang, h)}
               </th>
             ))}
             <th scope="col" className={styles.num}>
-              Total
+              {t.heat.total}
             </th>
           </tr>
         </thead>
         <tbody>
           {heat.cells.map((row, d) => (
             <tr key={d}>
-              <th scope="row">{WEEKDAYS[d]}</th>
+              <th scope="row">{days[d]}</th>
               {row.map((c) => (
                 <td key={c.hour} className={styles.num}>
                   {c.plays || '·'}
@@ -97,7 +103,7 @@ function Heatmap({ heat, animated, className }: Props) {
   const gridW = labelW + cols * cw;
 
   return (
-    <ChartCard title="Jours et heures d'écoute" sub={sub} className={className} table={table} empty={total === 0 ? <PeriodEmpty /> : undefined}>
+    <ChartCard title={t.heat.title} sub={sub} className={className} table={table} empty={total === 0 ? <PeriodEmpty /> : undefined}>
       <div ref={ref} className={styles.heatWrap} onPointerLeave={leaveHandler(setActive)}>
         {width > 0 && (
           <svg
@@ -106,9 +112,7 @@ function Heatmap({ heat, animated, className }: Props) {
             height={H}
             viewBox={`0 0 ${gridW} ${H}`}
             role="img"
-            aria-label={`Carte des lectures par jour de la semaine et par heure. ${
-              peak ? `Pointe le ${WEEKDAYS[peak.day]} ${hourPhrase(peak.hour)}.` : ''
-            } Flèches pour parcourir les cases.`}
+            aria-label={t.heat.map(peak ? t.heat.mapPeak(days[peak.day], hourPhrase(lang, peak.hour)) : null)}
             tabIndex={0}
             onKeyDown={move}
             onBlur={blurClose(close)}
@@ -117,24 +121,24 @@ function Heatmap({ heat, animated, className }: Props) {
               wide ? (
                 c % 3 === 0 && (
                   <text key={c} className={styles.axisText} x={labelW + c * cw} y={16}>
-                    {c}&nbsp;h
+                    {hourLabel(lang, c)}
                   </text>
                 )
               ) : (
                 <text key={c} className={styles.axisText} x={labelW + c * cw + Math.floor(cw / 2)} y={16} textAnchor="middle">
-                  {WEEKDAYS_SHORT[c]}
+                  {daysShort[c]}
                 </text>
               ),
             )}
             {Array.from({ length: rows }, (_, r) =>
               wide ? (
                 <text key={r} className={styles.axisText} x={0} y={headH + r * ch + ch / 2} dy="0.32em">
-                  {WEEKDAYS_SHORT[r]}
+                  {daysShort[r]}
                 </text>
               ) : (
                 r % 3 === 0 && (
                   <text key={r} className={styles.axisText} x={labelW - 8} y={headH + r * ch + ch / 2} dy="0.32em" textAnchor="end">
-                    {r}&nbsp;h
+                    {hourLabel(lang, r)}
                   </text>
                 )
               ),
@@ -170,25 +174,25 @@ function Heatmap({ heat, animated, className }: Props) {
             width={width}
             below={headH + ap.row * ch < 70}
           >
-            <span className={styles.tipValue}>{active.plays ? nb(plural(active.plays, 'lecture', 'lectures')) : 'Aucune lecture'}</span>
+            <span className={styles.tipValue}>{active.plays ? nb(t.common.playCount(active.plays)) : t.common.noPlays}</span>
             <span className={styles.tipLabel}>
-              {WEEKDAYS[active.day]}, {hourRange(active.hour)}
+              {days[active.day]}, {hourRange(lang, active.hour)}
             </span>
-            {active.secs > 0 && <span className={styles.tipLabel}>{fmtListen(active.secs)} d&apos;écoute</span>}
+            {active.secs > 0 && <span className={styles.tipLabel}>{t.common.ofListening(fmtListen(lang, active.secs))}</span>}
           </Tip>
         )}
         <div className="visually-hidden" aria-live="polite">
-          {active ? `${WEEKDAYS[active.day]}, ${hourPhrase(active.hour)} : ${plural(active.plays, 'lecture', 'lectures')}.` : ''}
+          {active ? t.heat.live(days[active.day], hourPhrase(lang, active.hour), active.plays) : ''}
         </div>
       </div>
       <div className={styles.scale} aria-hidden="true">
-        <span>aucune</span>
+        <span>{t.heat.none}</span>
         <span className={styles.scaleCells}>
           {[0, 1, 2, 3, 4].map((l) => (
             <span key={l} className={styles.scaleCell} style={{ background: `var(--heat-${l})` }} />
           ))}
         </span>
-        <span>{nb(plural(heat.max, 'lecture', 'lectures'))}</span>
+        <span>{nb(t.common.playCount(heat.max))}</span>
       </div>
     </ChartCard>
   );

@@ -1,5 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
+import { useT } from '@/lib/i18n';
+import { messages } from './messages';
 import styles from './Stats.module.css';
 
 interface Props {
@@ -19,6 +21,7 @@ interface Props {
 export default function ChartCard({ title, sub, className, style, children, table, empty }: Props) {
   const [asTable, setAsTable] = useState(false);
   const id = useId();
+  const t = useT(messages);
   return (
     <section className={`card ${styles.chartCard} ${className ?? ''}`} style={style} aria-labelledby={`${id}-t`}>
       <div className={styles.cardHead}>
@@ -30,11 +33,11 @@ export default function ChartCard({ title, sub, className, style, children, tabl
             type="button"
             className={`btn btn--ghost btn--small ${styles.toggle}`}
             aria-pressed={asTable}
-            title={asTable ? 'Revenir au graphique' : 'Voir les valeurs en tableau'}
+            title={asTable ? t.chart.backToChart : t.chart.showTable}
             onClick={() => setAsTable((v) => !v)}
           >
             <span className="px-icon px-icon--liste px-icon--s" aria-hidden="true" />
-            Tableau
+            {t.common.table}
           </button>
         )}
       </div>
@@ -45,14 +48,15 @@ export default function ChartCard({ title, sub, className, style, children, tabl
 }
 
 export function PeriodEmpty({ children }: { children?: ReactNode }) {
+  const t = useT(messages).chart;
   return (
     <div className={styles.periodEmpty}>
       <p className="empty">
         {children ?? (
           <>
-            Rien n&apos;a été joué sur cette période.
+            {t.emptyLine1}
             <br />
-            Essaie une période plus longue.
+            {t.emptyLine2}
           </>
         )}
       </p>

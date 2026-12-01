@@ -1,23 +1,19 @@
 import { memo, useCallback, useId, useMemo, useState, type KeyboardEvent } from 'react';
 
-import { plural } from '@/lib/format';
+import { fmtNumber, useLang, useT, type Lang } from '@/lib/i18n';
 import ChartCard, { PeriodEmpty, Tip } from './ChartCard';
 import { fmtListen, nb, niceTicks, partialLabel, type Bucket, type Series } from './compute';
 import { blurClose, leaveHandler, markHandlers, useTapAway, useWidth } from './hooks';
+import { messages } from './messages';
 import styles from './Stats.module.css';
-
-const UNIT: Record<Series['granularity'], { title: string; per: string; col: string }> = {
-  day: { title: 'Écoute par jour', per: 'par jour', col: 'Jour' },
-  week: { title: 'Écoute par semaine', per: 'par semaine', col: 'Semaine' },
-  month: { title: 'Écoute par mois', per: 'par mois', col: 'Mois' },
-};
 
 /** Height of a column block (6 px solid + 2 px joint). */
 const BLOCK = 8;
 
-function partialText(b: Bucket, g: Series['granularity']): string {
-  const name = partialLabel(g);
-  return b.partial === 'end' ? `${name}, en cours` : `${name}, début de période`;
+function partialText(lang: Lang, b: Bucket, g: Series['granularity']): string {
+  const name = partialLabel(lang, g);
+  const t = messages[lang].daily;
+  return b.partial === 'end' ? t.partialEnd(name) : t.partialStart(name);
 }
 
 interface Props {
@@ -28,6 +24,8 @@ interface Props {
 
 /** Columns of stacked blocks, one per day (week or month over a long period). */
 function DailyChart({ series, animated, className }: Props) {
+  const { lang } = useLang();
+  const t = useT(messages);
   const [ref, width, node] = useWidth<HTMLDivElement>();
   // Active slot identified by its start: it stays put right after a data refresh.
   const [active, setActive] = useState<number | null>(null);
@@ -37,7 +35,7 @@ function DailyChart({ series, animated, className }: Props) {
   const pat = { fill: `bf${uid}`, act: `ba${uid}`, part: `bp${uid}` };
 
   const { buckets, granularity, max, peak, mean } = series;
-  const unit = UNIT[granularity];
+  const unit = t.daily[granularity];
   const total = buckets.reduce((a, b) => a + b.plays, 0);
   const hasPartial = buckets.some((b) => b.partial);
 
@@ -78,11 +76,8 @@ function DailyChart({ series, animated, className }: Props) {
 
   const first = buckets[0];
   const last = buckets[n - 1];
-  const meanText = mean.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
-  const summary =
-    `Colonnes : lectures ${unit.per}, de ${first.long} à ${last.long}. ` +
-    (peak ? `Maximum : ${plural(peak.plays, 'lecture', 'lectures')}, ${peak.long}. ` : '') +
-    `Moyenne : ${meanText} ${unit.per}. Flèches gauche et droite pour parcourir.`;
+  const meanText = fmtNumber(lang, mean, { maximumFractionDigits: 1 });
+  const summary = t.daily.summary(unit.per, first.long, last.long, peak, meanText);
 
   const act = idx >= 0 ? buckets[idx] : null;
   const actX = idx >= 0 ? colX(idx) + colW / 2 : 0;
@@ -91,16 +86,16 @@ function DailyChart({ series, animated, className }: Props) {
   const tipBelow = actTop < M.top + 70;
 
   const table = (
-    <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={`Tableau : ${unit.title.toLowerCase()}`}>
+    <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={t.common.tableOf(unit.title.toLowerCase())}>
       <table className={styles.table}>
         <thead>
           <tr>
             <th scope="col">{unit.col}</th>
             <th scope="col" className={styles.num}>
-              Lectures
+              {t.common.plays}
             </th>
             <th scope="col" className={styles.num}>
-              Écoute
+              {t.common.listening}
             </th>
           </tr>
         </thead>
@@ -109,10 +104,10 @@ function DailyChart({ series, animated, className }: Props) {
             <tr key={b.start}>
               <td>
                 {b.long}
-                {b.partial && <span className={styles.partialTag}> ({partialText(b, granularity)})</span>}
+                {b.partial && <span className={styles.partialTag}> ({partialText(lang, b, granularity)})</span>}
               </td>
-              <td className={styles.num}>{b.plays.toLocaleString('fr-FR')}</td>
-              <td className={styles.num}>{b.secs ? fmtListen(b.secs) : '—'}</td>
+              <td className={styles.num}>{fmtNumber(lang, b.plays)}</td>
+              <td className={styles.num}>{b.secs ? fmtListen(lang, b.secs) : '—'}</td>
             </tr>
           ))}
         </tbody>
@@ -121,14 +116,18 @@ function DailyChart({ series, animated, className }: Props) {
   );
 
   const tipLines = act
-    ? [act.secs ? `${fmtListen(act.secs)} d'écoute` : "pas d'écoute", act.long, ...(act.partial ? [partialText(act, granularity)] : [])]
+    ? [
+        act.secs ? t.common.ofListening(fmtListen(lang, act.secs)) : t.daily.noListening,
+        act.long,
+        ...(act.partial ? [partialText(lang, act, granularity)] : []),
+      ]
     : [];
 
   return (
     <ChartCard
       title={unit.title}
       className={className}
-      sub={total > 0 ? nb(`Lectures ${unit.per}, sur ${plural(total, 'lecture', 'lectures')} au total.`) : undefined}
+      sub={total > 0 ? nb(t.daily.sub(unit.per, total)) : undefined}
       table={table}
       empty={total === 0 ? <PeriodEmpty /> : undefined}
     >
@@ -160,11 +159,11 @@ function DailyChart({ series, animated, className }: Props) {
                 <rect className={styles.blockPartial} x="0" y="6" width="2" height="2" />
               </pattern>
             </defs>
-            {ticks.map((t) => (
-              <g key={t}>
-                <rect className={t === 0 ? styles.baseLine : styles.gridLine} x={M.left} width={plotW} y={yOf(t)} height={2} />
-                <text className={styles.axisText} x={M.left - 8} y={yOf(t) + 1} dy="0.32em" textAnchor="end">
-                  {t.toLocaleString('fr-FR')}
+            {ticks.map((tick) => (
+              <g key={tick}>
+                <rect className={tick === 0 ? styles.baseLine : styles.gridLine} x={M.left} width={plotW} y={yOf(tick)} height={2} />
+                <text className={styles.axisText} x={M.left - 8} y={yOf(tick) + 1} dy="0.32em" textAnchor="end">
+                  {fmtNumber(lang, tick)}
                 </text>
               </g>
             ))}
@@ -204,7 +203,7 @@ function DailyChart({ series, animated, className }: Props) {
                 y={baseY - barH(peak.plays) - 8}
                 textAnchor="middle"
               >
-                {peak.plays.toLocaleString('fr-FR')}
+                {fmtNumber(lang, peak.plays)}
               </text>
             )}
             {buckets.map((b, i) =>
@@ -236,7 +235,7 @@ function DailyChart({ series, animated, className }: Props) {
         )}
         {act && (
           <Tip x={actX} y={tipBelow ? actTop + 6 : actTop} width={width} below={tipBelow}>
-            <span className={styles.tipValue}>{nb(plural(act.plays, 'lecture', 'lectures'))}</span>
+            <span className={styles.tipValue}>{nb(t.common.playCount(act.plays))}</span>
             {tipLines.map((l) => (
               <span key={l} className={styles.tipLabel}>
                 {l}
@@ -245,18 +244,18 @@ function DailyChart({ series, animated, className }: Props) {
           </Tip>
         )}
         <div className="visually-hidden" aria-live="polite">
-          {act ? `${act.long} : ${plural(act.plays, 'lecture', 'lectures')}, ${tipLines[0]}${act.partial ? `, ${tipLines[2]}` : ''}.` : ''}
+          {act ? t.daily.live(act.long, act.plays, `${tipLines[0]}${act.partial ? `, ${tipLines[2]}` : ''}`) : ''}
         </div>
       </div>
       <div className={styles.chartKey} aria-hidden="true">
         <span className={styles.keyItem}>
           <span className={styles.keyMean} />
-          {nb(`moyenne : ${meanText} ${unit.per}`)}
+          {nb(t.daily.mean(meanText, unit.per))}
         </span>
         {hasPartial && (
           <span className={styles.keyItem}>
             <span className={styles.keyPartial} />
-            {partialLabel(granularity)}
+            {partialLabel(lang, granularity)}
           </span>
         )}
       </div>

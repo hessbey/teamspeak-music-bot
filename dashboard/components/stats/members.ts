@@ -1,8 +1,14 @@
 // Per-member statistics: measures, sorting, honorary titles and badge colours.
+// Pure module (Node tests load it directly): runtime imports keep their `.ts` extension.
 
-import { plural } from '@/lib/format';
-import type { UserStats } from '@/lib/types';
-import { fmtListen } from './compute';
+import type { Lang } from '../../lib/i18n/core.ts';
+import { fmtNumber } from '../../lib/i18n/format.ts';
+import type { UserStats } from '../../lib/types';
+import { fmtListen } from './compute.ts';
+import { ordinal as rankOrdinal } from './locale.ts';
+import { messages } from './members.messages.ts';
+
+export { dePrefix } from './members.messages.ts';
 
 export type MetricKey = 'listened_secs' | 'requested' | 'requested_secs' | 'tracks_heard' | 'distinct_requested' | 'skips';
 
@@ -14,26 +20,36 @@ export interface MetricDef {
   short: string;
   /** Displayed value ("3 h 05", "12"). */
   fmt: (v: number) => string;
-  /** Value spelled out ("12 titres demandés"). */
+  /** Value spelled out ("12 titres demandés", "12 tracks requested"). */
   spoken: (v: number) => string;
   /** A duration: shown as "—" when it is zero. */
   time: boolean;
 }
 
-const count = (one: string, many: string) => (v: number) => plural(v, one, many);
-const num = (v: number) => v.toLocaleString('fr-FR');
-
-export const METRICS: MetricDef[] = [
-  { key: 'listened_secs', label: "Temps d'écoute", short: 'Écoute', fmt: fmtListen, spoken: (v) => `${fmtListen(v)} d'écoute`, time: true },
-  { key: 'requested', label: 'Titres demandés', short: 'Demandés', fmt: num, spoken: count('titre demandé', 'titres demandés'), time: false },
-  { key: 'requested_secs', label: 'Durée demandée', short: 'Durée', fmt: fmtListen, spoken: (v) => `${fmtListen(v)} de musique demandée`, time: true },
-  { key: 'tracks_heard', label: 'Titres entendus', short: 'Entendus', fmt: num, spoken: count('titre entendu', 'titres entendus'), time: false },
-  { key: 'distinct_requested', label: 'Titres différents', short: 'Différents', fmt: num, spoken: count('titre différent', 'titres différents'), time: false },
-  { key: 'skips', label: 'Titres passés', short: 'Passés', fmt: num, spoken: count('titre passé', 'titres passés'), time: false },
+const METRIC_KEYS: { key: MetricKey; time: boolean }[] = [
+  { key: 'listened_secs', time: true },
+  { key: 'requested', time: false },
+  { key: 'requested_secs', time: true },
+  { key: 'tracks_heard', time: false },
+  { key: 'distinct_requested', time: false },
+  { key: 'skips', time: false },
 ];
 
-export function metricDef(key: MetricKey): MetricDef {
-  return METRICS.find((m) => m.key === key) ?? METRICS[0];
+/** The measures, in the order of the sort options, labelled in the language. */
+export function metrics(lang: Lang): MetricDef[] {
+  const t = messages[lang].metrics;
+  const listen = (v: number) => fmtListen(lang, v);
+  const num = (v: number) => fmtNumber(lang, v);
+  return METRIC_KEYS.map(({ key, time }) => {
+    const m = t[key];
+    // Durations are spelled out from their displayed value, counts from the number.
+    return { key, label: m.label, short: m.short, fmt: time ? listen : num, spoken: (v: number) => m.spoken({ n: v, time: listen(v) }), time };
+  });
+}
+
+export function metricDef(lang: Lang, key: MetricKey): MetricDef {
+  const all = metrics(lang);
+  return all.find((m) => m.key === key) ?? all[0];
 }
 
 /** Descending sort on the chosen measure, then listening time, requests and name (stable order). */
@@ -51,8 +67,10 @@ export function sortMembers(users: UserStats[], key: MetricKey): UserStats[] {
 /* Honorary titles                                                     */
 /* ------------------------------------------------------------------ */
 
+type HonorKey = keyof (typeof messages)['en']['honors'];
+
 export interface HonorDef {
-  key: string;
+  key: HonorKey;
   title: string;
   /** Pixel icon (.px-icon--…). */
   icon: string;
@@ -69,73 +87,87 @@ export interface HonorDef {
   phrase: (u: UserStats) => string;
 }
 
-export const HONORS: HonorDef[] = [
+interface HonorRule {
+  key: HonorKey;
+  icon: string;
+  metric: MetricKey;
+  measure?: MetricKey;
+  value: (u: UserStats) => number;
+  min: number;
+  /** Big value; a count also decides the plural of the unit. */
+  big: (lang: Lang, u: UserStats) => { text: string; count: number };
+  /** Value given to the tavern sentence. */
+  arg: (lang: Lang, u: UserStats) => string;
+}
+
+const countBig = (field: 'requested' | 'tracks_heard' | 'distinct_requested' | 'skips') => (lang: Lang, u: UserStats) => ({
+  text: fmtNumber(lang, u[field]),
+  count: u[field],
+});
+const noArg = () => '';
+
+const HONOR_RULES: HonorRule[] = [
   {
     key: 'auditeur',
-    title: 'Le plus grand auditeur',
     icon: 'horloge',
     metric: 'listened_secs',
     measure: 'listened_secs',
     value: (u) => u.listened_secs,
     min: 5 * 60,
-    show: (u) => ({ big: fmtListen(u.listened_secs), unit: "d'écoute" }),
-    phrase: () => 'Toujours attablé près du ménestrel.',
+    big: (lang, u) => ({ text: fmtListen(lang, u.listened_secs), count: u.listened_secs }),
+    arg: noArg,
   },
   {
     key: 'dj',
-    title: 'Le DJ de la taverne',
     icon: 'note',
     metric: 'requested',
     measure: 'requested',
     value: (u) => u.requested,
     min: 3,
-    show: (u) => ({ big: num(u.requested), unit: u.requested > 1 ? 'titres demandés' : 'titre demandé' }),
-    phrase: (u) => `${fmtListen(u.requested_secs)} de musique à son nom.`,
+    big: countBig('requested'),
+    arg: (lang, u) => fmtListen(lang, u.requested_secs),
   },
-  {
-    key: 'fidele',
-    title: 'Le fidèle',
-    icon: 'coeur',
-    metric: 'tracks_heard',
-    measure: 'tracks_heard',
-    value: (u) => u.tracks_heard,
-    min: 5,
-    show: (u) => ({ big: num(u.tracks_heard), unit: u.tracks_heard > 1 ? 'titres entendus' : 'titre entendu' }),
-    phrase: () => 'Il ne rate pas une chanson.',
-  },
+  { key: 'fidele', icon: 'coeur', metric: 'tracks_heard', measure: 'tracks_heard', value: (u) => u.tracks_heard, min: 5, big: countBig('tracks_heard'), arg: noArg },
   {
     key: 'eclectique',
-    title: "L'éclectique",
     icon: 'etoile',
     metric: 'distinct_requested',
     measure: 'distinct_requested',
     value: (u) => u.distinct_requested,
     min: 3,
-    show: (u) => ({ big: num(u.distinct_requested), unit: u.distinct_requested > 1 ? 'titres différents' : 'titre différent' }),
-    phrase: () => 'Jamais deux fois le même air.',
+    big: countBig('distinct_requested'),
+    arg: noArg,
   },
-  {
-    key: 'impatient',
-    title: "L'impatient",
-    icon: 'suivant',
-    metric: 'skips',
-    measure: 'skips',
-    value: (u) => u.skips,
-    min: 2,
-    show: (u) => ({ big: num(u.skips), unit: u.skips > 1 ? 'titres passés' : 'titre passé' }),
-    phrase: () => 'Pas le temps d’attendre le refrain.',
-  },
+  { key: 'impatient', icon: 'suivant', metric: 'skips', measure: 'skips', value: (u) => u.skips, min: 2, big: countBig('skips'), arg: noArg },
   {
     key: 'raye',
-    title: 'Le disque rayé',
     icon: 'boucle',
     metric: 'requested',
     value: (u) => u.favorite?.plays ?? 0,
     min: 3,
-    show: (u) => ({ big: `${num(u.favorite?.plays ?? 0)} fois`, unit: 'le même titre' }),
-    phrase: (u) => `Encore et toujours « ${u.favorite?.title ?? ''} ».`,
+    big: (lang, u) => ({ text: messages[lang].times(fmtNumber(lang, u.favorite?.plays ?? 0)), count: u.favorite?.plays ?? 0 }),
+    arg: (_lang, u) => u.favorite?.title ?? '',
   },
 ];
+
+/** The honorary titles, labelled in the language. */
+export function honorDefs(lang: Lang): HonorDef[] {
+  const t = messages[lang].honors;
+  return HONOR_RULES.map((r) => ({
+    key: r.key,
+    title: t[r.key].title,
+    icon: r.icon,
+    metric: r.metric,
+    measure: r.measure,
+    value: r.value,
+    min: r.min,
+    show: (u) => {
+      const big = r.big(lang, u);
+      return { big: big.text, unit: t[r.key].unit(big.count) };
+    },
+    phrase: (u) => t[r.key].phrase(r.arg(lang, u)),
+  }));
+}
 
 export interface Honor {
   def: HonorDef;
@@ -143,7 +175,7 @@ export interface Honor {
   winner: UserStats;
   /** Possible tie (two at most, otherwise the title is not awarded). */
   tied: UserStats[];
-  /** Runner-up, for "devant …". */
+  /** Runner-up, for "devant …" / "ahead of …". */
   runnerUp: UserStats | null;
 }
 
@@ -160,9 +192,9 @@ export function serverOrder(hasListening: boolean): MetricKey {
  * `cutBy`: measure by which the list was truncated, if any. Only titles decided on that measure
  * stay accurate (members missing from the list are all behind).
  */
-export function awardHonors(users: UserStats[], cutBy: MetricKey | null = null): Honor[] {
+export function awardHonors(lang: Lang, users: UserStats[], cutBy: MetricKey | null = null): Honor[] {
   const out: Honor[] = [];
-  for (const def of HONORS) {
+  for (const def of honorDefs(lang)) {
     if (cutBy && def.measure !== cutBy) continue;
     const ranked = [...users].sort((a, b) => def.value(b) - def.value(a));
     const best = ranked[0];
@@ -200,9 +232,5 @@ export function initial(name: string): string {
   return (Array.from(name.trim())[0] ?? '?').toUpperCase();
 }
 
-export const ordinal = (i: number) => (i === 0 ? '1er' : `${i + 1}e`);
-
-/** Preposition before a name: "de" (Lancelot), "d’" (Arthur), elided before a vowel or an h. */
-export function dePrefix(name: string): string {
-  return /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(name.trim()) ? 'd’' : 'de ';
-}
+/** Rank from a 0-based index: "1er", "2e" (fr), "1st", "2nd" (en). */
+export const ordinal = (lang: Lang, i: number) => rankOrdinal(lang, i + 1);

@@ -13,52 +13,45 @@ import {
 } from 'react';
 
 import { safeHref } from '@/lib/api';
-import { fmtDate, plural } from '@/lib/format';
+import { fmtDate, fmtNumber, useLang, useT, type Lang } from '@/lib/i18n';
 import type { StatsView, UserStats } from '@/lib/types';
 import { fmtListen, fmtPct, nb, pct } from './compute';
 import { useMediaQuery } from './hooks';
+import { dayAt, shownName } from './locale';
 import {
   awardHonors,
   crestColor,
-  dePrefix,
   honorsOf,
   initial,
-  METRICS,
   metricDef,
+  metrics,
   ordinal,
   serverOrder,
   sortMembers,
   type Honor,
   type MetricKey,
 } from './members';
+import { messages } from './members.messages';
 import ms from './Members.module.css';
 import { sourceDef } from './sources';
 import styles from './Stats.module.css';
 
 const FIRST = 10;
 
-const dayFmt = new Intl.DateTimeFormat('fr-FR', {
-  day: 'numeric',
-  month: 'short',
-});
-const timeFmt = new Intl.DateTimeFormat('fr-FR', {
-  hour: '2-digit',
-  minute: '2-digit',
-});
-
-/** "il y a 3 h", "hier", "12 nov. à 21:40". */
-function seenText(t: number, now: number): string {
+/** "il y a 3 h", "12 nov. à 21:40" (fr); "3 h ago", "Nov 12 at 9:40 PM" (en). */
+function seenText(lang: Lang, t: number, now: number): string {
+  const m = messages[lang];
   const d = Math.max(0, now - t);
-  if (d < 3600) return `il y a ${Math.max(1, Math.floor(d / 60))} min`;
-  if (d < 86_400) return `il y a ${Math.floor(d / 3600)} h`;
-  const day = new Date(t * 1000);
-  return `${dayFmt.format(day)} à ${timeFmt.format(day)}`;
+  if (d < 3600) return m.minutesAgo(Math.max(1, Math.floor(d / 60)));
+  if (d < 86_400) return m.hoursAgo(Math.floor(d / 3600));
+  return dayAt(lang, new Date(t * 1000));
 }
 
 function Crest({ name, big = false }: { name: string; big?: boolean }) {
+  const { lang } = useLang();
   return (
     <span className={`${ms.crest} ${big ? ms.crestBig : ''}`} style={{ background: crestColor(name) }} aria-hidden="true">
-      {initial(name)}
+      {initial(shownName(lang, name))}
     </span>
   );
 }
@@ -68,9 +61,11 @@ function Crest({ name, big = false }: { name: string; big?: boolean }) {
 /* ------------------------------------------------------------------ */
 
 function HonorPlaque({ honor, onOpen, delay }: { honor: Honor; onOpen: (h: Honor, from: HTMLElement) => void; delay: number }) {
+  const { lang } = useLang();
+  const t = useT(messages);
   const { def, winner, tied, runnerUp } = honor;
   const shown = def.show(winner);
-  const names = [winner, ...tied].map((u) => u.name);
+  const names = [winner, ...tied].map((u) => shownName(lang, u.name));
   return (
     <li className={`${ms.plaque} ${styles.rise}`} style={{ animationDelay: `${delay}ms` }}>
       <h3 className={ms.plaqueTitle}>
@@ -81,18 +76,18 @@ function HonorPlaque({ honor, onOpen, delay }: { honor: Honor; onOpen: (h: Honor
         <div className={ms.plaqueWho}>
           <Crest name={winner.name} />
           <span className={ms.plaqueName}>
-            {names.join(' et ')}
-            {tied.length > 0 && <span className={ms.exaequo}> (ex æquo)</span>}
+            {names.join(t.and)}
+            {tied.length > 0 && <span className={ms.exaequo}>{t.tied}</span>}
           </span>
         </div>
         <p className={ms.plaqueValue}>
           <span className={ms.plaqueBig}>{shown.big}</span> <span className={ms.plaqueUnit}>{shown.unit}</span>
         </p>
         <p className={ms.plaquePhrase}>{def.phrase(winner)}</p>
-        {runnerUp && <p className={ms.plaqueRunner}>{nb(`Devant ${runnerUp.name} (${def.show(runnerUp).big})`)}</p>}
+        {runnerUp && <p className={ms.plaqueRunner}>{nb(t.ahead(shownName(lang, runnerUp.name), def.show(runnerUp).big))}</p>}
         <button type="button" className={`btn btn--small ${ms.plaqueBtn}`} onClick={(e) => onOpen(honor, e.currentTarget)}>
-          Voir la fiche
-          <span className="visually-hidden"> {`${dePrefix(winner.name)}${winner.name}`}</span>
+          {t.viewProfile}
+          <span className="visually-hidden"> {t.viewProfileOf(shownName(lang, winner.name))}</span>
         </button>
       </div>
     </li>
@@ -117,12 +112,16 @@ interface FicheProps {
 }
 
 function Fiche({ user, view, rank, count, metric, honors, hasListening, id, headingRef, onEscape }: FicheProps) {
+  const { lang } = useLang();
+  const t = useT(messages);
   const won = honorsOf(honors, user.name);
   const fav = user.favorite;
   const favHref = fav ? safeHref(fav.link) : undefined;
-  const src = user.top_source ? sourceDef(user.top_source) : null;
+  const src = user.top_source ? sourceDef(lang, user.top_source) : null;
   const share = pct(user.listened_secs, view.period.heard_secs);
-  const m = metricDef(metric);
+  const m = metricDef(lang, metric);
+  const name = shownName(lang, user.name);
+  const listen = (secs: number) => fmtListen(lang, secs);
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && onEscape) {
       e.preventDefault();
@@ -135,14 +134,14 @@ function Fiche({ user, view, rank, count, metric, honors, hasListening, id, head
         <Crest name={user.name} big />
         <div className={ms.ficheWho}>
           <h3 className={ms.ficheName} id={`${id}-t`} ref={headingRef} tabIndex={-1}>
-            <span className="visually-hidden">{`Fiche ${dePrefix(user.name)}`}</span>
-            {user.name}
+            <span className="visually-hidden">{t.profileOf(name)}</span>
+            {name}
           </h3>
-          <p className={ms.ficheRank}>{nb(`${ordinal(rank)} sur ${count} · ${m.label.toLowerCase()}`)}</p>
+          <p className={ms.ficheRank}>{nb(t.rankLine(ordinal(lang, rank), count, m.label.toLowerCase()))}</p>
         </div>
       </header>
       {won.length > 0 && (
-        <ul className={ms.ficheHonors} aria-label="Titres honorifiques">
+        <ul className={ms.ficheHonors} aria-label={t.honorsLabel}>
           {won.map((h) => (
             <li key={h.key} className="px-chip px-chip--accent">
               <span className={`px-icon px-icon--${h.icon} px-icon--s`} aria-hidden="true" />
@@ -153,50 +152,50 @@ function Fiche({ user, view, rank, count, metric, honors, hasListening, id, head
       )}
       <dl className={ms.facts}>
         <div className={`${ms.fact} ${ms.factWide}`}>
-          <dt>Temps d&apos;écoute</dt>
+          <dt>{t.metrics.listened_secs.label}</dt>
           <dd>
             {hasListening ? (
               <>
-                <span className={ms.factBig}>{user.listened_secs > 0 ? fmtListen(user.listened_secs) : '0 min'}</span>
+                <span className={ms.factBig}>{user.listened_secs > 0 ? listen(user.listened_secs) : t.zeroListening}</span>
                 {user.listened_secs > 0 && view.period.heard_secs > 0 && (
-                  <span className={ms.factSub}>{nb(`${fmtPct(share)} de l'écoute de la tablée`)}</span>
+                  <span className={ms.factSub}>{nb(t.shareOfTable(fmtPct(lang, share)))}</span>
                 )}
               </>
             ) : (
-              <span className={ms.factSub}>Pas encore compté sur cette période</span>
+              <span className={ms.factSub}>{t.notCounted}</span>
             )}
           </dd>
         </div>
         <div className={ms.fact}>
-          <dt>Titres entendus</dt>
+          <dt>{t.metrics.tracks_heard.label}</dt>
           <dd>
-            <span className={ms.factNum}>{hasListening ? user.tracks_heard.toLocaleString('fr-FR') : '—'}</span>
+            <span className={ms.factNum}>{hasListening ? fmtNumber(lang, user.tracks_heard) : '—'}</span>
           </dd>
         </div>
         <div className={ms.fact}>
-          <dt>Titres demandés</dt>
+          <dt>{t.metrics.requested.label}</dt>
           <dd>
-            <span className={ms.factNum}>{user.requested.toLocaleString('fr-FR')}</span>
-            {user.requested > 0 && <span className={ms.factSub}>{nb(`${fmtListen(user.requested_secs)} de musique`)}</span>}
+            <span className={ms.factNum}>{fmtNumber(lang, user.requested)}</span>
+            {user.requested > 0 && <span className={ms.factSub}>{nb(t.ofMusic(listen(user.requested_secs)))}</span>}
           </dd>
         </div>
         <div className={ms.fact}>
-          <dt>Titres différents</dt>
+          <dt>{t.metrics.distinct_requested.label}</dt>
           <dd>
-            <span className={ms.factNum}>{user.distinct_requested.toLocaleString('fr-FR')}</span>
+            <span className={ms.factNum}>{fmtNumber(lang, user.distinct_requested)}</span>
           </dd>
         </div>
         <div className={ms.fact}>
-          <dt>Titres passés</dt>
+          <dt>{t.metrics.skips.label}</dt>
           <dd>
-            <span className={ms.factNum}>{user.skips.toLocaleString('fr-FR')}</span>
+            <span className={ms.factNum}>{fmtNumber(lang, user.skips)}</span>
           </dd>
         </div>
       </dl>
       <dl className={ms.details}>
         <div className={ms.detail}>
           <dt>
-            <span className="px-icon px-icon--coeur px-icon--s" aria-hidden="true" /> Titre préféré
+            <span className="px-icon px-icon--coeur px-icon--s" aria-hidden="true" /> {t.favorite}
           </dt>
           <dd>
             {fav ? (
@@ -208,16 +207,16 @@ function Fiche({ user, view, rank, count, metric, honors, hasListening, id, head
                 ) : (
                   <span className={ms.favTitle}>{fav.title}</span>
                 )}{' '}
-                <span className={ms.factSub}>{nb(`demandé ${plural(fav.plays, 'fois', 'fois')}`)}</span>
+                <span className={ms.factSub}>{nb(t.requestedTimes(fav.plays))}</span>
               </>
             ) : (
-              <span className={ms.factSub}>N&apos;a rien demandé</span>
+              <span className={ms.factSub}>{t.requestedNothing}</span>
             )}
           </dd>
         </div>
         <div className={ms.detail}>
           <dt>
-            <span className="px-icon px-icon--note px-icon--s" aria-hidden="true" /> Source préférée
+            <span className="px-icon px-icon--note px-icon--s" aria-hidden="true" /> {t.favoriteSource}
           </dt>
           <dd>
             {src ? (
@@ -232,20 +231,20 @@ function Fiche({ user, view, rank, count, metric, honors, hasListening, id, head
         </div>
         <div className={ms.detail}>
           <dt>
-            <span className="px-icon px-icon--porte px-icon--s" aria-hidden="true" /> Première venue
+            <span className="px-icon px-icon--porte px-icon--s" aria-hidden="true" /> {t.firstSeen}
           </dt>
           <dd>
-            {user.first_seen ? <time dateTime={new Date(user.first_seen * 1000).toISOString()}>{fmtDate(user.first_seen)}</time> : '—'}
+            {user.first_seen ? <time dateTime={new Date(user.first_seen * 1000).toISOString()}>{fmtDate(lang, user.first_seen)}</time> : '—'}
           </dd>
         </div>
         <div className={ms.detail}>
           <dt>
-            <span className="px-icon px-icon--horloge px-icon--s" aria-hidden="true" /> Dernière venue
+            <span className="px-icon px-icon--horloge px-icon--s" aria-hidden="true" /> {t.lastSeen}
           </dt>
           <dd>
             {user.last_seen ? (
-              <time dateTime={new Date(user.last_seen * 1000).toISOString()} title={fmtDate(user.last_seen)}>
-                {seenText(user.last_seen, view.now)}
+              <time dateTime={new Date(user.last_seen * 1000).toISOString()} title={fmtDate(lang, user.last_seen)}>
+                {seenText(lang, user.last_seen, view.now)}
               </time>
             ) : (
               '—'
@@ -268,6 +267,8 @@ interface Props {
 }
 
 function Members({ view, animated, range }: Props) {
+  const { lang } = useLang();
+  const t = useT(messages);
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const users = view.users;
   const p = view.period;
@@ -295,9 +296,10 @@ function Members({ view, animated, range }: Props) {
 
   // List truncated by the server: only the members at the top of its ranking are known.
   const cutBy: MetricKey | null = view.users_truncated ? serverOrder(hasListening) : null;
-  const honors = useMemo(() => awardHonors(users, cutBy), [users, cutBy]);
+  const honors = useMemo(() => awardHonors(lang, users, cutBy), [lang, users, cutBy]);
   const sorted = useMemo(() => sortMembers(users, metric), [users, metric]);
-  const def = metricDef(metric);
+  const def = metricDef(lang, metric);
+  const allMetrics = metrics(lang);
   const max = Math.max(1, ...sorted.map((u) => u[metric]));
   const shownList = all ? sorted : sorted.slice(0, FIRST);
 
@@ -353,16 +355,12 @@ function Members({ view, animated, range }: Props) {
       <section className={ms.section} aria-labelledby={`${uid}-t`}>
         <div className={ms.head}>
           <h2 className={ms.title} id={`${uid}-t`}>
-            Les membres
+            {t.title}
           </h2>
         </div>
         <div className={`card ${ms.emptyCard}`}>
           <span className="px-icon px-icon--porte px-icon--xl" aria-hidden="true" />
-          <p className={ms.emptyText}>
-            {p.plays === 0
-              ? 'Personne n’a poussé la porte de la taverne sur cette période. Essaie une période plus longue.'
-              : 'Aucun membre repéré : les titres de cette période ont été lancés depuis le tableau de bord, sans personne dans le canal du bot.'}
-          </p>
+          <p className={ms.emptyText}>{p.plays === 0 ? t.emptyNoPlays : t.emptyDashboard}</p>
         </div>
       </section>
     );
@@ -370,9 +368,9 @@ function Members({ view, animated, range }: Props) {
 
   const sortControl = (
     <fieldset className={ms.sort}>
-      <legend className={ms.sortLegend}>Classer par</legend>
+      <legend className={ms.sortLegend}>{t.sortBy}</legend>
       <div className={ms.sortOpts}>
-        {METRICS.map((m) => {
+        {allMetrics.map((m) => {
           const off = !hasListening && (m.key === 'listened_secs' || m.key === 'tracks_heard');
           return (
             <label key={m.key} className={ms.sortOpt}>
@@ -393,18 +391,18 @@ function Members({ view, animated, range }: Props) {
   );
 
   const table = (
-    <div className={`${styles.tableScroll} ${ms.tableWrap}`} tabIndex={0} role="region" aria-label="Tableau des membres">
+    <div className={`${styles.tableScroll} ${ms.tableWrap}`} tabIndex={0} role="region" aria-label={t.tableLabel}>
       <table className={`${styles.table} ${ms.table}`}>
         <caption className="visually-hidden">
-          Membres de la période, classés par {def.label.toLowerCase()}. Les boutons des en-têtes changent le classement.
+          {t.tableCaption(def.label.toLowerCase())}
         </caption>
         <thead>
           <tr>
             <th scope="col" className={styles.num}>
-              Rang
+              {t.rank}
             </th>
-            <th scope="col">Membre</th>
-            {METRICS.map((m) => (
+            <th scope="col">{t.member}</th>
+            {allMetrics.map((m) => (
               <th key={m.key} scope="col" className={styles.num} aria-sort={metric === m.key ? 'descending' : undefined}>
                 <button
                   type="button"
@@ -417,16 +415,16 @@ function Members({ view, animated, range }: Props) {
                 </button>
               </th>
             ))}
-            <th scope="col">Titre préféré</th>
-            <th scope="col">Dernière venue</th>
+            <th scope="col">{t.favorite}</th>
+            <th scope="col">{t.lastSeen}</th>
           </tr>
         </thead>
         <tbody>
           {sorted.map((u, i) => (
             <tr key={u.name}>
               <td className={styles.num}>{i + 1}</td>
-              <th scope="row">{u.name}</th>
-              {METRICS.map((m) => (
+              <th scope="row">{shownName(lang, u.name)}</th>
+              {allMetrics.map((m) => (
                 <td key={m.key} className={styles.num}>
                   {(m.key === 'listened_secs' || m.key === 'tracks_heard') && !hasListening ? '—' : m.fmt(u[m.key])}
                 </td>
@@ -434,7 +432,7 @@ function Members({ view, animated, range }: Props) {
               <td className={ms.favCell} title={u.favorite?.title}>
                 {u.favorite ? `${u.favorite.title} (×${u.favorite.plays})` : '—'}
               </td>
-              <td className={ms.nowrap}>{u.last_seen ? seenText(u.last_seen, view.now) : '—'}</td>
+              <td className={ms.nowrap}>{u.last_seen ? seenText(lang, u.last_seen, view.now) : '—'}</td>
             </tr>
           ))}
         </tbody>
@@ -461,26 +459,21 @@ function Members({ view, animated, range }: Props) {
     <section className={ms.section} aria-labelledby={`${uid}-t`}>
       <div className={ms.head}>
         <h2 className={ms.title} id={`${uid}-t`}>
-          Les membres
+          {t.title}
         </h2>
-        <p className={ms.sub}>
-          {nb(
-            `${view.users_truncated ? `Plus de ${users.length.toLocaleString('fr-FR')} habitués` : plural(users.length, 'habitué', 'habitués')} ${range ? `· ${range.charAt(0).toLowerCase()}${range.slice(1)}` : ''}. Qui écoute, qui demande, qui passe…`,
-          )}
-        </p>
+        <p className={ms.sub}>{nb(t.sub(users.length, view.users_truncated, range ? `${range.charAt(0).toLowerCase()}${range.slice(1)}` : ''))}</p>
       </div>
 
       {!hasListening && (
         <p className={`banner ${ms.note}`} role="note">
-          Le temps d&apos;écoute de chacun est compté depuis la mise à jour du bot qui l&apos;a introduit : les écoutes plus anciennes
-          n&apos;en ont pas. En attendant, le classement se fait sur les titres demandés.
+          {t.noListeningNote}
         </p>
       )}
 
       {honors.length > 0 ? (
         <ul
           className={ms.honors}
-          aria-label="Titres honorifiques de la période"
+          aria-label={t.honorsAria}
           // Three columns (two full rows for five or six titles), four for four titles.
           style={{ '--cols': honors.length === 4 ? 4 : 3 } as CSSProperties}
         >
@@ -491,11 +484,7 @@ function Members({ view, animated, range }: Props) {
       ) : (
         <div className={`card ${ms.emptyCard}`}>
           <span className="px-icon px-icon--trophee px-icon--xl" aria-hidden="true" />
-          <p className={ms.emptyText}>
-            {cutBy
-              ? 'Trop de monde sur cette période pour départager les titres honorifiques : essaie une période plus courte.'
-              : 'Pas encore assez d’écoutes pour décerner des titres sur cette période : reviens après quelques soirées.'}
-          </p>
+          <p className={ms.emptyText}>{cutBy ? t.honorsTooMany : t.honorsNotEnough}</p>
         </div>
       )}
 
@@ -504,17 +493,17 @@ function Members({ view, animated, range }: Props) {
         <section className={`card ${ms.rankCard}`} aria-labelledby={`${uid}-rk`}>
           <div className={styles.cardHead}>
             <h3 className="card-title" id={`${uid}-rk`}>
-              Le classement
+              {t.leaderboard}
             </h3>
             <button
               type="button"
               className={`btn btn--ghost btn--small ${styles.toggle}`}
               aria-pressed={asTable}
-              title={asTable ? 'Revenir au classement' : 'Voir tous les chiffres en tableau'}
+              title={asTable ? t.backToBoard : t.showAllTable}
               onClick={() => setAsTable((v) => !v)}
             >
               <span className="px-icon px-icon--liste px-icon--s" aria-hidden="true" />
-              Tableau
+              {t.table}
             </button>
           </div>
           {sortControl}
@@ -522,7 +511,7 @@ function Members({ view, animated, range }: Props) {
             table
           ) : (
             <>
-              <ol ref={listRef} className={ms.list} aria-label={`Classement par ${def.label.toLowerCase()}`}>
+              <ol ref={listRef} className={ms.list} aria-label={t.listLabel(def.label.toLowerCase())}>
                 {shownList.map((u, i) => {
                   const on = ficheUser?.name === u.name;
                   const isPinned = pinned?.name === u.name || (!pinned && wide && i === 0);
@@ -554,12 +543,12 @@ function Members({ view, animated, range }: Props) {
                         }}
                       >
                         <span className={`${ms.rank} ${i < 3 ? ms[`rank${i + 1}`] : ''}`}>
-                          <span className="visually-hidden">{ordinal(i)} : </span>
+                          <span className="visually-hidden">{t.rankPrefix(ordinal(lang, i))}</span>
                           <span aria-hidden="true">{i + 1}</span>
                         </span>
                         <Crest name={u.name} />
                         <span className={ms.rowMain}>
-                          <span className={ms.rowName}>{u.name}</span>
+                          <span className={ms.rowName}>{shownName(lang, u.name)}</span>
                           <span className={styles.bar} aria-hidden="true">
                             {value > 0 && (
                               <span
@@ -577,7 +566,7 @@ function Members({ view, animated, range }: Props) {
                         </span>
                         <span className={ms.rowValue}>
                           <span aria-hidden="true">{empty ? '—' : def.fmt(value)}</span>
-                          <span className="visually-hidden">, {empty ? 'pas encore compté' : def.spoken(value)}</span>
+                          <span className="visually-hidden">, {empty ? t.notCountedYet : def.spoken(value)}</span>
                         </span>
                       </button>
                       {!wide && pinned?.name === u.name && <div className={ms.inlineFiche}>{fiche(u, true)}</div>}
@@ -592,25 +581,15 @@ function Members({ view, animated, range }: Props) {
                   onClick={() => setAll((v) => !v)}
                   aria-expanded={all}
                 >
-                  {all ? 'Réduire' : `Voir les ${sorted.length} membres`}
+                  {all ? t.showLess : t.showAll(sorted.length)}
                 </button>
               )}
             </>
           )}
           <p className={ms.foot}>
-            Temps d&apos;écoute : la musique réellement jouée (pauses exclues) pendant qu&apos;on est dans le canal du bot, le son non
-            coupé, sans être marqué absent, et que le bot a le droit de parler ; le micro coupé compte. Mettre le bot en sourdine pour soi
-            seul est aussi exclu quand le serveur autorise le bot à lire les informations de connexion ; seule la baisse du volume du bot
-            dans son propre client reste invisible. Compté depuis la mise à jour qui l&apos;a introduit.{' '}
-            {cutBy &&
-              nb(
-                `Seuls les ${users.length} premiers au classement par ${metricDef(cutBy).label.toLowerCase()} sont listés : les autres classements ne portent que sur eux, et les titres honorifiques qui se jouent sur une autre mesure ne sont pas décernés. `,
-              )}
-            {asTable
-              ? 'Les en-têtes de colonne changent le classement.'
-              : wide
-                ? 'Survole ou choisis un membre pour voir sa fiche.'
-                : 'Touche un membre pour ouvrir sa fiche.'}
+            {t.foot}{' '}
+            {cutBy && nb(t.cutNote(users.length, metricDef(lang, cutBy).label.toLowerCase()))}
+            {asTable ? t.hintTable : wide ? t.hintWide : t.hintNarrow}
           </p>
         </section>
 

@@ -1,8 +1,11 @@
 import { memo, useState, type CSSProperties } from 'react';
 
 import { safeHref } from '@/lib/api';
+import { fmtNumber, useLang, useT } from '@/lib/i18n';
 import ChartCard, { PeriodEmpty } from './ChartCard';
 import { fmtListen, fmtPct, pct } from './compute';
+import { ordinal } from './locale';
+import { messages } from './messages';
 import styles from './Stats.module.css';
 
 export interface RankItem {
@@ -28,11 +31,13 @@ interface Props {
 }
 
 const MEDAL = [styles.medal1, styles.medal2, styles.medal3];
-const ORDINAL = (i: number) => (i === 0 ? '1er' : `${i + 1}e`);
 
 /** Track leaderboard: rank, name, block bar, plays and listening time. */
 function RankedBars({ title, sub, items, total, animated, className, highlight, onHighlight, limit = 10 }: Props) {
   const [all, setAll] = useState(false);
+  const { lang } = useLang();
+  const msgs = useT(messages);
+  const t = msgs.common;
   const shown = all ? items : items.slice(0, limit);
   const max = Math.max(1, ...items.map((i) => i.plays));
 
@@ -40,24 +45,24 @@ function RankedBars({ title, sub, items, total, animated, className, highlight, 
   const hide = () => onHighlight?.(null);
 
   const table = (
-    <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={`Tableau : ${title.toLowerCase()}`}>
+    <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={t.tableOf(title.toLowerCase())}>
       <table className={styles.table}>
         <thead>
           <tr>
             <th scope="col" className={`${styles.num} ${styles.wideOnly}`}>
-              Rang
+              {t.rank}
             </th>
             <th scope="col" className={styles.nameCol}>
-              Titre
+              {t.track}
             </th>
             <th scope="col" className={styles.num}>
-              Lectures
+              {t.plays}
             </th>
             <th scope="col" className={`${styles.num} ${styles.wideOnly}`}>
-              Part
+              {t.share}
             </th>
             <th scope="col" className={styles.num}>
-              Écoute
+              {t.listening}
             </th>
           </tr>
         </thead>
@@ -66,9 +71,9 @@ function RankedBars({ title, sub, items, total, animated, className, highlight, 
             <tr key={it.key}>
               <td className={`${styles.num} ${styles.wideOnly}`}>{i + 1}</td>
               <td className={styles.nameCol}>{it.name}</td>
-              <td className={styles.num}>{it.plays.toLocaleString('fr-FR')}</td>
-              <td className={`${styles.num} ${styles.wideOnly}`}>{fmtPct(pct(it.plays, total))}</td>
-              <td className={styles.num}>{fmtListen(it.secs)}</td>
+              <td className={styles.num}>{fmtNumber(lang, it.plays)}</td>
+              <td className={`${styles.num} ${styles.wideOnly}`}>{fmtPct(lang, pct(it.plays, total))}</td>
+              <td className={styles.num}>{fmtListen(lang, it.secs)}</td>
             </tr>
           ))}
         </tbody>
@@ -96,7 +101,7 @@ function RankedBars({ title, sub, items, total, animated, className, highlight, 
               </span>
               <div className={styles.rankMain}>
                 <div className={styles.nameLine}>
-                  <span className="visually-hidden">{ORDINAL(i)} : </span>
+                  <span className="visually-hidden">{t.rankPrefix(ordinal(lang, i + 1))}</span>
                   {href ? (
                     <a className={styles.rankName} href={href} target="_blank" rel="noopener noreferrer" title={it.name}>
                       {it.name}
@@ -107,8 +112,8 @@ function RankedBars({ title, sub, items, total, animated, className, highlight, 
                     </span>
                   )}
                   <span className={styles.rankTime}>
-                    {fmtListen(it.secs)}
-                    <span className="visually-hidden"> d&apos;écoute, {fmtPct(pct(it.plays, total))} des lectures</span>
+                    {fmtListen(lang, it.secs)}
+                    <span className="visually-hidden">{msgs.ranked.hiddenTime(fmtPct(lang, pct(it.plays, total)))}</span>
                   </span>
                 </div>
                 <div className={styles.barLine}>
@@ -119,8 +124,8 @@ function RankedBars({ title, sub, items, total, animated, className, highlight, 
                     />
                   </span>
                   <span className={styles.barValue}>
-                    {it.plays.toLocaleString('fr-FR')}
-                    <span className="visually-hidden"> {it.plays > 1 ? 'lectures' : 'lecture'}</span>
+                    {fmtNumber(lang, it.plays)}
+                    <span className="visually-hidden"> {msgs.ranked.playsWord(it.plays)}</span>
                   </span>
                 </div>
               </div>
@@ -130,7 +135,7 @@ function RankedBars({ title, sub, items, total, animated, className, highlight, 
       </ol>
       {items.length > limit && (
         <button type="button" className={`btn btn--ghost btn--small ${styles.more}`} onClick={() => setAll((v) => !v)} aria-expanded={all}>
-          {all ? 'Réduire' : `Voir les ${items.length}`}
+          {all ? t.showLess : t.showAll(items.length)}
         </button>
       )}
     </ChartCard>
