@@ -56,7 +56,7 @@ buffer_seconds = 10
 # Tool paths (leave unchanged with the Docker image).
 ytdlp = "yt-dlp"
 ffmpeg = "ffmpeg"
-# YouTube cookies file in Netscape format, placed in data/ (see the README section about YouTube blocking the bot).
+# YouTube cookies file in Netscape format, placed in data/ (see "YouTube blocks the bot" in docs/troubleshooting.md).
 cookies_file = ""
 # Extra yt-dlp options, for example ["--force-ipv4"].
 ytdlp_args = []
@@ -101,7 +101,7 @@ allowed_networks = ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/1
 # Session length, in hours.
 session_hours = 168
 # Reverse proxies (CIDR) whose X-Forwarded-For header is trusted to find the visitor's address.
-# See "Behind a reverse proxy" in the README.
+# See "Behind a reverse proxy" in docs/deployment.md.
 trusted_proxies = []
 
 [ui]

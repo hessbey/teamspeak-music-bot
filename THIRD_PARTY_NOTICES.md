@@ -63,4 +63,4 @@ The bot reads data from these services; it is not affiliated with any of them.
 - **SoundCloud**: audio through yt-dlp, and optional fallback when YouTube blocks the machine.
 - **[LRCLIB](https://lrclib.net)**: synchronised lyrics.
 
-See the [disclaimer](README.md#disclaimer) in the README.
+See the [disclaimer](docs/music-sources.md#disclaimer) in the documentation.

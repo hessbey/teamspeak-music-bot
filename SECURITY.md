@@ -38,7 +38,7 @@ known. The main protections are:
 - yt-dlp always runs with `--ignore-config`, user input is passed after `--`, and only a fixed
   list of yt-dlp options can be set from the dashboard.
 
-Known limitations, documented in the [README](README.md#security), are not considered
+Known limitations, documented in [Deployment and security](docs/deployment.md#security-model), are not considered
 vulnerabilities on their own:
 
 - anyone allowed to queue music can make the bot open arbitrary `http(s)` links through yt-dlp,

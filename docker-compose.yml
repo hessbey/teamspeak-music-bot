@@ -12,7 +12,7 @@ services:
     ports:
       # On a machine reachable from the Internet, publish the dashboard on one address only,
       # e.g. "127.0.0.1:8080:8080" behind a reverse proxy. Change it in a
-      # docker-compose.override.yml rather than here (see "Security" in README.md).
+      # docker-compose.override.yml rather than here (see docs/deployment.md).
       - "8080:8080"
     volumes:
       - ./data:/data

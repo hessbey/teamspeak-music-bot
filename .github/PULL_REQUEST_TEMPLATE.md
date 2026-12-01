@@ -11,5 +11,5 @@
 - [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass
 - [ ] Dashboard changes: `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` pass in `dashboard/`
 - [ ] Texts shown to users (chat replies, dashboard) stay in French; code, comments and logs are in English
-- [ ] README.md and README.fr.md updated if documented behaviour changed
+- [ ] Documentation updated if documented behaviour changed (`docs/`, and README.md and README.fr.md if they cover it)
 - [ ] CHANGELOG.md updated under "Unreleased" for user-visible changes
