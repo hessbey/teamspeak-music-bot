@@ -346,7 +346,7 @@ impl Bot {
 					warned_unconfigured = true;
 					tracing::warn!(
 						"TeamSpeak server not configured: set its address in the dashboard \
-						 (Réglages › Serveur TeamSpeak) or in config.toml"
+						 (Settings › TeamSpeak server) or in config.toml"
 					);
 				}
 				match self.wait(Duration::from_secs(3600)).await {
@@ -380,8 +380,8 @@ impl Bot {
 					let text = format!("{:#}", e);
 					if text.contains("ServerInvalidPassword") {
 						tracing::error!(
-							"Server password rejected: fix it in the dashboard (Réglages › Serveur \
-							 TeamSpeak) or in config.toml."
+							"Server password rejected: fix it in the dashboard (Settings › TeamSpeak \
+							 server) or in config.toml."
 						);
 					} else if text.contains("InvalidPassword") || text.contains("ChannelInvalidPassword") {
 						tracing::error!("Channel password rejected: fix it in the dashboard or in config.toml.");
