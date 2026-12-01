@@ -1,14 +1,15 @@
 // Game launch: playlists to draw from, number and length of rounds, lobby, game nickname. The
 // last chosen settings are kept in the browser.
 import Link from 'next/link';
-import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import SourceCrest, { sourceLabel } from '@/components/playlists/SourceCrest';
 import { api } from '@/lib/api';
 import { useBot } from '@/lib/bot';
-import { plural } from '@/lib/format';
+import { commonMessages, useLang, useT, type Lang } from '@/lib/i18n';
 import type { PlaylistSummary } from '@/lib/types';
 import styles from './BlindTest.module.css';
+import { messages } from './messages';
 import {
   LIMITS,
   MAX_PLAYLISTS,
@@ -26,6 +27,7 @@ import {
 
 const PREFS_KEY = 'tsmb-blind-launch';
 
+
 function loadPrefs(): LaunchPrefs {
   try {
     return readPrefs(localStorage.getItem(PREFS_KEY));
@@ -42,17 +44,21 @@ function savePrefs(p: LaunchPrefs) {
   }
 }
 
-const FIELDS: { key: SettingKey; label: string; unit: string; help: (v: number) => string }[] = [
-  { key: 'rounds', label: 'Manches', unit: '', help: () => `${LIMITS.rounds.min}\u00a0à\u00a0${LIMITS.rounds.max}` },
-  { key: 'round_secs', label: 'Durée d’une manche', unit: 's', help: () => `${LIMITS.round_secs.min}\u00a0à\u00a0${LIMITS.round_secs.max}\u00a0s` },
-  { key: 'reveal_secs', label: 'Révélation', unit: 's', help: () => `${LIMITS.reveal_secs.min}\u00a0à\u00a0${LIMITS.reveal_secs.max}\u00a0s` },
-  {
-    key: 'lobby_secs',
-    label: 'Salle d’attente',
-    unit: 's',
-    help: (v) => (v > 0 ? `${fmtSecs(v)} pour rejoindre (0\u00a0à\u00a0${LIMITS.lobby_secs.max}\u00a0s)` : 'Départ immédiat'),
-  },
-];
+/** The launch settings, labelled in the language. */
+function fields(lang: Lang): { key: SettingKey; label: string; unit: string; help: (v: number) => string }[] {
+  const t = messages[lang].launch;
+  return [
+    { key: 'rounds', label: t.rounds, unit: '', help: () => t.range(LIMITS.rounds.min, LIMITS.rounds.max) },
+    { key: 'round_secs', label: t.roundSecs, unit: 's', help: () => t.rangeSecs(LIMITS.round_secs.min, LIMITS.round_secs.max) },
+    { key: 'reveal_secs', label: t.revealSecs, unit: 's', help: () => t.rangeSecs(LIMITS.reveal_secs.min, LIMITS.reveal_secs.max) },
+    {
+      key: 'lobby_secs',
+      label: t.lobbySecs,
+      unit: 's',
+      help: (v) => (v > 0 ? t.lobbyHelp(fmtSecs(lang, v), LIMITS.lobby_secs.max) : t.immediate),
+    },
+  ];
+}
 
 interface Props {
   suggestedName: string;
@@ -66,6 +72,14 @@ interface Props {
 export default function Launch({ suggestedName, denied, onStarted, onBack }: Props) {
   const { toast } = useBot();
   const id = useId();
+  const { lang } = useLang();
+  const t = useT(messages).launch;
+  const common = useT(commonMessages);
+  // Fallback text of the library loader (stable callback): the language at the time of the failure.
+  const langRef = useRef(lang);
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
   const [library, setLibrary] = useState<PlaylistSummary[] | null>(null);
   const [libError, setLibError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<LaunchPrefs>(() => readPrefs(null));
@@ -83,7 +97,7 @@ export default function Launch({ suggestedName, denied, onStarted, onBack }: Pro
       // Saved playlists that no longer exist are dropped.
       setPrefs((p) => ({ ...p, playlists: p.playlists.filter((x) => list.some((l) => l.id === x)) }));
     } catch (e) {
-      setLibError(e instanceof Error ? e.message : 'Erreur');
+      setLibError(e instanceof Error ? e.message : commonMessages[langRef.current].error);
     }
   }, []);
 
@@ -117,12 +131,12 @@ export default function Launch({ suggestedName, denied, onStarted, onBack }: Pro
   }
 
   const nobody = library !== null && library.length === 0;
-  const reason = denied ?? (prefs.playlists.length === 0 ? 'Coche au moins une playlist.' : null);
+  const reason = denied ?? (prefs.playlists.length === 0 ? t.pickOne : null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy || reason) return;
-    const problem = nameProblem(name);
+    const problem = nameProblem(lang, name);
     if (problem) {
       setError(problem);
       return;
@@ -136,10 +150,10 @@ export default function Launch({ suggestedName, denied, onStarted, onBack }: Pro
     setError(null);
     try {
       const r = await api.blindStart(startBody(next, name));
-      toast(r.message ?? 'Blind test lancé.');
+      toast(r.message ?? t.started);
       onStarted();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur');
+      setError(err instanceof Error ? err.message : common.error);
     } finally {
       setBusy(false);
     }
@@ -149,26 +163,26 @@ export default function Launch({ suggestedName, denied, onStarted, onBack }: Pro
     <div className={styles.launchGrid}>
       <section className={`card px-clous ${styles.launch}`} aria-labelledby={`${id}-t`}>
         <h2 className="card-title" id={`${id}-t`}>
-          Lancer une partie
+          {t.title}
         </h2>
         <form onSubmit={submit} className={styles.launchForm} aria-busy={busy}>
           <fieldset className={styles.pickSet}>
-            <legend className={styles.legend}>Playlists tirées au sort</legend>
+            <legend className={styles.legend}>{t.legend}</legend>
             {libError ? (
               <p className="error" role="alert">
-                Impossible de lire les playlists : {libError}{' '}
+                {t.libFailed(libError)}{' '}
                 <button type="button" className="link-btn" onClick={loadLibrary}>
-                  Réessayer
+                  {t.retry}
                 </button>
               </p>
             ) : library === null ? (
               <p className="muted" aria-busy="true">
-                Lecture de la bibliothèque…
+                {t.libLoading}
               </p>
             ) : nobody ? (
               <p className={styles.emptyLib}>
-                La bibliothèque est vide : importe d’abord une playlist (YouTube, Spotify, Apple Music…).{' '}
-                <Link href="/playlists">Aller aux playlists</Link>
+                {t.libEmpty}{' '}
+                <Link href="/playlists">{t.toPlaylists}</Link>
               </p>
             ) : (
               <ul className={styles.pickList}>
@@ -189,7 +203,7 @@ export default function Launch({ suggestedName, denied, onStarted, onBack }: Pro
                           {p.name}
                         </span>
                         <span className={styles.pickCount}>
-                          {plural(p.count, 'titre', 'titres')}
+                          {t.tracks(p.count)}
                           <span className="visually-hidden"> · {sourceLabel(p.source)}</span>
                         </span>
                       </label>
@@ -201,11 +215,13 @@ export default function Launch({ suggestedName, denied, onStarted, onBack }: Pro
             {library && library.length > 0 && (
               <p className={styles.pickTotal} aria-live="polite">
                 {prefs.playlists.length === 0 ? (
-                  'Aucune playlist cochée.'
+                  t.noneChecked
                 ) : (
                   <>
-                    <strong>{plural(total, 'titre retenu', 'titres retenus')}</strong> dans {plural(prefs.playlists.length, 'playlist', 'playlists')}
-                    {full && <> (maximum {MAX_PLAYLISTS})</>} ; les doublons sont retirés au tirage.
+                    <strong>{t.kept(total)}</strong>
+                    {t.inPlaylists(prefs.playlists.length)}
+                    {full && t.maximum(MAX_PLAYLISTS)}
+                    {t.dupes}
                   </>
                 )}
               </p>
@@ -213,14 +229,15 @@ export default function Launch({ suggestedName, denied, onStarted, onBack }: Pro
             {outdated.length > 0 && (
               <p className={styles.tip}>
                 <span className="px-icon px-icon--etoile px-icon--s" aria-hidden="true" />{' '}
-                {outdated.length === 1 ? `« ${outdated[0].name} » : importée` : `${outdated.map((p) => `« ${p.name} »`).join(', ')} : importées`}{' '}
-                avant la version 1.8 : « Mettre à jour » dans <Link href="/playlists">Playlists</Link> améliore les réponses.
+                {t.outdated(outdated.map((p) => t.quote(p.name)).join(', '), outdated.length)}
+                <Link href="/playlists">{t.outdatedLink}</Link>
+                {t.outdatedAfter}
               </p>
             )}
           </fieldset>
 
           <div className={styles.settings}>
-            {FIELDS.map((f) => {
+            {fields(lang).map((f) => {
               const l = LIMITS[f.key];
               return (
                 <label key={f.key} className={`field ${styles.setting}`}>
@@ -249,7 +266,7 @@ export default function Launch({ suggestedName, denied, onStarted, onBack }: Pro
           </div>
 
           <label className={`field ${styles.nameField}`}>
-            <span>Ton pseudo de jeu</span>
+            <span>{t.nickname}</span>
             <input
               className="input"
               type="text"
@@ -265,11 +282,11 @@ export default function Launch({ suggestedName, denied, onStarted, onBack }: Pro
           <div className={styles.launchActions}>
             <button type="submit" className="btn btn--primary" disabled={busy || !!reason} title={reason ?? undefined}>
               <span className="px-icon px-icon--lecture" aria-hidden="true" />
-              {busy ? 'Lancement…' : 'Lancer le blind test'}
+              {busy ? t.starting : t.start}
             </button>
             {onBack && (
               <button type="button" className="btn btn--ghost" onClick={onBack}>
-                Revoir le résultat
+                {t.back}
               </button>
             )}
             {reason && !error && <p className={styles.formHint}>{reason}</p>}
@@ -284,17 +301,20 @@ export default function Launch({ suggestedName, denied, onStarted, onBack }: Pro
 
       <section className={`card card--parchemin ${styles.rules}`} aria-labelledby={`${id}-r`}>
         <h2 className="card-title" id={`${id}-r`}>
-          Règles du jeu
+          {t.rulesTitle}
         </h2>
         <ul className={styles.rulesList}>
-          <li>Le bot joue un extrait dans son canal TeamSpeak ; la musique en cours reprendra après la partie.</li>
+          <li>{t.rule1}</li>
           <li>
-            Tape le <strong>titre</strong>, l’<strong>artiste</strong>, ou les deux dans le même champ. Les featurings rapportent
-            aussi des points.
+            {t.rule2.before}
+            <strong>{t.rule2.title}</strong>
+            {t.rule2.middle}
+            <strong>{t.rule2.artist}</strong>
+            {t.rule2.after}
           </li>
-          <li>Le nom complet de l’artiste est exigé : « Pharrell Williams », pas « Pharrell ».</li>
-          <li>Plus tu réponds vite, plus tu marques ; le premier à trouver gagne un bonus qui grandit avec le nombre de joueurs.</li>
-          <li>Pour jouer, il faut être dans le canal du bot. Les parties jouées seul ne comptent pas au tableau d’honneur.</li>
+          <li>{t.rule3}</li>
+          <li>{t.rule4}</li>
+          <li>{t.rule5}</li>
         </ul>
       </section>
     </div>

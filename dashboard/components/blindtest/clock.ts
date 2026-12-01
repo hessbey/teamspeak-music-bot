@@ -2,7 +2,9 @@
 // switch from "Prêts ?" to "À vous !". Pure functions (tested by clock.test.ts): the current
 // instant is always passed as an argument.
 
+import type { Lang } from '../../lib/i18n/core.ts';
 import type { BlindPhase, BlindView } from '../../lib/types';
+import { messages } from './messages.ts';
 
 /** Number of polls taken into account in the moving average of the offset. */
 export const OFFSET_WINDOW = 5;
@@ -105,12 +107,12 @@ const ANNOUNCED = [10, 5];
  * Countdown announcement for screen readers: only when crossing 10 s, 5 s and the end (going
  * from `prev` to `secs`). Null the rest of the time.
  */
-export function countdownAnnouncement(prev: number | null, secs: number, endText: string): string | null {
+export function countdownAnnouncement(lang: Lang, prev: number | null, secs: number, endText: string): string | null {
   if (prev === null || secs >= prev) return null;
   if (secs === 0) return endText;
   const crossed = ANNOUNCED.find((a) => prev > a && secs <= a);
   if (crossed === undefined) return null;
-  return `Plus que ${secs} seconde${secs > 1 ? 's' : ''}.`;
+  return messages[lang].secondsLeft(secs);
 }
 
 /** Readable duration of a long countdown (lobby): "1:42", or "42" under one minute. */

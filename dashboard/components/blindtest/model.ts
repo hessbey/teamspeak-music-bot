@@ -1,7 +1,11 @@
 // Rules and texts of the Blind test page: launch bounds, game nickname, labels of the items to
-// guess, guess notifications, end-of-game summary. Pure functions with no runtime imports
-// (tested by model.test.ts under Node).
+// guess, guess notifications, end-of-game summary, in the viewer's language. Pure functions
+// (tested by model.test.ts under Node): runtime imports keep their `.ts` extension.
 
+import type { Lang } from '../../lib/i18n/core.ts';
+import { fmtNumber, isPlural } from '../../lib/i18n/format.ts';
+import { ordinal } from '../stats/locale.ts';
+import { messages } from './messages.ts';
 import type {
   BlindPhase,
   BlindPlayer,
@@ -92,12 +96,13 @@ export const NAME_MAX = 24;
 
 /** Why this game nickname will be refused, or null if it is fine (1 to 24 characters, at least one
  *  letter or digit, no control characters). */
-export function nameProblem(name: string): string | null {
+export function nameProblem(lang: Lang, name: string): string | null {
+  const t = messages[lang].name;
   const n = compactName(name);
-  if (!n) return 'Choisis un pseudo de jeu.';
-  if ([...n].length > NAME_MAX) return `Ton pseudo de jeu doit tenir en ${NAME_MAX} caractères.`;
-  if (/\p{Cc}/u.test(n)) return 'Ce pseudo contient des caractères invisibles.';
-  if (!/[\p{L}\p{N}]/u.test(n)) return 'Ton pseudo doit contenir au moins une lettre ou un chiffre.';
+  if (!n) return t.empty;
+  if ([...n].length > NAME_MAX) return t.tooLong(NAME_MAX);
+  if (/\p{Cc}/u.test(n)) return t.invisible;
+  if (!/[\p{L}\p{N}]/u.test(n)) return t.noLetter;
   return null;
 }
 
@@ -126,9 +131,9 @@ export function needsMetaUpdate<T extends Pick<PlaylistSummary, 'id' | 'source' 
   return all.filter((p) => set.has(p.id) && (p.source === 'spotify' || p.source === 'apple') && p.with_meta === 0 && !!p.source_url);
 }
 
-/** Readable duration of a setting in seconds: "30 s", "2 min", "1 min 30 s", "aucune". */
-export function fmtSecs(secs: number): string {
-  if (secs <= 0) return 'aucune';
+/** Readable duration of a setting in seconds: "30 s", "2 min", "1 min 30 s", "aucune" / "none". */
+export function fmtSecs(lang: Lang, secs: number): string {
+  if (secs <= 0) return messages[lang].noTime;
   if (secs < 60) return `${secs} s`;
   const m = Math.floor(secs / 60);
   const s = secs % 60;
@@ -138,44 +143,43 @@ export function fmtSecs(secs: number): string {
 // ---------- Phases and items ----------
 
 /** Phase heading in the game header. */
-export function phaseLabel(phase: BlindPhase): string {
+export function phaseLabel(lang: Lang, phase: BlindPhase): string {
+  const t = messages[lang].phases;
   switch (phase) {
     case 'lobby':
-      return "Salle d'attente";
     case 'loading':
-      return "Chargement de l'extrait…";
     case 'countdown':
-      return 'Prêts ?';
     case 'round':
-      return 'À vous !';
     case 'reveal':
-      return 'Réponse';
     case 'finished':
-      return 'Partie terminée';
+      return t[phase];
     default:
-      return 'Blind test';
+      return t.other;
   }
 }
 
 /** Browser tab title during the game. */
-export function pageTitle(phase: BlindPhase, round: number, rounds: number | null): string {
-  if (phase === 'lobby') return "Blind test — salle d'attente";
-  if (phase === 'idle' || phase === 'finished' || !rounds || round < 1) return 'Blind test';
-  return `Blind test — manche ${round}/${rounds}`;
+export function pageTitle(lang: Lang, phase: BlindPhase, round: number, rounds: number | null): string {
+  const t = messages[lang].page;
+  if (phase === 'lobby') return t.tabLobby;
+  if (phase === 'idle' || phase === 'finished' || !rounds || round < 1) return t.title;
+  return t.tabRound(round, rounds);
 }
 
 /** Name of an item to guess: "Titre", "Artiste", "Featuring" (or "Featuring 2" when there are several). */
-export function slotLabel(kind: SlotKind, index: number, feats = 2): string {
-  if (kind === 'title') return 'Titre';
-  if (kind === 'artist') return 'Artiste';
-  return feats > 1 ? `Featuring ${index + 1}` : 'Featuring';
+export function slotLabel(lang: Lang, kind: SlotKind, index: number, feats = 2): string {
+  const t = messages[lang].slots;
+  if (kind === 'title') return t.title;
+  if (kind === 'artist') return t.artist;
+  return feats > 1 ? t.featN(index + 1) : t.feat;
 }
 
 /** Footer of a plate: how many players have found it ("pour l'instant" only while the round
  *  lasts, not during the reveal). */
-export function findersText(n: number, reveal: boolean): string {
-  if (n <= 0) return reveal ? 'Personne n’a trouvé' : 'Personne pour l’instant';
-  return n === 1 ? 'Trouvé par 1 joueur' : `Trouvé par ${n} joueurs`;
+export function findersText(lang: Lang, n: number, reveal: boolean): string {
+  const t = messages[lang].finders;
+  if (n <= 0) return reveal ? t.nobodyFound : t.nobodyYet;
+  return t.foundBy(n);
 }
 
 /** Number of featured artists among the round's items. */
@@ -183,39 +187,40 @@ export function featCount(slots: Pick<BlindSlot, 'kind'>[]): number {
   return slots.filter((s) => s.kind === 'feat').length;
 }
 
-/** Readable rank: "1er", "2e"… */
-export function rankLabel(rank: number): string {
-  return rank === 1 ? '1er' : `${rank}e`;
+/** Readable rank: "1er", "2e"… (fr), "1st", "2nd"… (en). */
+export function rankLabel(lang: Lang, rank: number): string {
+  return ordinal(lang, rank);
 }
 
 /** Points with their sign: "+128". */
-export function plusPoints(n: number): string {
-  return `+${n.toLocaleString('fr-FR')}`;
+export function plusPoints(lang: Lang, n: number): string {
+  return `+${fmtNumber(lang, n)}`;
 }
 
-/** Game score: "1 240 pts". */
-export function pointsText(n: number): string {
-  return `${n.toLocaleString('fr-FR')} pts`;
+/** Game score: "1 240 pts" (fr), "1,240 pts" (en). */
+export function pointsText(lang: Lang, n: number): string {
+  return `${fmtNumber(lang, n)} pts`;
 }
 
-/** Answer time: "6,2 s". */
-export function fmtAnswerTime(ms: number): string {
+/** Answer time: "6,2 s" (fr), "6.2 s" (en). */
+export function fmtAnswerTime(lang: Lang, ms: number): string {
   const s = Math.max(0, ms) / 1000;
-  return `${s.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
+  return `${fmtNumber(lang, s, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
 }
 
 /** Notification for a found item: "+128 · Titre (1er)". */
-export function foundNotice(f: Pick<GuessFound, 'kind' | 'index' | 'points' | 'rank'>, feats: number): string {
-  return `${plusPoints(f.points)} · ${slotLabel(f.kind, f.index, feats)} (${rankLabel(f.rank)})`;
+export function foundNotice(lang: Lang, f: Pick<GuessFound, 'kind' | 'index' | 'points' | 'rank'>, feats: number): string {
+  return `${plusPoints(lang, f.points)} · ${slotLabel(lang, f.kind, f.index, feats)} (${rankLabel(lang, f.rank)})`;
 }
 
 /** Message shown without calling the bot when a guess cannot be counted right now. */
-export function guessBlocked(phase: BlindPhase, slots: Pick<BlindSlot, 'found_by_me'>[]): string | null {
+export function guessBlocked(lang: Lang, phase: BlindPhase, slots: Pick<BlindSlot, 'found_by_me'>[]): string | null {
+  const t = messages[lang].guess;
   if (phase === 'round') {
-    return slots.length > 0 && slots.every((s) => s.found_by_me) ? 'Tu as tout trouvé : attends la manche suivante.' : null;
+    return slots.length > 0 && slots.every((s) => s.found_by_me) ? t.allFound : null;
   }
-  if (phase === 'reveal' || phase === 'finished' || phase === 'idle') return 'La manche est terminée.';
-  return 'Attends le début de la manche.';
+  if (phase === 'reveal' || phase === 'finished' || phase === 'idle') return t.roundOver;
+  return t.notStarted;
 }
 
 // ---------- Leaderboards ----------
@@ -236,24 +241,30 @@ export function sortStandings<T extends Pick<BlindStanding, 'rank' | 'score' | '
   return [...s].sort((a, b) => a.rank - b.rank || b.score - a.score || b.titles - a.titles || byName(a.name, b.name));
 }
 
-// Same as plural() in lib/format.ts: this module keeps no runtime imports so that node --test
-// can load it directly.
-function plural(n: number, one: string, many: string): string {
-  return `${n.toLocaleString('fr-FR')} ${n > 1 ? many : one}`;
+/** "4 titres" (fr), "4 titles" (en): number then noun. */
+function count(lang: Lang, n: number, [one, many]: string[]): string {
+  return `${fmtNumber(lang, n)} ${isPlural(lang, n) ? many : one}`;
 }
 
 /** What a player found during the game: "4 titres · 6 artistes · 1 featuring". */
-export function foundSummary(s: Pick<BlindStanding, 'titles' | 'artists' | 'feats'>): string {
-  const parts = [plural(s.titles, 'titre', 'titres'), plural(s.artists, 'artiste', 'artistes')];
-  if (s.feats > 0) parts.push(plural(s.feats, 'featuring', 'featurings'));
+export function foundSummary(lang: Lang, s: Pick<BlindStanding, 'titles' | 'artists' | 'feats'>): string {
+  const t = messages[lang].found;
+  const parts = [count(lang, s.titles, t.titles), count(lang, s.artists, t.artists)];
+  if (s.feats > 0) parts.push(count(lang, s.feats, t.feats));
   return parts.join(' · ');
 }
 
 /** Places on the final podium (the top three of the leaderboard). */
-export function podiumEntries(standings: BlindStanding[]) {
+export function podiumEntries(lang: Lang, standings: BlindStanding[]) {
   return sortStandings(standings)
     .slice(0, 3)
-    .map((s) => ({ title: s.name, plays: s.score, caption: pointsText(s.score), rank: s.rank, detail: plural(s.titles, 'titre', 'titres') }));
+    .map((s) => ({
+      title: s.name,
+      plays: s.score,
+      caption: pointsText(lang, s.score),
+      rank: s.rank,
+      detail: count(lang, s.titles, messages[lang].found.titles),
+    }));
 }
 
 /** Best player of a round (most points; on a tie, the first to answer). */
@@ -282,9 +293,9 @@ export function featLine(feats: string[]): string | null {
 }
 
 /** Round label: "Manche 3 / 10", "Avant la première manche". */
-export function roundLabel(view: Pick<BlindView, 'round'> & { settings: { rounds: number } | null }): string {
-  if (view.round < 1 || !view.settings) return 'Avant la première manche';
-  return `Manche ${view.round} / ${view.settings.rounds}`;
+export function roundLabel(lang: Lang, view: Pick<BlindView, 'round'> & { settings: { rounds: number } | null }): string {
+  if (view.round < 1 || !view.settings) return messages[lang].beforeFirst;
+  return messages[lang].roundOf(view.round, view.settings.rounds);
 }
 
 /** Margin before the end of a phase during which "Passer" is no longer sent: the command does not

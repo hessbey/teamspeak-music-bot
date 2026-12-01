@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api } from '@/lib/api';
+import { commonMessages, useLang } from '@/lib/i18n';
 import type { BlindView } from '@/lib/types';
 import { OffsetTracker, offsetSample } from './clock';
 
@@ -30,6 +31,12 @@ export function useBlindPoll(): BlindPoll {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const alive = useRef(true);
   const runRef = useRef<() => void>(() => {});
+  // Fallback error text in the viewer's language (read by the stable polling callback).
+  const { lang } = useLang();
+  const langRef = useRef(lang);
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
 
   const schedule = useCallback((ms: number) => {
     clearTimeout(timer.current);
@@ -51,7 +58,7 @@ export function useBlindPoll(): BlindPoll {
       setError(null);
     } catch (e) {
       if (!alive.current) return;
-      setError(e instanceof Error ? e.message : 'Erreur');
+      setError(e instanceof Error ? e.message : commonMessages[langRef.current].error);
     } finally {
       inFlight.current = false;
     }

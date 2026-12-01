@@ -4,9 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-// Load the source file directly: Node runs it with the types stripped.
-const clock: typeof import('./clock') = await import('./clock' + '.ts');
-const {
+import {
   OFFSET_WINDOW,
   OffsetTracker,
   countdownAnnouncement,
@@ -17,7 +15,7 @@ const {
   phaseRemaining,
   remainingMs,
   remainingShare,
-} = clock;
+} from './clock.ts';
 
 const SETTINGS = { round_secs: 30 };
 
@@ -90,17 +88,17 @@ test('bar that empties by whole seconds', () => {
 
 test('countdown announcements: 10 s, 5 s and the end only', () => {
   const end = 'Temps écoulé.';
-  assert.equal(countdownAnnouncement(null, 12, end), null);
-  assert.equal(countdownAnnouncement(12, 11, end), null);
-  assert.equal(countdownAnnouncement(11, 10, end), 'Plus que 10 secondes.');
-  assert.equal(countdownAnnouncement(10, 9, end), null);
-  assert.equal(countdownAnnouncement(6, 5, end), 'Plus que 5 secondes.');
+  assert.equal(countdownAnnouncement('fr', null, 12, end), null);
+  assert.equal(countdownAnnouncement('fr', 12, 11, end), null);
+  assert.equal(countdownAnnouncement('fr', 11, 10, end), 'Plus que 10 secondes.');
+  assert.equal(countdownAnnouncement('fr', 10, 9, end), null);
+  assert.equal(countdownAnnouncement('fr', 6, 5, end), 'Plus que 5 secondes.');
   // Jump of several seconds (background tab): a crossed threshold is announced once.
-  assert.equal(countdownAnnouncement(12, 8, end), 'Plus que 8 secondes.');
-  assert.equal(countdownAnnouncement(1, 0, end), end);
-  assert.equal(countdownAnnouncement(0, 0, end), null);
+  assert.equal(countdownAnnouncement('fr', 12, 8, end), 'Plus que 8 secondes.');
+  assert.equal(countdownAnnouncement('fr', 1, 0, end), end);
+  assert.equal(countdownAnnouncement('fr', 0, 0, end), null);
   // Time goes back up (new phase): nothing.
-  assert.equal(countdownAnnouncement(3, 30, end), null);
+  assert.equal(countdownAnnouncement('fr', 3, 30, end), null);
 });
 
 test('long countdown', () => {
@@ -108,4 +106,12 @@ test('long countdown', () => {
   assert.equal(fmtCountdown(60), '1:00');
   assert.equal(fmtCountdown(102), '1:42');
   assert.equal(fmtCountdown(-3), '0');
+});
+
+test('countdown announcements in English', () => {
+  const end = "Time's up.";
+  assert.equal(countdownAnnouncement('en', 11, 10, end), '10 seconds left.');
+  assert.equal(countdownAnnouncement('en', 2, 1, end), null);
+  assert.equal(countdownAnnouncement('en', 6, 1, end), '1 second left.');
+  assert.equal(countdownAnnouncement('en', 1, 0, end), end);
 });

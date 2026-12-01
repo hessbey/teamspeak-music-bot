@@ -4,7 +4,9 @@ import { useId, useState, type FormEvent } from 'react';
 
 import { api } from '@/lib/api';
 import { useBot } from '@/lib/bot';
+import { commonMessages, useLang, useT } from '@/lib/i18n';
 import styles from './BlindTest.module.css';
+import { messages } from './messages';
 import { NAME_MAX, compactName, nameProblem } from './model';
 
 interface Props {
@@ -19,6 +21,9 @@ interface Props {
 
 export default function JoinCard({ suggested, mode, denied, onDone, onCancel }: Props) {
   const { toast } = useBot();
+  const { lang } = useLang();
+  const t = useT(messages).join;
+  const common = useT(commonMessages);
   const id = useId();
   const [name, setName] = useState(suggested);
   const [busy, setBusy] = useState(false);
@@ -27,7 +32,7 @@ export default function JoinCard({ suggested, mode, denied, onDone, onCancel }: 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy || denied) return;
-    const problem = nameProblem(name);
+    const problem = nameProblem(lang, name);
     if (problem) {
       setError(problem);
       return;
@@ -39,7 +44,7 @@ export default function JoinCard({ suggested, mode, denied, onDone, onCancel }: 
       if (r.message) toast(r.message);
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur');
+      setError(err instanceof Error ? err.message : common.error);
     } finally {
       setBusy(false);
     }
@@ -49,12 +54,12 @@ export default function JoinCard({ suggested, mode, denied, onDone, onCancel }: 
   return (
     <section className={`card ${join ? 'card--parchemin px-clous' : ''} ${styles.join}`} aria-labelledby={`${id}-t`}>
       <h2 className="card-title" id={`${id}-t`}>
-        {join ? 'Rejoindre la partie' : 'Changer de pseudo'}
+        {join ? t.title : t.rename}
       </h2>
-      {join && <p className={styles.joinText}>Inscris-toi pour répondre : tu pars de 0 point, même en cours de partie.</p>}
+      {join && <p className={styles.joinText}>{t.text}</p>}
       <form className={styles.joinForm} onSubmit={submit} aria-busy={busy}>
         <label className="field">
-          <span>Ton pseudo de jeu</span>
+          <span>{t.nickname}</span>
           <input
             className="input"
             type="text"
@@ -72,11 +77,11 @@ export default function JoinCard({ suggested, mode, denied, onDone, onCancel }: 
         </label>
         <div className={styles.joinActions}>
           <button type="submit" className="btn btn--primary" disabled={busy || !!denied || !name.trim()} title={denied ?? undefined}>
-            {busy ? 'Inscription…' : join ? 'Rejoindre' : 'Changer'}
+            {busy ? t.joining : join ? t.join : t.change}
           </button>
           {onCancel && (
             <button type="button" className="btn btn--ghost" onClick={onCancel}>
-              Annuler
+              {t.cancel}
             </button>
           )}
         </div>

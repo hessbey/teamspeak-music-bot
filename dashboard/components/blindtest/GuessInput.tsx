@@ -4,8 +4,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
 import { api, hasCode } from '@/lib/api';
+import { commonMessages, useLang, useT } from '@/lib/i18n';
 import type { BlindPhase, BlindSlot } from '@/lib/types';
 import styles from './BlindTest.module.css';
+import { messages } from './messages';
 import { featCount, foundNotice, guessBlocked } from './model';
 
 interface Props {
@@ -35,6 +37,9 @@ const MAX_LEN = 80;
 
 export default function GuessInput({ phase, round, slots, denied, onAnswered }: Props) {
   const id = useId();
+  const { lang } = useLang();
+  const t = useT(messages).guess;
+  const common = useT(commonMessages);
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
@@ -71,7 +76,7 @@ export default function GuessInput({ phase, round, slots, denied, onAnswered }: 
     e.preventDefault();
     const sent = text.trim();
     if (!sent || busy || denied) return;
-    const blocked = guessBlocked(phase, slots);
+    const blocked = guessBlocked(lang, phase, slots);
     if (blocked) {
       setMsg(blocked);
       return;
@@ -81,12 +86,12 @@ export default function GuessInput({ phase, round, slots, denied, onAnswered }: 
       const r = await api.blindGuess(sent);
       if (r.found.length) {
         const feats = featCount(slots);
-        notify(r.found.map((f) => foundNotice(f, feats)));
-        setMsg(r.round_done ? 'Tout est trouvé pour cette manche !' : null);
+        notify(r.found.map((f) => foundNotice(lang, f, feats)));
+        setMsg(r.round_done ? t.everything : null);
         // The player may have kept typing while the guess was sent: only the sent text is cleared.
         setText((t) => (t.trim() === sent ? '' : t));
       } else if (r.already.length) {
-        miss('Déjà trouvé');
+        miss(t.already);
       } else {
         miss(null);
       }
@@ -94,7 +99,7 @@ export default function GuessInput({ phase, round, slots, denied, onAnswered }: 
     } catch (err) {
       // Slow down!, no more guesses, round over…: short message below the field.
       if (hasCode(err, 'rate_limited', 'not_round', 'invalid', 'no_game', 'not_player', 'not_in_channel')) miss(err.message);
-      else miss(err instanceof Error ? err.message : 'Erreur');
+      else miss(err instanceof Error ? err.message : common.error);
       if (hasCode(err, 'not_round', 'no_game', 'not_player')) onAnswered();
     } finally {
       setBusy(false);
@@ -106,7 +111,7 @@ export default function GuessInput({ phase, round, slots, denied, onAnswered }: 
   const msgId = `${id}-m`;
   return (
     <form className={styles.guess} onSubmit={submit} aria-busy={busy}>
-      <ul className={styles.notices} aria-live="polite" aria-label="Éléments trouvés">
+      <ul className={styles.notices} aria-live="polite" aria-label={t.noticesLabel}>
         {notices.map((n) => (
           <li key={n.id} className={styles.notice}>
             {n.text}
@@ -114,7 +119,7 @@ export default function GuessInput({ phase, round, slots, denied, onAnswered }: 
         ))}
       </ul>
       <label className={styles.guessLabel} htmlFor={`${id}-q`}>
-        Ta réponse
+        {t.label}
       </label>
       <div className={styles.guessRow}>
         <input
@@ -132,19 +137,19 @@ export default function GuessInput({ phase, round, slots, denied, onAnswered }: 
           onChange={(e) => setText(e.target.value)}
           disabled={!!denied}
           title={denied ?? undefined}
-          placeholder={denied ? undefined : 'Titre, artiste…'}
+          placeholder={denied ? undefined : t.placeholder}
           aria-describedby={`${hintId} ${msgId}`}
           autoFocus={!denied}
         />
         <button type="submit" className="btn btn--primary" disabled={!!denied || !text.trim()} title={denied ?? undefined}>
-          Envoyer
+          {t.send}
         </button>
       </div>
       <p id={msgId} className={styles.guessMsg} role="status">
         {msg}
       </p>
       <p id={hintId} className={styles.guessHint}>
-        {denied ?? 'Tape le titre, l’artiste, ou les deux.'}
+        {denied ?? t.hint}
       </p>
     </form>
   );

@@ -2,8 +2,10 @@
 // 10 s, 5 s and the end (live region separate from the digits).
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
+import { useLang, useT } from '@/lib/i18n';
 import styles from './BlindTest.module.css';
 import { countdownAnnouncement, displaySeconds, fmtCountdown } from './clock';
+import { messages } from './messages';
 
 interface Props {
   /** Remaining ms; null: no deadline (clip loading). */
@@ -20,6 +22,8 @@ interface Props {
 }
 
 export default function Countdown({ remaining, share, endText, hurry, size = 'big', label }: Props) {
+  const { lang } = useLang();
+  const t = useT(messages).countdown;
   const secs = remaining === null ? null : displaySeconds(remaining);
   const prev = useRef<number | null>(null);
   const [said, setSaid] = useState('');
@@ -28,10 +32,10 @@ export default function Countdown({ remaining, share, endText, hurry, size = 'bi
       prev.current = null;
       return;
     }
-    const a = endText ? countdownAnnouncement(prev.current, secs, endText) : null;
+    const a = endText ? countdownAnnouncement(lang, prev.current, secs, endText) : null;
     prev.current = secs;
     if (a) setSaid(a);
-  }, [secs, endText]);
+  }, [secs, endText, lang]);
   // Region cleared after the announcement: the same sentence will be read again in the next round.
   useEffect(() => {
     if (!said) return;
@@ -53,7 +57,7 @@ export default function Countdown({ remaining, share, endText, hurry, size = 'bi
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={share === null ? undefined : Math.round(pct)}
-        aria-valuetext={secs === null ? 'En attente' : `${secs} s`}
+        aria-valuetext={secs === null ? t.waiting : `${secs} s`}
       >
         <span className={`${styles.barFill} ${urgent ? styles.barHurry : ''} ${share === null ? styles.barWait : ''}`} style={{ '--w': `${pct}%` } as CSSProperties} />
       </span>

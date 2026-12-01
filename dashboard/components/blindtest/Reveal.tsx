@@ -3,11 +3,15 @@
 import { memo } from 'react';
 
 import { safeHref } from '@/lib/api';
+import { useLang, useT } from '@/lib/i18n';
 import type { BlindReveal } from '@/lib/types';
 import styles from './BlindTest.module.css';
+import { messages } from './messages';
 import { bestFinder, featLine, fmtAnswerTime, plusPoints, rankLabel, revealHeadline, slotLabel } from './model';
 
 function Reveal({ reveal, compact = false }: { reveal: BlindReveal; compact?: boolean }) {
+  const { lang } = useLang();
+  const t = useT(messages).reveal;
   const href = safeHref(reveal.link);
   const feat = featLine(reveal.feats);
   const feats = reveal.feats.length;
@@ -15,8 +19,8 @@ function Reveal({ reveal, compact = false }: { reveal: BlindReveal; compact?: bo
   if (compact) {
     const best = bestFinder(reveal);
     return (
-      <section className={`px-frame px-frame--fin ${styles.prev}`} aria-label={`Réponse de la manche ${reveal.round}`}>
-        <span className={styles.prevRound}>Manche {reveal.round}</span>
+      <section className={`px-frame px-frame--fin ${styles.prev}`} aria-label={t.label(reveal.round)}>
+        <span className={styles.prevRound}>{t.round(reveal.round)}</span>
         <span className={styles.prevText}>
           <strong>{revealHeadline(reveal)}</strong>
           {feat && <span className={styles.prevFeat}> · {feat}</span>}
@@ -24,10 +28,10 @@ function Reveal({ reveal, compact = false }: { reveal: BlindReveal; compact?: bo
         <span className={styles.prevBest}>
           {best ? (
             <>
-              <span className="px-icon px-icon--couronne px-icon--s" aria-hidden="true" /> {best.name} ({plusPoints(best.points)})
+              <span className="px-icon px-icon--couronne px-icon--s" aria-hidden="true" /> {best.name} ({plusPoints(lang, best.points)})
             </>
           ) : (
-            'Personne n’a trouvé'
+            t.nobody
           )}
         </span>
       </section>
@@ -36,38 +40,39 @@ function Reveal({ reveal, compact = false }: { reveal: BlindReveal; compact?: bo
 
   return (
     <section className={`card card--parchemin px-clous ${styles.reveal}`} aria-labelledby="bt-reveal-t">
-      <p className={styles.revealKicker}>La réponse</p>
+      <p className={styles.revealKicker}>{t.kicker}</p>
       <h2 className={styles.revealHead} id="bt-reveal-t">
         {revealHeadline(reveal)}
       </h2>
       {feat && <p className={styles.revealFeat}>{feat}</p>}
       <p className={styles.revealMeta}>
         <span>
-          Playlist <strong>{reveal.playlist}</strong>
+          {t.playlist}
+          <strong>{reveal.playlist}</strong>
         </span>
         {href && (
           <a href={href} target="_blank" rel="noopener noreferrer">
-            Écouter en entier
+            {t.listen}
           </a>
         )}
       </p>
-      {reveal.skipped_by && <p className={styles.revealSkip}>Manche passée par {reveal.skipped_by}.</p>}
+      {reveal.skipped_by && <p className={styles.revealSkip}>{t.skipped(reveal.skipped_by)}</p>}
       {reveal.finds.length === 0 ? (
-        <p className={styles.revealNone}>Personne n’a trouvé cette fois.</p>
+        <p className={styles.revealNone}>{t.nobodyThisTime}</p>
       ) : (
         <div className={styles.tableFlow}>
           <table className={styles.table}>
-            <caption className="visually-hidden">Qui a trouvé quoi, dans l’ordre d’arrivée</caption>
+            <caption className="visually-hidden">{t.caption}</caption>
             <thead>
               <tr>
-                <th scope="col">Joueur</th>
-                <th scope="col">Élément</th>
-                <th scope="col">Rang</th>
+                <th scope="col">{t.player}</th>
+                <th scope="col">{t.item}</th>
+                <th scope="col">{t.rank}</th>
                 <th scope="col" className={styles.num}>
-                  Temps
+                  {t.time}
                 </th>
                 <th scope="col" className={styles.num}>
-                  Points
+                  {t.points}
                 </th>
               </tr>
             </thead>
@@ -75,10 +80,10 @@ function Reveal({ reveal, compact = false }: { reveal: BlindReveal; compact?: bo
               {reveal.finds.map((f, i) => (
                 <tr key={`${f.player_id}-${f.kind}-${f.index}-${i}`}>
                   <th scope="row">{f.name}</th>
-                  <td>{slotLabel(f.kind, f.index, feats)}</td>
-                  <td>{rankLabel(f.rank)}</td>
-                  <td className={styles.num}>{fmtAnswerTime(f.ms)}</td>
-                  <td className={styles.num}>{plusPoints(f.points)}</td>
+                  <td>{slotLabel(lang, f.kind, f.index, feats)}</td>
+                  <td>{rankLabel(lang, f.rank)}</td>
+                  <td className={styles.num}>{fmtAnswerTime(lang, f.ms)}</td>
+                  <td className={styles.num}>{plusPoints(lang, f.points)}</td>
                 </tr>
               ))}
             </tbody>

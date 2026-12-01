@@ -3,12 +3,15 @@
 import { useState } from 'react';
 
 import type { MotionLevel } from '@/lib/bot';
+import { useLang, useT } from '@/lib/i18n';
 import type { BlindView } from '@/lib/types';
+import { shownName } from '@/components/stats/locale';
 import styles from './BlindTest.module.css';
 import ControlBar from './ControlBar';
 import Countdown from './Countdown';
 import Feed from './Feed';
 import JoinCard from './JoinCard';
+import { messages } from './messages';
 import { fmtSecs } from './model';
 import Scoreboard from './Scoreboard';
 
@@ -24,38 +27,44 @@ interface Props {
 
 export default function Lobby({ view, remaining, share, serverNow, motion, denied, poke }: Props) {
   const [renaming, setRenaming] = useState(false);
+  const { lang } = useLang();
+  const t = useT(messages).lobby;
   const s = view.settings;
   return (
     <div className={styles.layout}>
       <div className={styles.main}>
         <section className={`card px-clous ${styles.lobby}`} aria-labelledby="bt-lobby-t">
           <h2 className="card-title" id="bt-lobby-t">
-            Salle d’attente
+            {t.title}
           </h2>
           <div className={styles.lobbyTop}>
             <div className={styles.lobbyStart}>
-              <p className={styles.lobbyLead}>{remaining !== null ? 'Départ dans' : 'Départ'}</p>
+              <p className={styles.lobbyLead}>{remaining !== null ? t.startsIn : t.start}</p>
               {remaining !== null ? (
-                <Countdown remaining={remaining} share={share} size="big" label="Temps avant le départ" endText="La partie commence." />
+                <Countdown remaining={remaining} share={share} size="big" label={t.startLabel} endText={t.starting} />
               ) : (
-                <p className={styles.lobbyWait}>dès que le premier extrait est prêt</p>
+                <p className={styles.lobbyWait}>{t.whenReady}</p>
               )}
-              {!view.first_ready && <p className={styles.lobbyNote}>Préparation du premier extrait…</p>}
+              {!view.first_ready && <p className={styles.lobbyNote}>{t.preparing}</p>}
             </div>
             {s && (
-              <ul className={styles.lobbyFacts} aria-label="Réglages de la partie">
+              <ul className={styles.lobbyFacts} aria-label={t.settings}>
                 <li>
-                  <strong>{s.rounds}</strong> manches
+                  <strong>{s.rounds}</strong>
+                  {t.rounds}
                 </li>
                 <li>
-                  <strong>{fmtSecs(s.round_secs)}</strong> par manche
+                  <strong>{fmtSecs(lang, s.round_secs)}</strong>
+                  {t.perRound}
                 </li>
                 <li>
-                  Réponse affichée <strong>{fmtSecs(s.reveal_secs)}</strong>
+                  {t.answerShown}
+                  <strong>{fmtSecs(lang, s.reveal_secs)}</strong>
                 </li>
                 {view.launcher && (
                   <li>
-                    Lancée par <strong>{view.launcher}</strong>
+                    {t.startedBy}
+                    <strong>{view.launcher}</strong>
                   </li>
                 )}
               </ul>
@@ -69,15 +78,17 @@ export default function Lobby({ view, remaining, share, serverNow, motion, denie
           {view.message && <p className={styles.message}>{view.message}</p>}
           {view.me && !renaming && (
             <p className={styles.lobbyMe}>
-              Tu joues sous le nom <strong>« {view.me.name} »</strong>.{' '}
+              {t.playingAs}
+              <strong>{t.quoted(view.me.name)}</strong>
+              {t.end}{' '}
               <button type="button" className="link-btn" onClick={() => setRenaming(true)}>
-                Changer de pseudo
+                {t.rename}
               </button>
             </p>
           )}
           {view.can_control && <ControlBar view={view} serverNow={serverNow} onDone={poke} />}
         </section>
-        {!view.me && <JoinCard suggested={view.suggested_name} mode="join" denied={denied} onDone={poke} />}
+        {!view.me && <JoinCard suggested={shownName(lang, view.suggested_name)} mode="join" denied={denied} onDone={poke} />}
         {view.me && renaming && (
           <JoinCard
             suggested={view.me.name}
@@ -92,7 +103,7 @@ export default function Lobby({ view, remaining, share, serverNow, motion, denie
         )}
       </div>
       <div className={styles.side}>
-        <Scoreboard players={view.players} motion={motion} showRound={false} title={`Inscrits (${view.players.length})`} />
+        <Scoreboard players={view.players} motion={motion} showRound={false} title={t.signedUp(view.players.length)} />
         <Feed items={view.feed} />
       </div>
     </div>

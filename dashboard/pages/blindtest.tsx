@@ -9,57 +9,60 @@ import FinalPodium from '@/components/blindtest/FinalPodium';
 import GameScreen from '@/components/blindtest/GameScreen';
 import Launch from '@/components/blindtest/Launch';
 import Lobby from '@/components/blindtest/Lobby';
+import { messages } from '@/components/blindtest/messages';
 import { pageTitle } from '@/components/blindtest/model';
+import { shownName } from '@/components/stats/locale';
 import { useBlindPoll } from '@/components/blindtest/useBlindPoll';
 import { useNow } from '@/components/blindtest/useNow';
 import { useBot } from '@/lib/bot';
 import { useBotName } from '@/lib/brand';
+import { useLang, useT, type Lang } from '@/lib/i18n';
 import { disabledReason } from '@/lib/perm';
 import type { BlindView } from '@/lib/types';
 
-/** Reason shown when the bot refuses to let me play and the local state does not say why. */
-const PLAY_DENIED = 'Rejoins le canal du bot pour jouer.';
-
-function subtitle(view: BlindView | null): string {
-  if (!view || view.phase === 'idle') {
-    return 'Le bot joue des extraits dans son canal : trouve le titre et l’artiste avant les autres.';
-  }
-  if (view.phase === 'finished') return 'La partie est terminée : voici le palmarès.';
-  if (view.phase === 'lobby') return 'La partie va commencer : inscris-toi avant le départ.';
+function subtitle(lang: Lang, view: BlindView | null): string {
+  const t = messages[lang].page;
+  if (!view || view.phase === 'idle') return t.idle;
+  if (view.phase === 'finished') return t.finished;
+  if (view.phase === 'lobby') return t.lobby;
   const s = view.settings;
-  return s ? `${s.rounds} manches de ${s.round_secs} s${view.launcher ? `, lancée par ${view.launcher}` : ''}.` : 'Partie en cours.';
+  return s ? t.running(s.rounds, s.round_secs, view.launcher) : t.inProgress;
 }
 
 export default function BlindTestPage() {
   const { state, motion } = useBot();
   const botName = useBotName();
+  const { lang } = useLang();
+  const t = useT(messages).page;
   const { view, offset, error, poke } = useBlindPoll();
+  // Nickname suggested by the bot: the password session's stored name is shown translated.
+  const suggested = view ? shownName(lang, view.suggested_name) : '';
   const now = useNow(motion, !!view && view.phase !== 'idle' && view.phase !== 'finished');
   // « Nouvelle partie » from the podium: the form replaces the result, which stays viewable.
   const [launching, setLaunching] = useState(false);
   const gameId = view?.last_result?.game_id ?? null;
   useEffect(() => setLaunching(false), [gameId]);
 
-  const denied = view && !view.can_play ? ((state && disabledReason(state, 'control', { duringGame: true })) ?? PLAY_DENIED) : null;
+  const denied = view && !view.can_play ? ((state && disabledReason(state, 'control', { duringGame: true })) ?? t.playDenied) : null;
   const lp = view ? localPhase(view, offset, now) : null;
   const remaining = lp ? phaseRemaining(lp, offset, now) : null;
   const share = lp ? remainingShare(lp, remaining) : null;
   const sNow = serverTime(offset, now);
   const phase = lp?.phase ?? 'idle';
-  const title = view ? pageTitle(phase, view.round, view.settings?.rounds ?? null) : 'Blind test';
+  const title = view ? pageTitle(lang, phase, view.round, view.settings?.rounds ?? null) : t.title;
 
   let body;
   if (!view || !lp) {
     body = error ? null : (
       <div className={`card ${styles.loading}`} aria-busy="true">
         <span className="px-icon px-icon--enigme px-icon--l px-anim-sautille" aria-hidden="true" />
-        <span>On accorde les instruments…</span>
+        <span>{t.loading}</span>
       </div>
     );
   } else if (phase === 'idle' || (phase === 'finished' && (launching || !view.last_result))) {
     body = (
       <Launch
-        suggestedName={view.suggested_name}
+        suggestedName={suggested}
         denied={denied}
         onStarted={poke}
         onBack={phase === 'finished' && view.last_result ? () => setLaunching(false) : undefined}
@@ -82,14 +85,14 @@ export default function BlindTestPage() {
       </Head>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Blind test</h1>
-          <p className="page-sub">{subtitle(view)}</p>
+          <h1 className="page-title">{t.title}</h1>
+          <p className="page-sub">{subtitle(lang, view)}</p>
         </div>
       </div>
       {error && (
         <div className={`banner ${styles.pollError}`} role="alert">
-          La partie ne répond pas : {error}
-          {view && ' L’affichage reprendra tout seul.'}
+          {t.noAnswer(error)}
+          {view && t.willResume}
         </div>
       )}
       {body}

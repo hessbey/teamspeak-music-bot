@@ -4,8 +4,11 @@ import { useMemo } from 'react';
 
 import Podium from '@/components/stats/Podium';
 import type { MotionLevel } from '@/lib/bot';
+import { fmtDate, fmtNumber, useLang, useT } from '@/lib/i18n';
 import type { BlindFinal } from '@/lib/types';
+import { TIME_OPTS } from '@/components/stats/locale';
 import styles from './BlindTest.module.css';
+import { messages } from './messages';
 import { bestFinder, featLine, foundSummary, plusPoints, podiumEntries, pointsText, rankLabel, revealHeadline, sortStandings } from './model';
 
 interface Props {
@@ -14,11 +17,12 @@ interface Props {
   onNew: () => void;
 }
 
-const endFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
-
 export default function FinalPodium({ result, motion, onNew }: Props) {
   // Memoised: the 3D scene is recreated when the sequence of names changes.
-  const entries = useMemo(() => podiumEntries(result.standings), [result.standings]);
+  const { lang } = useLang();
+  const msgs = useT(messages);
+  const t = msgs.final;
+  const entries = useMemo(() => podiumEntries(lang, result.standings), [lang, result.standings]);
   const rows = useMemo(() => sortStandings(result.standings), [result.standings]);
   const me = rows.find((r) => r.is_me);
 
@@ -26,51 +30,54 @@ export default function FinalPodium({ result, motion, onNew }: Props) {
     <div className={styles.final}>
       <section className={`card card--parchemin px-clous ${styles.finalHead}`} aria-labelledby="bt-final-t">
         <h2 className={styles.finalTitle} id="bt-final-t">
-          {result.aborted ? 'Partie arrêtée' : 'Fin du blind test !'}
+          {result.aborted ? t.stopped : t.over}
         </h2>
         <p className={styles.finalSub}>
-          {result.rounds_played} manche{result.rounds_played > 1 ? 's' : ''} jouée{result.rounds_played > 1 ? 's' : ''}, terminée à{' '}
-          {endFmt.format(new Date(result.ended_at))}.
+          {t.played(result.rounds_played, fmtDate(lang, result.ended_at / 1000, TIME_OPTS[lang]))}
           {me && (
             <>
               {' '}
-              Tu finis <strong>{rankLabel(me.rank)}</strong> avec <strong>{pointsText(me.score)}</strong>.
+              {t.youFinish}
+              <strong>{rankLabel(lang, me.rank)}</strong>
+              {t.with}
+              <strong>{pointsText(lang, me.score)}</strong>
+              {t.end}
             </>
           )}
         </p>
-        {result.aborted && <p className={styles.finalAbort}>{result.reason ?? 'La partie a été arrêtée avant la fin.'}</p>}
+        {result.aborted && <p className={styles.finalAbort}>{result.reason ?? t.stoppedEarly}</p>}
         <button type="button" className="btn btn--primary" onClick={onNew}>
           <span className="px-icon px-icon--lecture" aria-hidden="true" />
-          Nouvelle partie
+          {t.newGame}
         </button>
       </section>
 
       {entries.length > 0 && (
-        <Podium entries={entries} heading="Podium" listLabel="Les trois premiers de la partie" motion={motion} className={styles.finalPodium} />
+        <Podium entries={entries} heading={t.podium} listLabel={t.podiumList} motion={motion} className={styles.finalPodium} />
       )}
 
       <div className={styles.finalGrid}>
         <section className={`card ${styles.finalCard}`} aria-labelledby="bt-standings-t">
           <h2 className="card-title" id="bt-standings-t">
-            Classement complet
+            {t.standings}
           </h2>
           {rows.length === 0 ? (
-            <p className="empty">Personne n’a joué.</p>
+            <p className="empty">{t.nobodyPlayed}</p>
           ) : (
             <div className={styles.tableFlow}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th scope="col">Rang</th>
-                    <th scope="col">Joueur</th>
+                    <th scope="col">{t.rank}</th>
+                    <th scope="col">{t.player}</th>
                     <th scope="col" className={styles.num}>
-                      Points
+                      {t.points}
                     </th>
                     <th scope="col" className={styles.wideOnly}>
-                      Trouvé
+                      {t.found}
                     </th>
                     <th scope="col" className={`${styles.num} ${styles.wideOnly}`}>
-                      Manches
+                      {t.rounds}
                     </th>
                   </tr>
                 </thead>
@@ -88,10 +95,10 @@ export default function FinalPodium({ result, motion, onNew }: Props) {
                       </td>
                       <th scope="row">
                         {s.name}
-                        {s.is_me && <span className="visually-hidden"> (toi)</span>}
+                        {s.is_me && <span className="visually-hidden">{t.you}</span>}
                       </th>
-                      <td className={styles.num}>{s.score.toLocaleString('fr-FR')}</td>
-                      <td className={styles.wideOnly}>{foundSummary(s)}</td>
+                      <td className={styles.num}>{fmtNumber(lang, s.score)}</td>
+                      <td className={styles.wideOnly}>{foundSummary(lang, s)}</td>
                       <td className={`${styles.num} ${styles.wideOnly}`}>{s.rounds_played}</td>
                     </tr>
                   ))}
@@ -103,10 +110,10 @@ export default function FinalPodium({ result, motion, onNew }: Props) {
 
         <section className={`card ${styles.finalCard}`} aria-labelledby="bt-rounds-t">
           <h2 className="card-title" id="bt-rounds-t">
-            Les manches
+            {t.roundsTitle}
           </h2>
           {result.rounds.length === 0 ? (
-            <p className="empty">Aucune manche révélée.</p>
+            <p className="empty">{t.noRound}</p>
           ) : (
             <ol className={styles.recap}>
               {result.rounds.map((r) => {
@@ -119,14 +126,8 @@ export default function FinalPodium({ result, motion, onNew }: Props) {
                       <strong>{revealHeadline(r)}</strong>
                       {feat && <span className={styles.recapFeat}>{feat}</span>}
                       <span className={styles.recapBest}>
-                        {best ? (
-                          <>
-                            Meilleur : {best.name} ({plusPoints(best.points)})
-                          </>
-                        ) : (
-                          'Personne n’a trouvé'
-                        )}
-                        {r.skipped_by && <> · passée par {r.skipped_by}</>}
+                        {best ? t.best(best.name, plusPoints(lang, best.points)) : msgs.reveal.nobody}
+                        {r.skipped_by && t.skippedBy(r.skipped_by)}
                       </span>
                     </span>
                   </li>

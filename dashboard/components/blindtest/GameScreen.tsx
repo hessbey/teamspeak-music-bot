@@ -1,7 +1,9 @@
 // Game screen (loading, "Prêts ?", round, answer): header with the countdown, plates, answer
 // field, live leaderboard and event feed.
 import type { MotionLevel } from '@/lib/bot';
+import { useLang, useT } from '@/lib/i18n';
 import type { BlindView } from '@/lib/types';
+import { shownName } from '@/components/stats/locale';
 import styles from './BlindTest.module.css';
 import type { LocalPhase } from './clock';
 import ControlBar from './ControlBar';
@@ -9,6 +11,7 @@ import Countdown from './Countdown';
 import Feed from './Feed';
 import GuessInput from './GuessInput';
 import JoinCard from './JoinCard';
+import { messages } from './messages';
 import { phaseLabel, roundLabel } from './model';
 import Reveal from './Reveal';
 import Scoreboard from './Scoreboard';
@@ -27,6 +30,8 @@ interface Props {
 }
 
 export default function GameScreen({ view, phase, remaining, share, serverNow, motion, denied, poke }: Props) {
+  const { lang } = useLang();
+  const t = useT(messages).game;
   const p = phase.phase;
   const inRound = p === 'round';
   const shownPrev = (p === 'countdown' || p === 'loading') && view.previous_reveal;
@@ -39,10 +44,10 @@ export default function GameScreen({ view, phase, remaining, share, serverNow, m
         <section className={`card ${styles.head} ${inRound ? styles.headLive : ''}`} aria-labelledby="bt-round-t">
           <div className={styles.headText}>
             <h2 className={styles.roundTitle} id="bt-round-t">
-              {roundLabel(view)}
+              {roundLabel(lang, view)}
             </h2>
             <p className={`${styles.phase} ${inRound ? styles.phaseLive : ''}`} aria-live="polite">
-              {phaseLabel(p)}
+              {phaseLabel(lang, p)}
             </p>
           </div>
           <div className={styles.headClock}>
@@ -51,8 +56,8 @@ export default function GameScreen({ view, phase, remaining, share, serverNow, m
               share={share}
               size={inRound ? 'big' : 'small'}
               hurry={inRound}
-              endText={inRound ? 'Temps écoulé.' : undefined}
-              label={inRound ? 'Temps restant pour répondre' : 'Temps avant la suite'}
+              endText={inRound ? t.timeUp : undefined}
+              label={inRound ? t.answerTime : t.nextTime}
             />
           </div>
           {view.can_control && (
@@ -68,21 +73,21 @@ export default function GameScreen({ view, phase, remaining, share, serverNow, m
 
         <section className={`card ${styles.play}`} aria-labelledby="bt-play-t">
           <h2 className="card-title" id="bt-play-t">
-            À trouver
+            {t.toFind}
           </h2>
           {view.slots.length ? (
             <Slots slots={view.slots} reveal={p === 'reveal'} />
           ) : (
-            <p className="empty">{p === 'loading' ? 'L’extrait se prépare…' : 'Les éléments apparaîtront au début de la manche.'}</p>
+            <p className="empty">{p === 'loading' ? t.clipLoading : t.itemsLater}</p>
           )}
           {view.me ? (
             <GuessInput phase={p} round={view.round} slots={view.slots} denied={denied} onAnswered={poke} />
           ) : (
-            <p className={styles.spectator}>Tu regardes la partie : inscris-toi pour répondre.</p>
+            <p className={styles.spectator}>{t.spectator}</p>
           )}
         </section>
 
-        {!view.me && <JoinCard suggested={view.suggested_name} mode="join" denied={denied} onDone={poke} />}
+        {!view.me && <JoinCard suggested={shownName(lang, view.suggested_name)} mode="join" denied={denied} onDone={poke} />}
       </div>
       <div className={styles.side}>
         <Scoreboard players={view.players} motion={motion} showRound />
