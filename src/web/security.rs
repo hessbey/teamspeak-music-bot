@@ -123,7 +123,7 @@ pub(super) fn caller(st: &AppState, headers: &HeaderMap) -> Result<Caller, WebEr
 		};
 	}
 	let cfg = st.cfg.read().unwrap().clone();
-	Ok(Caller::new(&session, presence.as_ref(), &view, &cfg.bot))
+	Ok(Caller::new(&session, presence.as_ref(), &view, &cfg.bot, lang_of(st, headers)))
 }
 
 /// `caller()`, then a check of the right required by the route (fast answer: the bot re-checks).

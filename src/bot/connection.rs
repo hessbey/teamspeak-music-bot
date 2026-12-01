@@ -33,18 +33,33 @@ pub(super) fn client_uid(con: &Connection, id: ClientId) -> Option<String> {
 }
 
 /// The recipient of a code has left (or their client id has been reassigned).
-pub(super) fn recipient_gone() -> WebError {
-	WebError::new(axum::http::StatusCode::NOT_FOUND, "not_found", "Cette personne vient de se déconnecter.")
+pub(super) fn recipient_gone(l: Lang) -> WebError {
+	WebError::new(
+		axum::http::StatusCode::NOT_FOUND,
+		"not_found",
+		tr!(l, en: "This person just disconnected.", fr: "Cette personne vient de se déconnecter."),
+	)
 }
 
 /// TeamSpeak did not confirm that a code was sent in time (or the session was lost).
-pub(super) fn private_unconfirmed() -> WebError {
-	WebError::new(axum::http::StatusCode::SERVICE_UNAVAILABLE, "bot_offline", "Le bot n'a pas pu envoyer le code.")
+pub(super) fn private_unconfirmed(l: Lang) -> WebError {
+	WebError::new(
+		axum::http::StatusCode::SERVICE_UNAVAILABLE,
+		"bot_offline",
+		tr!(l, en: "The bot could not send the code.", fr: "Le bot n'a pas pu envoyer le code."),
+	)
 }
 
 /// TeamSpeak rejected a private message.
-pub(super) fn send_failed(e: impl std::fmt::Display) -> WebError {
-	WebError::new(axum::http::StatusCode::BAD_GATEWAY, "send_failed", format!("TeamSpeak a refusé le message : {}", e))
+pub(super) fn send_failed(e: impl std::fmt::Display, l: Lang) -> WebError {
+	WebError::new(
+		axum::http::StatusCode::BAD_GATEWAY,
+		"send_failed",
+		tr!(l,
+			en: format!("TeamSpeak rejected the message: {}", e),
+			fr: format!("TeamSpeak a refusé le message : {}", e),
+		),
+	)
 }
 
 /// Leaves the server and waits (at most `wait`) for the departure to be confirmed. During a

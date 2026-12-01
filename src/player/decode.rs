@@ -58,15 +58,16 @@ pub(super) async fn decode_resume(
 	tx: mpsc::Sender<Frame>,
 	notice_tx: &mpsc::UnboundedSender<Notice>,
 	stream_id: u64,
+	lang: Lang,
 ) -> Result<u64, String> {
 	let cut = (start > 0).then_some(Cut::Resume { start });
 	let target = resume_target(resolved.as_deref(), &info.source);
 	// 1. HTTP seeking on the direct link; if that yields nothing, cut after decoding.
 	if let Some(url) = target.as_deref().filter(|u| wants_seek(start, u)) {
-		match resolve::direct_url(tools, url).await {
+		match resolve::direct_url(tools, url, lang).await {
 			Ok(direct_url) => {
 				let opts = PlayOpts { cut: Some(Cut::Seek { start, direct_url }), ..PlayOpts::default() };
-				match play_url(url, &info.title, tools, normalize, &tx, &opts, notice_tx).await {
+				match play_url(url, &info.title, tools, normalize, &tx, &opts, notice_tx, lang).await {
 					Ok(frames) => return Ok(frames),
 					Err(e) => tracing::debug!("Resume by seeking failed ({}), cutting after decoding", e),
 				}
@@ -77,16 +78,18 @@ pub(super) async fn decode_resume(
 	// 2. Link already played (a searched track might land on another video).
 	if let Some(url) = &resolved {
 		let opts = PlayOpts { cut: cut.clone(), ..PlayOpts::default() };
-		match play_url(url, &info.title, tools, normalize, &tx, &opts, notice_tx).await {
+		match play_url(url, &info.title, tools, normalize, &tx, &opts, notice_tx, lang).await {
 			Ok(frames) => return Ok(frames),
 			Err(e) => tracing::warn!("Could not resume \"{}\" from the already played link: {}", info.title, e),
 		}
 	}
 	// 3. Original source, with the usual SoundCloud fallback.
-	decode(info, tools, normalize, tx, cut, notice_tx, stream_id).await
+	decode(info, tools, normalize, tx, cut, notice_tx, stream_id, lang).await
 }
 
-/// Plays a track and sends the PCM frames into `tx`. Returns the number of frames.
+/// Plays a track and sends the PCM frames into `tx`. Returns the number of frames, or the reason
+/// of the failure in `lang` (the bot language).
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn decode(
 	info: TrackInfo,
 	tools: &ToolsConfig,
@@ -95,6 +98,7 @@ pub(super) async fn decode(
 	cut: Option<Cut>,
 	notice_tx: &mpsc::UnboundedSender<Notice>,
 	stream_id: u64,
+	lang: Lang,
 ) -> Result<u64, String> {
 	let opts = PlayOpts { cut, ..PlayOpts::default() };
 	let query = match &info.source {
@@ -107,14 +111,14 @@ pub(super) async fn decode(
 	if direct_other_site || !tools.soundcloud_fallback || !resolve::youtube_blocked() {
 		let url = match &info.source {
 			Source::Url(u) => Ok(u.clone()),
-			Source::Search { query, duration, isrc } => resolve::find_track(tools, query, *duration, isrc.as_deref()).await,
+			Source::Search { query, duration, isrc } => resolve::find_track(tools, query, *duration, isrc.as_deref(), lang).await,
 		};
 		let err = match url {
 			Ok(url) => {
 				if matches!(info.source, Source::Search { .. }) {
 					let _ = notice_tx.send(Notice::Resolved { stream_id, url: url.clone() });
 				}
-				match play_url(&url, &info.title, tools, normalize, &tx, &opts, notice_tx).await {
+				match play_url(&url, &info.title, tools, normalize, &tx, &opts, notice_tx, lang).await {
 					Ok(frames) => return Ok(frames),
 					Err(e) => e,
 				}
@@ -132,16 +136,21 @@ pub(super) async fn decode(
 
 	// 2. YouTube blocks the server: same track searched on SoundCloud.
 	let sc_query = resolve::soundcloud_query(&query);
-	let url = resolve::search_best(tools, "scsearch5", &sc_query, info.duration)
-		.await
-		.map_err(|e| format!("YouTube bloque le serveur et SoundCloud n'a rien donné ({})", e))?;
+	let url = resolve::search_best(tools, "scsearch5", &sc_query, info.duration).await.map_err(|e| {
+		tr!(lang,
+			en: format!("YouTube blocks the server and SoundCloud found nothing ({})", e),
+			fr: format!("YouTube bloque le serveur et SoundCloud n'a rien donné ({})", e),
+		)
+	})?;
 	tracing::info!("\"{}\" played via SoundCloud", info.title);
 	let _ = notice_tx.send(Notice::Resolved { stream_id, url: url.clone() });
-	play_url(&url, &info.title, tools, normalize, &tx, &opts, notice_tx).await
+	play_url(&url, &info.title, tools, normalize, &tx, &opts, notice_tx, lang).await
 }
 
 /// Plays a link with yt-dlp + ffmpeg (or ffmpeg alone on a direct link, `Cut::Seek`) and sends
-/// the PCM frames into `tx`. Returns the number of frames.
+/// the PCM frames into `tx`. Returns the number of frames, or the reason of the failure in
+/// `lang`.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn play_url(
 	url: &str,
 	title: &str,
@@ -150,6 +159,7 @@ pub(super) async fn play_url(
 	tx: &mpsc::Sender<Frame>,
 	opts: &PlayOpts,
 	notice_tx: &mpsc::UnboundedSender<Notice>,
+	lang: Lang,
 ) -> Result<u64, String> {
 	if opts.quiet {
 		tracing::debug!("Playing \"{}\" ({})", title, url);
@@ -235,9 +245,10 @@ pub(super) async fn play_url(
 		let msg = if failed_yt && !yt_msg.trim().is_empty() {
 			resolve::ytdlp_error(&yt_msg)
 		} else if !ff_msg.trim().is_empty() {
-			format!("ffmpeg : {}", crate::text::truncate(ff_msg.lines().last().unwrap_or("").trim(), 300))
+			let detail = crate::text::truncate(ff_msg.lines().last().unwrap_or("").trim(), 300);
+			tr!(lang, en: format!("ffmpeg: {}", detail), fr: format!("ffmpeg : {}", detail))
 		} else {
-			"aucun son reçu.".to_string()
+			tr!(lang, en: "no sound received.", fr: "aucun son reçu.").to_string()
 		};
 		return Err(msg);
 	}

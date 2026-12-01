@@ -52,12 +52,12 @@ struct ImportPlace<'a> {
 }
 
 /// Takes an import slot for `by`: members never block administrators.
-fn import_place<'a>(st: &'a AppState, by: &Editor) -> Result<ImportPlace<'a>, WebError> {
+fn import_place<'a>(st: &'a AppState, by: &Editor, l: Lang) -> Result<ImportPlace<'a>, WebError> {
 	let busy = |msg: &str| WebError::new(StatusCode::TOO_MANY_REQUESTS, "import_busy", msg);
-	if let Some(ticket) = crate::library::import_guard(&st.library, by).map_err(busy)? {
+	if let Some(ticket) = crate::library::import_guard(&st.library, by, l).map_err(busy)? {
 		return Ok(ImportPlace { _member: Some(ticket), _admin: None });
 	}
-	let permit = st.import_slots.try_acquire().map_err(|_| busy(crate::library::MSG_IMPORT_RUNNING))?;
+	let permit = st.import_slots.try_acquire().map_err(|_| busy(crate::library::msg_import_running(l)))?;
 	Ok(ImportPlace { _member: None, _admin: Some(permit) })
 }
 
@@ -74,20 +74,20 @@ pub(super) async fn playlists_import(State(st): State<St>, headers: HeaderMap, J
 	if urls.len() > 20 || urls.iter().any(|u| u.len() > 2000) {
 		return json_err(StatusCode::BAD_REQUEST, "20 liens maximum à la fois.");
 	}
-	if let Err(e) = crate::library::check_link_count(&by, urls.len()) {
+	if let Err(e) = crate::library::check_link_count(&by, urls.len(), me.lang) {
 		return json_err(StatusCode::BAD_REQUEST, e);
 	}
 	let canonical: Vec<String> = urls.iter().map(|u| crate::library::canonical_url(u)).collect();
 	if canonical.iter().any(|u| st.blind.lock().uses_source(u)) {
-		return web_err(WebError::blindtest_running(engine::MSG_IMPORT_LOCKED));
+		return web_err(WebError::blindtest_running(engine::msg_import_locked(me.lang)));
 	}
-	let _place = match import_place(&st, &by) {
+	let _place = match import_place(&st, &by, me.lang) {
 		Ok(p) => p,
 		Err(e) => return web_err(e),
 	};
 	let cfg = st.cfg.read().unwrap().clone();
 	let name = body.name.filter(|n| !n.trim().is_empty() && n.len() <= 300);
-	let results = crate::library::import_urls(&urls, name, &cfg, &st.http, &st.library, &by).await;
+	let results = crate::library::import_urls(&urls, name, &cfg, &st.http, &st.library, &by, me.lang).await;
 	let ok = results.iter().any(|r| r.ok);
 	Json(serde_json::json!({ "ok": ok, "results": results })).into_response()
 }
@@ -119,21 +119,21 @@ pub(super) async fn playlist_sync(
 	};
 	// Like re-importing its link: refused for a playlist used by the running game.
 	if st.blind.lock().playlist_locked(&p.id, Some(&crate::library::canonical_url(&p.source_url))) {
-		return web_err(WebError::blindtest_running(engine::MSG_IMPORT_LOCKED));
+		return web_err(WebError::blindtest_running(engine::msg_import_locked(me.lang)));
 	}
-	let _place = match import_place(&st, &Editor::from(&me)) {
+	let _place = match import_place(&st, &Editor::from(&me), me.lang) {
 		Ok(p) => p,
 		Err(e) => return web_err(e),
 	};
 	let cfg = st.cfg.read().unwrap().clone();
-	match crate::library::sync(&id, &cfg, &st.http, &st.library).await {
+	match crate::library::sync(&id, &cfg, &st.http, &st.library, me.lang).await {
 		Ok(r) => {
 			let s = r.playlist.seen_by(me.uid());
 			let message = format!(
 				"« {} » mise à jour : {} titres.{}",
 				s.name,
 				s.count,
-				crate::library::incomplete_note(r.truncated, r.partial)
+				crate::library::incomplete_note(r.truncated, r.partial, me.lang)
 			);
 			Json(serde_json::json!({
 				"ok": true, "message": message, "truncated": r.truncated, "partial": r.partial, "playlist": s
@@ -161,7 +161,7 @@ pub(super) async fn playlist_rename(
 	if body.name.len() > 300 {
 		return json_err(StatusCode::BAD_REQUEST, "Requête invalide.");
 	}
-	match st.library.rename(&id, &body.name) {
+	match st.library.rename(&id, &body.name, lang_of(&st, &headers)) {
 		Ok(s) => json_ok(format!("Renommée en « {} ».", s.name)),
 		Err(e) => json_err(StatusCode::BAD_REQUEST, e),
 	}
@@ -178,7 +178,7 @@ pub(super) async fn playlist_delete(
 	if st.blind.lock().playlist_locked(&id, None) {
 		return web_err(WebError::blindtest_running(MSG_PLAYLIST_LOCKED));
 	}
-	match st.library.delete(&id) {
+	match st.library.delete(&id, lang_of(&st, &headers)) {
 		Ok(name) => json_ok(format!("« {} » supprimée.", name)),
 		Err(e) => json_err(StatusCode::BAD_REQUEST, e),
 	}
@@ -206,10 +206,10 @@ pub(super) async fn playlist_play(
 		return json_err(StatusCode::NOT_FOUND, "Playlist introuvable.");
 	};
 	if blind_running(&st) {
-		return running_error();
+		return running_error(lang_of(&st, &headers));
 	}
 	let cmd = WebCmd::PlayTracks { name: p.name, tracks: p.tracks, mode: body.mode, shuffle: body.shuffle };
-	match send_to_bot(&st, cmd, Requester::from(&me)).await {
+	match send_to_bot(&st, cmd, Requester::from(&me), lang_of(&st, &headers)).await {
 		Ok(m) => json_ok(m),
 		Err(e) => web_err(e),
 	}
@@ -234,9 +234,9 @@ pub(super) async fn playlist_from_queue(
 	}
 	// The queue is set aside during the game.
 	if blind_running(&st) {
-		return running_error();
+		return running_error(lang_of(&st, &headers));
 	}
-	match send_to_bot(&st, WebCmd::SaveQueue(body.name), Requester::from(&me)).await {
+	match send_to_bot(&st, WebCmd::SaveQueue(body.name), Requester::from(&me), lang_of(&st, &headers)).await {
 		Ok(m) => json_ok(m),
 		Err(e) => web_err(e),
 	}

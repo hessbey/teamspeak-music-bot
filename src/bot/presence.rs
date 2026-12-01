@@ -252,15 +252,15 @@ pub(super) fn bot_channel_name(state: &tsclientlib::data::Connection) -> String 
 
 /// Channel rule for a dashboard request: at least one client of this identity must be in the
 /// bot's channel. A password session (`uid == None`) is exempt.
-pub(super) fn require_channel(by: &Requester, live: Option<&Live>) -> std::result::Result<(), WebError> {
+pub(super) fn require_channel(by: &Requester, live: Option<&Live>, l: Lang) -> std::result::Result<(), WebError> {
 	if by.uid.is_none() {
 		return Ok(());
 	}
-	let live = live.ok_or_else(WebError::bot_offline)?;
+	let live = live.ok_or_else(|| WebError::bot_offline(l))?;
 	if live.requester_channels.contains(&live.channel) {
 		Ok(())
 	} else {
-		Err(WebError::not_in_channel(&live.channel_name))
+		Err(WebError::not_in_channel(&live.channel_name, l))
 	}
 }
 

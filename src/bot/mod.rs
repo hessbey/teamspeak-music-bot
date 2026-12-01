@@ -22,11 +22,11 @@ use tsclientlib::{
 	ChannelId, ClientId, Connection, DisconnectOptions, Identity, MessageHandle, MessageTarget, Reason, StreamItem,
 };
 
-use crate::access::{MSG_ADMIN_ONLY, MSG_OWNER_ONLY, MSG_OWN_CHANNEL};
 use crate::blindtest::engine::{self as blind, Actor, Brief, Effect, Engine as BlindEngine, Launcher, TickInput};
 use crate::blindtest::prepare;
 use crate::blindtest::store::Store;
 use crate::config::Config;
+use crate::i18n::Lang;
 use crate::identity;
 use crate::login::{self, Login, TsRefusal};
 use crate::player::{Announcement, Enqueued, ExcerptEvent, LoopMode, Player, SeekError};
@@ -129,8 +129,8 @@ pub struct Bot {
 	warned_mute: bool,
 	/// Messages waiting to be sent (spaced out so as not to trigger the anti-flood protection).
 	outbox: VecDeque<Outgoing>,
-	/// Login codes sent, awaiting TeamSpeak's confirmation.
-	pending_private: HashMap<MessageHandle, (WebReply, Instant)>,
+	/// Login codes sent, awaiting TeamSpeak's confirmation (with the language of the request).
+	pending_private: HashMap<MessageHandle, (WebReply, Instant, Lang)>,
 	/// When the client list became reliable (connection or end of reconnection).
 	connected_at: Option<Instant>,
 	/// Code login to the dashboard (shared with the web server).
@@ -203,6 +203,9 @@ impl Bot {
 		let (notice_tx, notice_rx) = mpsc::unbounded_channel();
 		let (internal_tx, internal_rx) = mpsc::unbounded_channel();
 		let mut player = Player::new(cfg.audio.clone(), cfg.resolved_tools(), notice_tx)?;
+		player.set_lang(cfg.lang());
+		let mut blind = BlindEngine::default();
+		blind.set_lang(cfg.lang());
 		if let Some(v) = layer.volume {
 			player.set_volume(v);
 		}
@@ -262,11 +265,17 @@ impl Bot {
 			home_channel: None,
 			away: false,
 			away_changed: Instant::now(),
-			blind: Arc::new(parking_lot::Mutex::new(BlindEngine::default())),
+			blind: Arc::new(parking_lot::Mutex::new(blind)),
 			blind_store,
 			blind_tmp,
 			blind_events: Vec::new(),
 		})
+	}
+
+	/// Language of the chat replies and announcements (and of everything the bot pushes on its
+	/// own); dashboard replies use the language of the request instead (`WebRequest::lang`).
+	pub(crate) fn lang(&self) -> Lang {
+		self.cfg.lang()
 	}
 
 	pub fn shutdown_sender(&self) -> mpsc::UnboundedSender<Internal> {
@@ -345,7 +354,7 @@ impl Bot {
 			self.connected_at = None;
 			self.expire_private(true);
 			// Game in progress: stopped, the set-aside queue will resume on reconnection.
-			let fx = self.blind.lock().abort(blind::MSG_DISCONNECTED, Instant::now(), now_ms());
+			let fx = self.blind.lock().abort(blind::msg_disconnected(self.lang()), Instant::now(), now_ms());
 			self.blind_effects(None, fx, false);
 			// The dashboard sees the bot offline right away, even if the next attempt starts at once
 			// (settings change): the client list of the old session must no longer be used to judge who
@@ -410,7 +419,7 @@ impl Bot {
 			Internal::Resolved { requester, notify, front, result, .. } => {
 				self.pending = self.pending.saturating_sub(1);
 				if let Ok(res) = result {
-					self.add_tracks(res, &requester, notify, front);
+					self.add_tracks(res, &requester, notify, front, self.lang());
 				}
 				None
 			}
@@ -657,10 +666,10 @@ impl Bot {
 							if let Some(w) = self.mute_watch.take_warning() {
 								tracing::warn!("{}", w);
 							}
-						} else if let Some((tx, _)) = self.pending_private.remove(&handle) {
+						} else if let Some((tx, _, l)) = self.pending_private.remove(&handle) {
 							let _ = tx.send(match result {
-								Ok(()) => Ok("Code envoyé.".into()),
-								Err(e) => Err(send_failed(e)),
+								Ok(()) => Ok(tr!(l, en: "Code sent.", fr: "Code envoyé.").into()),
+								Err(e) => Err(send_failed(e, l)),
 							});
 						} else if let Some((reply, what)) = self.pending_cmds.remove(&handle) {
 							if let Err(e) = result {
@@ -692,8 +701,8 @@ impl Bot {
 					leave(&mut con, bye, Duration::from_secs(3)).await;
 					return Ok(SessionEnd::Shutdown);
 				}
-				Ev::Internal(Internal::Web(WebRequest { cmd: WebCmd::SendPrivate { clid, uid, text }, .. }, tx)) => {
-					self.send_private(&mut con, clid, &uid, &text, tx)
+				Ev::Internal(Internal::Web(WebRequest { cmd: WebCmd::SendPrivate { clid, uid, text }, lang, .. }, tx)) => {
+					self.send_private(&mut con, clid, &uid, &text, tx, lang)
 				}
 				Ev::Internal(Internal::Web(req, tx)) => {
 					let r = self.handle_web(req, Some(&mut con));
@@ -736,7 +745,7 @@ impl Bot {
 						Err(e) => {
 							self.say(&mut con, reply, &format!("[color=red]Erreur :[/color] {}", e));
 						}
-						Ok(res) => match self.add_tracks(res, &requester, notify, front) {
+						Ok(res) => match self.add_tracks(res, &requester, notify, front, self.lang()) {
 							Some(msg) => {
 								self.say(&mut con, reply, &msg);
 							}

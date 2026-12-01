@@ -14,6 +14,7 @@ use super::answer::{self, Kind, Target};
 use super::prepare::Prepared;
 use super::score;
 use super::store::{GameRecord, RecordPlayer, RecordTrack};
+use crate::i18n::Lang;
 use crate::player::{ExcerptEvent, ExcerptSpec};
 use crate::resolve::TrackInfo;
 use crate::text::{escape, fold};
@@ -68,14 +69,44 @@ const MAX_NAME_CHARS: usize = 24;
 /// Audio frames per second.
 const FRAMES_PER_SEC: u64 = 50;
 
-pub const MSG_RUNNING: &str = "Blind test en cours : réessaie à la fin de la partie.";
-pub const MSG_ALREADY: &str = "Un blind test est déjà en cours.";
-pub const MSG_NO_LYRICS: &str = "Pas de paroles pendant un blind test.";
-pub const MSG_NO_GAME: &str = "Aucune partie de blind test en cours.";
-pub const MSG_DISCONNECTED: &str = "Le bot a été déconnecté de TeamSpeak.";
-pub const MSG_IMPORT_LOCKED: &str = "Cette playlist est utilisée par le blind test en cours : réessaie à la fin de la partie.";
+pub fn msg_running(l: Lang) -> &'static str {
+	tr!(l,
+		en: "A blind test is running: try again after the game.",
+		fr: "Blind test en cours : réessaie à la fin de la partie.",
+	)
+}
+
+pub fn msg_already(l: Lang) -> &'static str {
+	tr!(l, en: "A blind test is already running.", fr: "Un blind test est déjà en cours.")
+}
+
+pub fn msg_no_lyrics(l: Lang) -> &'static str {
+	tr!(l, en: "No lyrics during a blind test.", fr: "Pas de paroles pendant un blind test.")
+}
+
+pub fn msg_no_game(l: Lang) -> &'static str {
+	tr!(l, en: "No blind test game is running.", fr: "Aucune partie de blind test en cours.")
+}
+
+pub fn msg_disconnected(l: Lang) -> &'static str {
+	tr!(l, en: "The bot was disconnected from TeamSpeak.", fr: "Le bot a été déconnecté de TeamSpeak.")
+}
+
+pub fn msg_import_locked(l: Lang) -> &'static str {
+	tr!(l,
+		en: "This playlist is used by the running blind test: try again after the game.",
+		fr: "Cette playlist est utilisée par le blind test en cours : réessaie à la fin de la partie.",
+	)
+}
+
 const MSG_NAME_TAKEN: &str = "Ce pseudo est déjà pris dans la partie.";
-pub const MSG_NAME_OTHER: &str = "Ce pseudo est celui de quelqu'un d'autre sur le serveur.";
+
+pub fn msg_name_other(l: Lang) -> &'static str {
+	tr!(l,
+		en: "This nickname belongs to someone else on the server.",
+		fr: "Ce pseudo est celui de quelqu'un d'autre sur le serveur.",
+	)
+}
 const MSG_LAUNCHER_GONE: &str = "Le lanceur est parti : tout joueur présent peut passer ou arrêter la partie.";
 
 /// Player: a person logged in through TeamSpeak (even on two devices), or a password
@@ -249,9 +280,17 @@ pub struct Engine {
 	next_slot: u64,
 	/// UIDs present in the bot's channel at the last tick.
 	in_channel: HashSet<String>,
+	/// Bot language: texts the engine stores or announces on its own (feed, chat, end of game).
+	/// Answers to a request use the language passed to the method instead.
+	lang: Lang,
 }
 
 impl Engine {
+	/// Sets the bot language (at startup and whenever the settings change).
+	pub fn set_lang(&mut self, l: Lang) {
+		self.lang = l;
+	}
+
 	pub fn is_running(&self) -> bool {
 		self.game.is_some()
 	}
@@ -291,9 +330,10 @@ impl Engine {
 		launcher: Launcher,
 		now: Instant,
 		wall: u64,
+		l: Lang,
 	) -> Result<(u32, Vec<Effect>), WebError> {
 		if self.game.is_some() {
-			return Err(WebError::blindtest_running(MSG_ALREADY));
+			return Err(WebError::blindtest_running(msg_already(l)));
 		}
 		if pool.len() < 3 {
 			return Err(WebError::new(
@@ -430,7 +470,7 @@ impl Engine {
 			// Audio suspended: nothing moves on; beyond 10 s, the game stops.
 			let since = *g.disconnected_since.get_or_insert(now);
 			if now.saturating_duration_since(since) > DISCONNECT_LIMIT {
-				g.end(true, Some(MSG_DISCONNECTED.into()));
+				g.end(true, Some(msg_disconnected(self.lang).into()));
 			}
 		} else {
 			if let Some(since) = g.disconnected_since.take() {
@@ -574,9 +614,17 @@ impl Engine {
 
 	/// Registration (or nickname change before the first round). `others`: folded nicknames of
 	/// the other people connected to the TeamSpeak server.
-	pub fn join(&mut self, key: &PlayerKey, name: &str, others: &[String], now: Instant, wall: u64) -> Result<String, WebError> {
-		let g = self.game.as_mut().ok_or_else(no_game)?;
-		let name = clean_player_name(name)?;
+	pub fn join(
+		&mut self,
+		key: &PlayerKey,
+		name: &str,
+		others: &[String],
+		now: Instant,
+		wall: u64,
+		l: Lang,
+	) -> Result<String, WebError> {
+		let g = self.game.as_mut().ok_or_else(|| no_game(l))?;
+		let name = clean_player_name(name, l)?;
 		let folded = fold(&name);
 		let me = g.player_index(key);
 		if let Some(i) = me {
@@ -597,7 +645,7 @@ impl Engine {
 			return Err(name_taken(MSG_NAME_TAKEN));
 		}
 		if others.contains(&folded) {
-			return Err(name_taken(MSG_NAME_OTHER));
+			return Err(name_taken(msg_name_other(l)));
 		}
 		match me {
 			Some(i) => {
@@ -629,9 +677,9 @@ impl Engine {
 	}
 
 	/// A player's guess, received at `received` (measured before taking the lock).
-	pub fn guess(&mut self, key: &PlayerKey, text: &str, received: Instant, wall: u64) -> Result<GuessResult, WebError> {
+	pub fn guess(&mut self, key: &PlayerKey, text: &str, received: Instant, wall: u64, l: Lang) -> Result<GuessResult, WebError> {
 		let in_channel = &self.in_channel;
-		let g = self.game.as_mut().ok_or_else(no_game)?;
+		let g = self.game.as_mut().ok_or_else(|| no_game(l))?;
 		let pi = g
 			.player_index(key)
 			.ok_or_else(|| WebError::new(StatusCode::FORBIDDEN, "not_player", "Rejoins la partie pour répondre."))?;
@@ -714,9 +762,16 @@ impl Engine {
 	/// "Passer" (skip): lobby → start; round → reveal; reveal → next round; loading → next
 	/// candidate. If the game has already left the phase targeted by `at`, the click is refused
 	/// (409 `phase_changed`): it must not skip the following phase.
-	pub fn skip(&mut self, actor: &Actor, at: &SkipAt, now: Instant, wall: u64) -> Result<(String, Vec<Effect>), WebError> {
+	pub fn skip(
+		&mut self,
+		actor: &Actor,
+		at: &SkipAt,
+		now: Instant,
+		wall: u64,
+		l: Lang,
+	) -> Result<(String, Vec<Effect>), WebError> {
 		let Engine { game, next_slot, in_channel, .. } = self;
-		let g = game.as_mut().ok_or_else(no_game)?;
+		let g = game.as_mut().ok_or_else(|| no_game(l))?;
 		let mut cx = Ctx { now, wall, in_channel, next_slot, fx: Vec::new() };
 		if !g.may_control(&actor.key, actor.is_admin, actor.is_owner, now, cx.in_channel) {
 			return Err(WebError::forbidden("Seuls le lanceur et les administrateurs du bot peuvent passer la manche."));
@@ -778,8 +833,8 @@ impl Engine {
 	}
 
 	/// Stop requested from the dashboard.
-	pub fn stop(&mut self, actor: &Actor, now: Instant, wall: u64) -> Result<Vec<Effect>, WebError> {
-		let g = self.game.as_ref().ok_or_else(no_game)?;
+	pub fn stop(&mut self, actor: &Actor, now: Instant, wall: u64, l: Lang) -> Result<Vec<Effect>, WebError> {
+		let g = self.game.as_ref().ok_or_else(|| no_game(l))?;
 		if !g.may_control(&actor.key, actor.is_admin, actor.is_owner, now, &self.in_channel) {
 			return Err(WebError::forbidden("Seuls le lanceur et les administrateurs du bot peuvent arrêter la partie."));
 		}
@@ -788,7 +843,7 @@ impl Engine {
 	}
 
 	/// Game state for `v`. Polling counts as a sign of presence.
-	pub fn poll(&mut self, v: &Viewer, now: Instant, wall: u64) -> View {
+	pub fn poll(&mut self, v: &Viewer, now: Instant, wall: u64, _l: Lang) -> View {
 		if let Some(g) = self.game.as_mut() {
 			if let Some(i) = g.player_index(&v.key) {
 				g.players[i].last_seen = now;

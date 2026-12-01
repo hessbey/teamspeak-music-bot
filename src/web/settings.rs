@@ -29,7 +29,7 @@ pub(super) async fn config_post(
 	// An administrator logged in through TeamSpeak cannot remove themselves from the list by mistake
 	// (the bot checks again).
 	if let Some(uid) = me.uid() {
-		if let Err(e) = access::check_keeps_self(uid, &edit.bot.admins) {
+		if let Err(e) = access::check_keeps_self(uid, &edit.bot.admins, me.lang) {
 			return web_err(e);
 		}
 	}
@@ -44,7 +44,7 @@ pub(super) async fn config_post(
 			format!("Ton adresse ({}) ne ferait plus partie des réseaux autorisés : tu perdrais l'accès au tableau de bord.", ip),
 		);
 	}
-	match send_to_bot(&st, WebCmd::ApplyConfig(Box::new(edit)), Requester::from(&me)).await {
+	match send_to_bot(&st, WebCmd::ApplyConfig(Box::new(edit)), Requester::from(&me), lang_of(&st, &headers)).await {
 		Ok(msg) => {
 			tracing::info!("Dashboard: settings changed by '{}' from {}", me.name, ip);
 			json_ok(msg)
@@ -111,7 +111,7 @@ pub(super) async fn password_post(
 	let Ok(hash) = tokio::task::spawn_blocking(move || auth::hash_password(&new)).await else {
 		return json_err(StatusCode::INTERNAL_SERVER_ERROR, "Erreur interne.");
 	};
-	if let Err(e) = send_to_bot(&st, WebCmd::SetPasswordHash(hash.clone()), Requester::from(&me)).await {
+	if let Err(e) = send_to_bot(&st, WebCmd::SetPasswordHash(hash.clone()), Requester::from(&me), lang_of(&st, &headers)).await {
 		return web_err(e);
 	}
 	let _ = std::fs::remove_file(&st.initial_file);

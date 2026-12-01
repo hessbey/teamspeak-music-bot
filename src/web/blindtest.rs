@@ -10,8 +10,8 @@ pub(super) fn blind_running(st: &AppState) -> bool {
 	st.blind.lock().is_running()
 }
 
-pub(super) fn running_error() -> Response {
-	web_err(WebError::blindtest_running(engine::MSG_RUNNING))
+pub(super) fn running_error(l: Lang) -> Response {
+	web_err(WebError::blindtest_running(engine::msg_running(l)))
 }
 
 /// Player: the TeamSpeak identity, or the password session.
@@ -46,7 +46,7 @@ pub(super) async fn blind_get(State(st): State<St>, headers: HeaderMap) -> Respo
 		is_owner: me.is_owner(),
 		suggested_name: suggested_name(&me),
 	};
-	let view = st.blind.lock().poll(&viewer, Instant::now(), now_ms());
+	let view = st.blind.lock().poll(&viewer, Instant::now(), now_ms(), me.lang);
 	Json(view).into_response()
 }
 
@@ -129,13 +129,13 @@ pub(super) async fn blind_start(State(st): State<St>, headers: HeaderMap, JsonBo
 		Ok(s) => s,
 		Err(msg) => return invalid(msg),
 	};
-	let name = match engine::clean_player_name(body.name.as_deref().unwrap_or(&suggested_name(&me))) {
+	let name = match engine::clean_player_name(body.name.as_deref().unwrap_or(&suggested_name(&me)), me.lang) {
 		Ok(n) => n,
 		Err(e) => return web_err(e),
 	};
 	let uid = me.ts.as_ref().map(|t| t.uid.as_str());
 	if other_names(&st, uid).contains(&crate::text::fold(&name)) {
-		return json_err_code(StatusCode::CONFLICT, "name_taken", engine::MSG_NAME_OTHER);
+		return json_err_code(StatusCode::CONFLICT, "name_taken", engine::msg_name_other(me.lang));
 	}
 	let mut playlists = Vec::new();
 	for id in &ids {
@@ -153,13 +153,13 @@ pub(super) async fn blind_start(State(st): State<St>, headers: HeaderMap, JsonBo
 		return invalid("Il faut au moins 3 titres différents dans les playlists choisies.");
 	}
 	if blind_running(&st) {
-		return web_err(WebError::blindtest_running(engine::MSG_ALREADY));
+		return web_err(WebError::blindtest_running(engine::msg_already(me.lang)));
 	}
 	if st.snapshot.read().unwrap().listeners == Some(0) {
 		return json_err_code(StatusCode::CONFLICT, "channel_empty", "Personne n'écoute dans le canal du bot.");
 	}
 	let cmd = WebCmd::BlindStart { settings, pool, key: player_key(&me), name };
-	match send_to_bot(&st, cmd, Requester::from(&me)).await {
+	match send_to_bot(&st, cmd, Requester::from(&me), lang_of(&st, &headers)).await {
 		Ok(m) => json_ok(m),
 		Err(e) => web_err(e),
 	}
@@ -176,7 +176,7 @@ pub(super) async fn blind_join(State(st): State<St>, headers: HeaderMap, JsonBod
 		Err(e) => return web_err(e),
 	};
 	let others = other_names(&st, me.ts.as_ref().map(|t| t.uid.as_str()));
-	let r = st.blind.lock().join(&player_key(&me), &body.name, &others, Instant::now(), now_ms());
+	let r = st.blind.lock().join(&player_key(&me), &body.name, &others, Instant::now(), now_ms(), me.lang);
 	match r {
 		Ok(m) => json_ok(m),
 		Err(e) => web_err(e),
@@ -195,7 +195,7 @@ pub(super) async fn blind_guess(State(st): State<St>, headers: HeaderMap, JsonBo
 		Ok(c) => c,
 		Err(e) => return web_err(e),
 	};
-	let r = st.blind.lock().guess(&player_key(&me), &body.text, received, now_ms());
+	let r = st.blind.lock().guess(&player_key(&me), &body.text, received, now_ms(), me.lang);
 	match r {
 		Ok(g) => Json(g).into_response(),
 		Err(e) => web_err(e),
@@ -226,10 +226,10 @@ pub(super) async fn blind_skip(State(st): State<St>, headers: HeaderMap, body: a
 		}
 	};
 	if !blind_running(&st) {
-		return json_err_code(StatusCode::CONFLICT, "no_game", engine::MSG_NO_GAME);
+		return json_err_code(StatusCode::CONFLICT, "no_game", engine::msg_no_game(me.lang));
 	}
 	let cmd = WebCmd::BlindSkip { key: player_key(&me), name: me.name.clone(), round: body.round, phase: body.phase };
-	match send_to_bot(&st, cmd, Requester::from(&me)).await {
+	match send_to_bot(&st, cmd, Requester::from(&me), lang_of(&st, &headers)).await {
 		Ok(m) => json_ok(m),
 		Err(e) => web_err(e),
 	}
@@ -241,9 +241,16 @@ pub(super) async fn blind_stop(State(st): State<St>, headers: HeaderMap) -> Resp
 		Err(e) => return web_err(e),
 	};
 	if !blind_running(&st) {
-		return json_err_code(StatusCode::CONFLICT, "no_game", engine::MSG_NO_GAME);
+		return json_err_code(StatusCode::CONFLICT, "no_game", engine::msg_no_game(me.lang));
 	}
-	match send_to_bot(&st, WebCmd::BlindStop { key: player_key(&me), name: me.name.clone() }, Requester::from(&me)).await {
+	match send_to_bot(
+		&st,
+		WebCmd::BlindStop { key: player_key(&me), name: me.name.clone() },
+		Requester::from(&me),
+		lang_of(&st, &headers),
+	)
+	.await
+	{
 		Ok(m) => json_ok(m),
 		Err(e) => web_err(e),
 	}
@@ -272,7 +279,7 @@ pub(super) async fn blind_leaderboard_reset(State(st): State<St>, headers: Heade
 		return web_err(e);
 	}
 	if blind_running(&st) {
-		return running_error();
+		return running_error(lang_of(&st, &headers));
 	}
 	let store = st.blind_store.clone();
 	match tokio::task::spawn_blocking(move || store.reset()).await {

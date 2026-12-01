@@ -90,7 +90,7 @@ pub fn split_title(display: &str) -> (Option<String>, String) {
 
 /// Looks up the lyrics of a track (displayed as "Artist - Title", or a free-text query).
 /// `duration` (seconds) helps pick the right version.
-pub async fn find(display: &str, duration: Option<u64>, http: &reqwest::Client) -> Result<Lyrics, String> {
+pub async fn find(display: &str, duration: Option<u64>, http: &reqwest::Client, _l: crate::i18n::Lang) -> Result<Lyrics, String> {
 	let (artist, title) = split_title(display);
 
 	let mut results = Vec::new();

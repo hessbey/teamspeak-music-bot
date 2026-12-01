@@ -74,12 +74,23 @@ pub(super) fn channel_refusal(channel: &str, is_admin: bool, prefix: &str) -> St
 }
 
 impl Bot {
-	/// Adds the resolved tracks. Returns the confirmation message, or `None` if a single track
-	/// started immediately (already announced by the player).
-	pub(super) fn add_tracks(&mut self, res: Resolved, requester: &str, notify: Option<Notify>, front: bool) -> Option<String> {
+	/// Adds the resolved tracks. Returns the confirmation message in `l` (the bot language for a
+	/// chat command, the request language for the dashboard), or `None` if a single track started
+	/// immediately (already announced by the player).
+	pub(super) fn add_tracks(
+		&mut self,
+		res: Resolved,
+		requester: &str,
+		notify: Option<Notify>,
+		front: bool,
+		l: Lang,
+	) -> Option<String> {
 		let room = self.cfg.bot.max_queue.saturating_sub(self.player.len());
 		if room == 0 {
-			return Some("[color=red]La file d'attente est pleine.[/color]".into());
+			return Some(
+				tr!(l, en: "[color=red]The queue is full.[/color]", fr: "[color=red]La file d'attente est pleine.[/color]")
+					.into(),
+			);
 		}
 		let total = res.tracks.len();
 		let in_part = res.read_in_part(self.cfg.bot.max_playlist);
@@ -87,7 +98,10 @@ impl Bot {
 		let queue_full = tracks.len() > room;
 		tracks.truncate(room);
 		if tracks.is_empty() {
-			return Some("[color=red]Aucun titre lisible trouvé.[/color]".into());
+			return Some(
+				tr!(l, en: "[color=red]No playable track found.[/color]", fr: "[color=red]Aucun titre lisible trouvé.[/color]")
+					.into(),
+			);
 		}
 
 		if tracks.len() == 1 && res.collection.is_none() {
@@ -95,10 +109,14 @@ impl Bot {
 				let title = escape(&info.title);
 				return match self.player.enqueue(info, requester, notify, front) {
 					Enqueued::Playing => None,
-					Enqueued::Queued(pos) => Some(format!("[b]Ajouté[/b] (position {}) : {}", pos, title)),
-					Enqueued::Stashed(pos) => {
-						Some(format!("[b]Ajouté à la file[/b] (position {}) : la lecture reprendra après le blind test.", pos))
-					}
+					Enqueued::Queued(pos) => Some(tr!(l,
+						en: format!("[b]Added[/b] (position {}): {}", pos, title),
+						fr: format!("[b]Ajouté[/b] (position {}) : {}", pos, title),
+					)),
+					Enqueued::Stashed(pos) => Some(tr!(l,
+						en: format!("[b]Added to the queue[/b] (position {}): playback will resume after the blind test.", pos),
+						fr: format!("[b]Ajouté à la file[/b] (position {}) : la lecture reprendra après le blind test.", pos),
+					)),
 				};
 			}
 		}
@@ -115,20 +133,40 @@ impl Bot {
 				self.player.enqueue(info, requester, notify.clone(), false);
 			}
 		}
+		let tracks_word = l.plural(n as u64, "track", "tracks");
 		let mut msg = match &res.collection {
-			Some(c) => format!("[b]{} titre(s) ajouté(s)[/b] depuis « {} ».", n, escape(c)),
-			None => format!("[b]{} titre(s) ajouté(s).[/b]", n),
+			Some(c) => tr!(l,
+				en: format!("[b]{} {} added[/b] from \"{}\".", n, tracks_word, escape(c)),
+				fr: format!("[b]{} titre(s) ajouté(s)[/b] depuis « {} ».", n, escape(c)),
+			),
+			None => tr!(l,
+				en: format!("[b]{} {} added.[/b]", n, tracks_word),
+				fr: format!("[b]{} titre(s) ajouté(s).[/b]", n),
+			),
 		};
 		if in_part {
-			msg.push_str(" Liste incomplète : seule une partie des titres a pu être lue.");
+			msg.push_str(tr!(l,
+				en: " Incomplete list: only part of the tracks could be read.",
+				fr: " Liste incomplète : seule une partie des titres a pu être lue.",
+			));
 		} else if res.truncated {
-			msg.push_str(&format!(" (limité à {} titres)", self.cfg.bot.max_playlist));
+			msg.push_str(&tr!(l,
+				en: format!(" (limited to {} tracks)", self.cfg.bot.max_playlist),
+				fr: format!(" (limité à {} titres)", self.cfg.bot.max_playlist),
+			));
 		}
 		if self.player.is_blind() {
-			msg.push_str(" La lecture reprendra après le blind test.");
+			msg.push_str(tr!(l,
+				en: " Playback will resume after the blind test.",
+				fr: " La lecture reprendra après le blind test.",
+			));
 		}
 		if queue_full {
-			msg.push_str(&format!(" File pleine : {} titre(s) ignoré(s).", total - n));
+			let skipped = total - n;
+			msg.push_str(&tr!(l,
+				en: format!(" Queue full: {} {} skipped.", skipped, l.plural(skipped as u64, "track", "tracks")),
+				fr: format!(" File pleine : {} titre(s) ignoré(s).", skipped),
+			));
 		}
 		Some(msg)
 	}
@@ -464,7 +502,7 @@ impl Bot {
 						tracks.shuffle(&mut rand::rng());
 					}
 					let res = Resolved { tracks, collection: Some(p.name.clone()), truncated: false };
-					if let Some(msg) = self.add_tracks(res, from_name, notify, false) {
+					if let Some(msg) = self.add_tracks(res, from_name, notify, false, self.lang()) {
 						self.say(con, reply, &msg);
 					}
 				} else {
@@ -488,11 +526,11 @@ impl Bot {
 				if urls.is_empty() {
 					self.say(con, reply, &format!("Utilisation : {}import <lien de playlist> [autres liens…]", prefix));
 				} else if locked {
-					self.say(con, reply, blind::MSG_IMPORT_LOCKED);
-				} else if let Err(e) = crate::library::check_link_count(&by, urls.len()) {
+					self.say(con, reply, blind::msg_import_locked(self.lang()));
+				} else if let Err(e) = crate::library::check_link_count(&by, urls.len(), self.lang()) {
 					self.say(con, reply, &e);
 				} else {
-					match crate::library::import_guard(&self.library, &by) {
+					match crate::library::import_guard(&self.library, &by, self.lang()) {
 						Err(msg) => {
 							self.say(con, reply, msg);
 						}
@@ -502,10 +540,11 @@ impl Bot {
 							let http = self.http.clone();
 							let lib = self.library.clone();
 							let tx = self.internal_tx.clone();
+							let l = self.lang();
 							tokio::spawn(async move {
-								let results = crate::library::import_urls(&urls, None, &cfg, &http, &lib, &by).await;
+								let results = crate::library::import_urls(&urls, None, &cfg, &http, &lib, &by, l).await;
 								drop(ticket);
-								let _ = tx.send(Internal::Say { to: reply, text: crate::library::import_message(&results) });
+								let _ = tx.send(Internal::Say { to: reply, text: crate::library::import_message(&results, l) });
 							});
 						}
 					}
@@ -527,10 +566,11 @@ impl Bot {
 					let cache = self.stats_cache.clone();
 					let busy = self.stats_busy.clone();
 					let prefix = prefix.to_string();
+					let l = self.lang();
 					tokio::spawn(async move {
 						let text = tokio::task::spawn_blocking(move || {
 							let v = crate::stats::compute(&history.load(), crate::library::now(), 30);
-							crate::stats::chat_summary(&v, &prefix)
+							crate::stats::chat_summary(&v, &prefix, l)
 						})
 						.await
 						.unwrap_or_else(|_| "Statistiques indisponibles.".into());
@@ -581,8 +621,9 @@ impl Bot {
 		let tx = self.internal_tx.clone();
 		let input = input.to_string();
 		let requester = requester.to_string();
+		let l = self.lang();
 		tokio::spawn(async move {
-			let result = resolve::resolve(&input, &cfg, &http).await;
+			let result = resolve::resolve(&input, &cfg, &http, l).await;
 			let _ = tx.send(Internal::Resolved { reply, requester, notify, front, result });
 		});
 	}
@@ -605,8 +646,9 @@ impl Bot {
 		let to = ReplyTo::Client(from);
 		let http = self.http.clone();
 		let tx = self.internal_tx.clone();
+		let l = self.lang();
 		tokio::spawn(async move {
-			let result = crate::lyrics::find(&query, duration, &http).await;
+			let result = crate::lyrics::find(&query, duration, &http, l).await;
 			let _ = tx.send(Internal::Lyrics { to, query, result });
 		});
 	}

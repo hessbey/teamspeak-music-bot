@@ -75,7 +75,7 @@ async fn body_json(res: Response) -> serde_json::Value {
 
 #[tokio::test]
 async fn error_format() {
-	let res = web_err(WebError::not_in_channel("Taverne"));
+	let res = web_err(WebError::not_in_channel("Taverne", Lang::Fr));
 	assert_eq!(res.status(), StatusCode::FORBIDDEN);
 	assert_eq!(
 		body_json(res).await,
@@ -90,11 +90,11 @@ async fn error_format() {
 	assert_eq!(body_json(res).await, serde_json::json!({ "ok": false, "error": "Rien à passer." }));
 	let e: WebError = String::from("x").into();
 	assert_eq!((e.status, e.code), (StatusCode::BAD_REQUEST, None));
-	let res = web_err(WebError::bot_unreachable());
+	let res = web_err(WebError::bot_unreachable(Lang::Fr));
 	assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
 	assert_eq!(body_json(res).await["code"], "bot_offline");
 	for (e, status, code) in [
-		(WebError::bot_offline(), StatusCode::SERVICE_UNAVAILABLE, "bot_offline"),
+		(WebError::bot_offline(Lang::Fr), StatusCode::SERVICE_UNAVAILABLE, "bot_offline"),
 		(WebError::blindtest_running("Partie en cours."), StatusCode::CONFLICT, "blindtest_running"),
 		(WebError::forbidden("Non."), StatusCode::FORBIDDEN, "forbidden"),
 	] {
@@ -190,6 +190,62 @@ fn password_rules() {
 	assert!(check_new_password(&"x".repeat(257)).is_err(), "technical limit");
 }
 
+/// The settings page moved from /reglages to /settings: the old address redirects.
+#[tokio::test]
+async fn old_settings_address_redirects() {
+	for old in ["/reglages", "/reglages/"] {
+		let res = static_file(old.parse().unwrap()).await;
+		assert_eq!(res.status(), StatusCode::PERMANENT_REDIRECT, "{}", old);
+		assert_eq!(res.headers()[header::LOCATION], "/settings");
+	}
+	let res = static_file("/reglages?x=1".parse().unwrap()).await;
+	assert_eq!(res.headers()[header::LOCATION], "/settings?x=1");
+	// Other paths are not touched.
+	assert_ne!(static_file("/reglages/x".parse().unwrap()).await.status(), StatusCode::PERMANENT_REDIRECT);
+}
+
+/// Language of a request: `Accept-Language` first, the bot language otherwise; every answer of
+/// the request uses it.
+#[tokio::test]
+async fn english_answers() {
+	use crate::i18n::tests::assert_english;
+	let (st, _rx) = test_state("lang");
+	// No header: the bot language (English by default, French once set).
+	assert_eq!(lang_of(&st, &HeaderMap::new()), Lang::En);
+	let mut c = (**st.cfg.read().unwrap()).clone();
+	c.bot.language = Some(Lang::Fr);
+	*st.cfg.write().unwrap() = Arc::new(c);
+	assert_eq!(lang_of(&st, &HeaderMap::new()), Lang::Fr);
+	assert_eq!(lang_of(&st, &headers(&[("accept-language", "en")])), Lang::En);
+	assert_eq!(lang_of(&st, &headers(&[("accept-language", "de, fr;q=0.5")])), Lang::Fr);
+	// The public login info: reason in the request language, bot language for the default.
+	let v = body_json(login_info(State(st.clone()), ReqLang(Lang::En)).await).await;
+	assert_eq!(v["reason"], "The TeamSpeak server is not set up yet.");
+	assert_eq!(v["lang"], "fr");
+	// A representative set of English answers.
+	let texts: Vec<String> = vec![
+		v["reason"].as_str().unwrap().to_string(),
+		WebError::bot_offline(Lang::En).message,
+		WebError::bot_unreachable(Lang::En).message,
+		WebError::not_in_channel("Tavern", Lang::En).message,
+		WebError::track_changed(Lang::En).message,
+		WebError::not_seekable(Lang::En).message,
+		access::msg_admin_only(Lang::En).into(),
+		access::msg_owner_only(Lang::En).into(),
+		access::msg_settings_member(Lang::En).into(),
+		access::msg_keep_self(Lang::En).into(),
+		access::msg_own_channel(Lang::En).into(),
+		access::settings_refusal(&crate::config::BotConfig::default(), "uid=", Lang::En).message,
+		engine::msg_running(Lang::En).into(),
+		engine::msg_import_locked(Lang::En).into(),
+		crate::library::msg_import_busy(Lang::En).into(),
+		crate::library::edit_refusal(None, Lang::En),
+	];
+	for t in &texts {
+		assert_english(t);
+	}
+}
+
 /// Web server state for tests (missing files: empty library and history).
 fn test_state(name: &str) -> (St, mpsc::UnboundedReceiver<Internal>) {
 	let dir = std::env::temp_dir().join(format!("tsmb-web-{}-{}", name, std::process::id()));
@@ -216,8 +272,10 @@ fn test_state(name: &str) -> (St, mpsc::UnboundedReceiver<Internal>) {
 	(st, rx)
 }
 
+/// Request of a session, from a dashboard set to French (the existing assertions check the French
+/// texts; see `english_answers` for English).
 fn cookie(tok: &str) -> HeaderMap {
-	headers(&[("cookie", &format!("{}={}", COOKIE, tok))])
+	headers(&[("cookie", &format!("{}={}", COOKIE, tok)), ("accept-language", "fr")])
 }
 
 /// Bot connected for 10 s, in channel 1 "Taverne".
@@ -288,7 +346,7 @@ async fn settings_for_listed_admins() {
 	set_admins(&st, &["autre"]);
 	let res = config_get(State(st.clone()), me(), cookie(&ts)).await;
 	assert_eq!(res.status(), StatusCode::FORBIDDEN);
-	assert_eq!(body_json(res).await["error"], access::MSG_SETTINGS_MEMBER);
+	assert_eq!(body_json(res).await["error"], access::msg_settings_member(Lang::Fr));
 
 	// Listed administrator, even outside the bot's channel: read and save.
 	set_admins(&st, &["autre", "u1"]);
@@ -300,7 +358,7 @@ async fn settings_for_listed_admins() {
 	for admins in [&["autre"][..], &[][..]] {
 		let res = post(admins).await;
 		assert_eq!(res.status(), StatusCode::FORBIDDEN);
-		assert_eq!(body_json(res).await["error"], access::MSG_KEEP_SELF);
+		assert_eq!(body_json(res).await["error"], access::msg_keep_self(Lang::Fr));
 	}
 	assert_eq!(*applied.lock(), 1);
 	// Existing safeguards still apply: no way to lock oneself out.
@@ -420,7 +478,7 @@ async fn christmas_theme() {
 	// Member: refused, nothing is sent to the bot.
 	let res = theme(&ts, true).await;
 	assert_eq!(res.status(), StatusCode::FORBIDDEN);
-	assert_eq!(body_json(res).await["error"], access::MSG_SETTINGS_MEMBER);
+	assert_eq!(body_json(res).await["error"], access::msg_settings_member(Lang::Fr));
 	// Empty list: everyone is an administrator for commands, not for the theme.
 	set_admins(&st, &[]);
 	assert_eq!(theme(&ts, true).await.status(), StatusCode::FORBIDDEN);
@@ -558,14 +616,14 @@ fn set_cookie_token(res: &Response) -> String {
 #[tokio::test]
 async fn login_info_and_names() {
 	let (st, _rx) = test_state("names");
-	let v = body_json(login_info(State(st.clone())).await).await;
+	let v = body_json(login_info(State(st.clone()), ReqLang(Lang::Fr)).await).await;
 	assert_eq!(v["ts_login"], false);
 	assert_eq!(v["reason"], "Le serveur TeamSpeak n'est pas encore configuré.");
 	*st.cfg.write().unwrap() = Arc::new(Config {
 		server: crate::config::ServerConfig { address: "ts.example".into(), ..Default::default() },
 		..Default::default()
 	});
-	let v = body_json(login_info(State(st.clone())).await).await;
+	let v = body_json(login_info(State(st.clone()), ReqLang(Lang::Fr)).await).await;
 	assert_eq!((v["ts_login"].clone(), v["reason"].clone()), (false.into(), "Le bot n'est pas connecté à TeamSpeak.".into()));
 	let names = |q: &str| {
 		let st = st.clone();
@@ -578,13 +636,13 @@ async fn login_info_and_names() {
 	assert_eq!(names("Ar").await, serde_json::json!({ "available": false, "names": [] }));
 	online(&st, vec![arthur(1), ClientInfo { clid: 8, uid: "u2".into(), name: "Le Roi Arthur".into(), channel: 2 }]);
 	st.snapshot.write().unwrap().bot_name = "Barde".into();
-	let v = body_json(login_info(State(st.clone())).await).await;
-	assert_eq!(v, serde_json::json!({ "ts_login": true, "reason": null, "bot_name": "Barde", "noel": false }));
+	let v = body_json(login_info(State(st.clone()), ReqLang(Lang::Fr)).await).await;
+	assert_eq!(v, serde_json::json!({ "ts_login": true, "reason": null, "bot_name": "Barde", "noel": false, "lang": "en" }));
 	// Christmas theme: the login screen shows it too.
 	let mut c = (**st.cfg.read().unwrap()).clone();
 	c.ui.christmas = true;
 	*st.cfg.write().unwrap() = Arc::new(c);
-	assert_eq!(body_json(login_info(State(st.clone())).await).await["noel"], true);
+	assert_eq!(body_json(login_info(State(st.clone()), ReqLang(Lang::Fr)).await).await["noel"], true);
 	assert_eq!(names("ar").await, serde_json::json!({ "available": true, "names": ["Arthur", "Le Roi Arthur"] }));
 	assert_eq!(names("a").await["names"], serde_json::json!([]));
 	// List not reliable yet right after the bot connects.
@@ -770,7 +828,7 @@ fn playlist_by(st: &AppState, url: &str, name: &str, by: Option<(&str, &str)>) -
 		Some((uid, who)) => Editor { uid: Some(uid.into()), name: who.into(), admin: true },
 		None => Editor::owner(),
 	};
-	st.library.import(url, Some(name), res, &editor).unwrap().0.id
+	st.library.import(url, Some(name), res, &editor, Lang::Fr).unwrap().0.id
 }
 
 /// Any member can add playlists, from anywhere; they can only edit their own.
@@ -804,19 +862,25 @@ async fn library_open_to_members() {
 	assert_eq!((status, v["error"].clone()), (StatusCode::BAD_REQUEST, "5 liens maximum à la fois.".into()));
 	// One import at a time per member (for instance one already started with !import).
 	let by = Editor { uid: Some("u1".into()), name: "Arthur".into(), admin: false };
-	let held = crate::library::import_guard(&st.library, &by).unwrap();
+	let held = crate::library::import_guard(&st.library, &by, Lang::Fr).unwrap();
 	let one = || JsonBody(ImportBody { urls: vec!["pas un lien".into()], name: None });
 	let (status, v) = code(playlists_import(State(st.clone()), cookie(&tok), one()).await).await;
 	assert_eq!((status, v["code"].clone()), (StatusCode::TOO_MANY_REQUESTS, "import_busy".into()));
-	assert_eq!(v["error"], crate::library::MSG_IMPORT_BUSY);
+	assert_eq!(v["error"], crate::library::msg_import_busy(Lang::Fr));
 	let res = playlist_sync(State(st.clone()), cookie(&tok), axum::extract::Path(mine.clone())).await;
 	assert_eq!(code(res).await.1["code"], "import_busy", "update from the link too");
 	drop(held);
 	// Another member's import too: one member import at a time.
-	let held =
-		crate::library::import_guard(&st.library, &Editor { uid: Some("u2".into()), name: "Perceval".into(), admin: false });
+	let held = crate::library::import_guard(
+		&st.library,
+		&Editor { uid: Some("u2".into()), name: "Perceval".into(), admin: false },
+		Lang::Fr,
+	);
 	let (status, v) = code(playlists_import(State(st.clone()), cookie(&tok), one()).await).await;
-	assert_eq!((status, v["error"].clone()), (StatusCode::TOO_MANY_REQUESTS, crate::library::MSG_IMPORT_RUNNING.into()));
+	assert_eq!(
+		(status, v["error"].clone()),
+		(StatusCode::TOO_MANY_REQUESTS, crate::library::msg_import_running(Lang::Fr).into())
+	);
 	drop(held);
 	// The administrators' slot does not block members (and vice versa).
 	let admin_slot = st.import_slots.try_acquire().unwrap();
@@ -906,7 +970,7 @@ fn track(title: &str) -> crate::resolve::TrackInfo {
 /// Playlist imported into the test library; returns its id.
 fn playlist(st: &AppState, url: &str, titles: &[&str]) -> String {
 	let res = crate::resolve::Resolved { tracks: titles.iter().map(|t| track(t)).collect(), collection: None, truncated: false };
-	st.library.import(url, Some("Années 80"), res, &Editor::owner()).unwrap().0.id
+	st.library.import(url, Some("Années 80"), res, &Editor::owner(), Lang::Fr).unwrap().0.id
 }
 
 /// The bot answers the next command successfully and hands it back to the test.
@@ -1021,7 +1085,7 @@ fn running_game(st: &AppState, id: &str, source: &str) {
 		lobby_secs: 120,
 	};
 	let launcher = engine::Launcher { key: PlayerKey::Uid("u1".into()), name: "Arthur".into() };
-	st.blind.lock().start(settings, pool, launcher, Instant::now(), now_ms()).unwrap();
+	st.blind.lock().start(settings, pool, launcher, Instant::now(), now_ms(), Lang::Fr).unwrap();
 }
 
 #[tokio::test]

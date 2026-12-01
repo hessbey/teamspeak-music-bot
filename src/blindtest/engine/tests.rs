@@ -73,8 +73,11 @@ struct T {
 impl T {
 	fn new() -> Self {
 		let now = Instant::now();
+		// The engine speaks French in these tests (texts not translated yet are French).
+		let mut e = Engine::default();
+		e.set_lang(Lang::Fr);
 		Self {
-			e: Engine::default(),
+			e,
 			now,
 			t0: now,
 			in_channel: [UID_A, UID_M, UID_P].iter().map(|s| s.to_string()).collect(),
@@ -93,7 +96,7 @@ impl T {
 	fn start(&mut self, rounds: u32, lobby: u64, pool: usize) -> u32 {
 		let pool = (0..pool).map(candidate).collect();
 		let (now, wall) = (self.now, self.wall());
-		let (n, fx) = self.e.start(settings(rounds, lobby), pool, launcher(UID_A, "Arthur"), now, wall).unwrap();
+		let (n, fx) = self.e.start(settings(rounds, lobby), pool, launcher(UID_A, "Arthur"), now, wall, Lang::Fr).unwrap();
 		self.fx.extend(fx);
 		n
 	}
@@ -130,7 +133,7 @@ impl T {
 	fn poll(&mut self, k: &PlayerKey) -> View {
 		let v = Viewer { key: k.clone(), can_play: true, is_admin: false, is_owner: false, suggested_name: "x".into() };
 		let (now, wall) = (self.now, self.wall());
-		self.e.poll(&v, now, wall)
+		self.e.poll(&v, now, wall, Lang::Fr)
 	}
 
 	fn take(&mut self) -> Vec<Effect> {
@@ -168,12 +171,12 @@ impl T {
 
 	fn guess(&mut self, k: &PlayerKey, text: &str) -> Result<GuessResult, WebError> {
 		let (now, wall) = (self.now, self.wall());
-		self.e.guess(k, text, now, wall)
+		self.e.guess(k, text, now, wall, Lang::Fr)
 	}
 
 	fn join(&mut self, k: &PlayerKey, name: &str) -> Result<String, WebError> {
 		let (now, wall) = (self.now, self.wall());
-		self.e.join(k, name, &[], now, wall)
+		self.e.join(k, name, &[], now, wall, Lang::Fr)
 	}
 
 	fn says(&self) -> Vec<String> {
@@ -289,7 +292,7 @@ fn no_lobby_and_early_go() {
 	let mut t = T::new();
 	t.start(3, 60, 10);
 	let (now, wall) = (t.now, t.wall());
-	let (msg, _) = t.e.skip(&actor(arthur(), false, false), &SkipAt::default(), now, wall).unwrap();
+	let (msg, _) = t.e.skip(&actor(arthur(), false, false), &SkipAt::default(), now, wall, Lang::Fr).unwrap();
 	assert_eq!(msg, "C'est parti !");
 	assert_eq!(t.phase(), "loading");
 	t.serve();
@@ -297,7 +300,7 @@ fn no_lobby_and_early_go() {
 	assert_eq!(t.phase(), "countdown");
 	// "dans 30 secondes" announcement.
 	let mut t = T::new();
-	t.e.start(settings(3, 30), (0..5).map(candidate).collect(), launcher(UID_A, "Arthur"), t.now, 0)
+	t.e.start(settings(3, 30), (0..5).map(candidate).collect(), launcher(UID_A, "Arthur"), t.now, 0, Lang::Fr)
 		.map(|(_, fx)| t.fx.extend(fx))
 		.unwrap();
 	assert!(t.says()[0].starts_with("[b]Blind test dans 30 secondes ![/b]"));
@@ -335,7 +338,7 @@ fn skip_in_each_phase() {
 	let owner = actor(PlayerKey::Session("s1".into()), true, true);
 	let skip = |t: &mut T, a: &Actor| {
 		let (now, wall) = (t.now, t.wall());
-		t.e.skip(a, &SkipAt::default(), now, wall).map(|(msg, fx)| {
+		t.e.skip(a, &SkipAt::default(), now, wall, Lang::Fr).map(|(msg, fx)| {
 			t.fx.extend(fx);
 			msg
 		})
@@ -360,15 +363,15 @@ fn skip_in_each_phase() {
 	// Click targeting round 1, arriving during its reveal: refused, the reveal goes on.
 	let late = SkipAt { round: Some(1), phase: Some("round".into()) };
 	let (now, wall) = (t.now, t.wall());
-	let e = t.e.skip(&owner, &late, now, wall).unwrap_err();
+	let e = t.e.skip(&owner, &late, now, wall, Lang::Fr).unwrap_err();
 	assert_eq!((e.status, e.code), (StatusCode::CONFLICT, Some("phase_changed")));
-	let e = t.e.skip(&owner, &SkipAt { round: Some(2), phase: Some("reveal".into()) }, now, wall).unwrap_err();
+	let e = t.e.skip(&owner, &SkipAt { round: Some(2), phase: Some("reveal".into()) }, now, wall, Lang::Fr).unwrap_err();
 	assert_eq!(e.code, Some("phase_changed"), "other round");
 	assert_eq!(t.phase(), "reveal");
 	assert_eq!(t.poll(&arthur()).round, 1);
 	// Reveal: immediate fade-out and next round.
 	t.take();
-	let (msg, fx) = t.e.skip(&owner, &SkipAt { round: Some(1), phase: Some("reveal".into()) }, now, wall).unwrap();
+	let (msg, fx) = t.e.skip(&owner, &SkipAt { round: Some(1), phase: Some("reveal".into()) }, now, wall, Lang::Fr).unwrap();
 	t.fx.extend(fx);
 	assert_eq!(msg, "Manche suivante.");
 	assert!(t.has(|f| matches!(f, Effect::FadeOut)));
@@ -399,7 +402,7 @@ fn skip_while_loading() {
 	let mut fx = Vec::new();
 	for _ in 0..6 {
 		let (now, wall) = (t.now, t.wall());
-		let (msg, more) = t.e.skip(&actor(arthur(), false, false), &SkipAt::default(), now, wall).unwrap();
+		let (msg, more) = t.e.skip(&actor(arthur(), false, false), &SkipAt::default(), now, wall, Lang::Fr).unwrap();
 		assert_eq!(msg, "Titre suivant.");
 		fx.extend(more);
 	}
@@ -429,14 +432,17 @@ fn skip_while_loading() {
 fn stop_and_no_game() {
 	let mut t = T::new();
 	let (now, wall) = (t.now, t.wall());
-	assert_eq!(t.e.skip(&actor(arthur(), true, false), &SkipAt::default(), now, wall).unwrap_err().code, Some("no_game"));
-	assert_eq!(t.e.stop(&actor(arthur(), true, false), now, wall).unwrap_err().code, Some("no_game"));
+	assert_eq!(
+		t.e.skip(&actor(arthur(), true, false), &SkipAt::default(), now, wall, Lang::Fr).unwrap_err().code,
+		Some("no_game")
+	);
+	assert_eq!(t.e.stop(&actor(arthur(), true, false), now, wall, Lang::Fr).unwrap_err().code, Some("no_game"));
 	t.start(3, 0, 10);
 	t.until("round", &[arthur()]);
 	t.run(30_000, &[arthur()]);
 	t.take();
 	let (now, wall) = (t.now, t.wall());
-	let fx = t.e.stop(&actor(arthur(), false, false), now, wall).unwrap();
+	let fx = t.e.stop(&actor(arthur(), false, false), now, wall, Lang::Fr).unwrap();
 	assert!(matches!(fx[0], Effect::FadeOut));
 	let rec = fx.iter().find_map(|f| if let Effect::Record(r) = f { Some(r) } else { None }).unwrap();
 	assert!(rec.aborted);
@@ -552,7 +558,7 @@ fn empty_channel_and_disconnection() {
 	t.connected = false;
 	t.run(11_000, &[]);
 	assert!(!t.e.is_running());
-	assert_eq!(t.poll(&arthur()).message.as_deref(), Some(MSG_DISCONNECTED));
+	assert_eq!(t.poll(&arthur()).message.as_deref(), Some(msg_disconnected(Lang::Fr)));
 }
 
 #[test]
@@ -570,7 +576,7 @@ fn launcher_absence() {
 	assert!(v.can_control);
 	assert!(v.feed.iter().any(|f| f.text == MSG_LAUNCHER_GONE));
 	let (now, wall) = (t.now, t.wall());
-	assert!(t.e.skip(&actor(merlin(), false, false), &SkipAt::default(), now, wall).is_ok());
+	assert!(t.e.skip(&actor(merlin(), false, false), &SkipAt::default(), now, wall, Lang::Fr).is_ok());
 	// The launcher comes back.
 	t.in_channel.insert(UID_A.into());
 	t.tick();
@@ -580,7 +586,7 @@ fn launcher_absence() {
 	let mut t = T::new();
 	let owner = PlayerKey::Session("abcd".into());
 	let l = Launcher { key: owner.clone(), name: "Admin".into() };
-	let (_, fx) = t.e.start(settings(3, 300), (0..10).map(candidate).collect(), l, t.now, 0).unwrap();
+	let (_, fx) = t.e.start(settings(3, 300), (0..10).map(candidate).collect(), l, t.now, 0, Lang::Fr).unwrap();
 	t.fx.extend(fx);
 	t.join(&merlin(), "Merlin").unwrap();
 	t.run(30_000, &[owner.clone(), merlin()]);
@@ -593,26 +599,26 @@ fn launcher_absence() {
 fn registration_rules() {
 	let mut t = T::new();
 	let others = vec![fold("Lancelot")];
-	assert_eq!(t.e.join(&merlin(), "Merlin", &[], t.now, 0).unwrap_err().code, Some("no_game"));
+	assert_eq!(t.e.join(&merlin(), "Merlin", &[], t.now, 0, Lang::Fr).unwrap_err().code, Some("no_game"));
 	t.start(3, 60, 10);
 	// The launcher is registered by `start`.
 	assert_eq!(t.poll(&arthur()).me.unwrap().name, "Arthur");
-	assert_eq!(t.e.join(&merlin(), "  ARTHUR ", &[], t.now, 0).unwrap_err().code, Some("name_taken"));
-	assert_eq!(t.e.join(&merlin(), "lancelot", &others, t.now, 0).unwrap_err().message, MSG_NAME_OTHER);
-	assert_eq!(t.e.join(&merlin(), "", &[], t.now, 0).unwrap_err().code, Some("invalid"));
-	assert_eq!(t.e.join(&merlin(), "---", &[], t.now, 0).unwrap_err().code, Some("invalid"));
-	assert_eq!(t.e.join(&merlin(), &"x".repeat(25), &[], t.now, 0).unwrap_err().code, Some("invalid"));
-	assert_eq!(t.e.join(&merlin(), "Mer\u{7}lin", &[], t.now, 0).unwrap_err().code, Some("invalid"));
+	assert_eq!(t.e.join(&merlin(), "  ARTHUR ", &[], t.now, 0, Lang::Fr).unwrap_err().code, Some("name_taken"));
+	assert_eq!(t.e.join(&merlin(), "lancelot", &others, t.now, 0, Lang::Fr).unwrap_err().message, msg_name_other(Lang::Fr));
+	assert_eq!(t.e.join(&merlin(), "", &[], t.now, 0, Lang::Fr).unwrap_err().code, Some("invalid"));
+	assert_eq!(t.e.join(&merlin(), "---", &[], t.now, 0, Lang::Fr).unwrap_err().code, Some("invalid"));
+	assert_eq!(t.e.join(&merlin(), &"x".repeat(25), &[], t.now, 0, Lang::Fr).unwrap_err().code, Some("invalid"));
+	assert_eq!(t.e.join(&merlin(), "Mer\u{7}lin", &[], t.now, 0, Lang::Fr).unwrap_err().code, Some("invalid"));
 	assert_eq!(
-		t.e.join(&merlin(), "Merlin   l'Enchanteur", &[], t.now, 0).unwrap(),
+		t.e.join(&merlin(), "Merlin   l'Enchanteur", &[], t.now, 0, Lang::Fr).unwrap(),
 		"Tu joues sous le nom « Merlin l'Enchanteur »."
 	);
 	// Nickname change before round 1.
-	assert!(t.e.join(&merlin(), "Merlin", &[], t.now, 0).is_ok());
+	assert!(t.e.join(&merlin(), "Merlin", &[], t.now, 0, Lang::Fr).is_ok());
 	assert_eq!(t.e.brief().unwrap().players, 2);
 	t.until("round", &[arthur(), merlin()]);
-	assert_eq!(t.e.join(&merlin(), "Myrddin", &[], t.now, 0).unwrap_err().code, Some("already_joined"));
-	assert!(t.e.join(&merlin(), "merlin", &[], t.now, 0).is_ok(), "same nickname: nothing changes");
+	assert_eq!(t.e.join(&merlin(), "Myrddin", &[], t.now, 0, Lang::Fr).unwrap_err().code, Some("already_joined"));
+	assert!(t.e.join(&merlin(), "merlin", &[], t.now, 0, Lang::Fr).is_ok(), "same nickname: nothing changes");
 	// Joining during a round: the round counts.
 	t.join(&perceval(), "Perceval").unwrap();
 	let v = t.poll(&perceval());
@@ -773,7 +779,7 @@ fn final_podium_only_when_someone_scored() {
 fn say_texts_are_escaped() {
 	let mut t = T::new();
 	let l = launcher(UID_A, "[URL=http://x]Arthur[/URL]");
-	let (_, fx) = t.e.start(settings(3, 0), (0..10).map(candidate).collect(), l, t.now, 0).unwrap();
+	let (_, fx) = t.e.start(settings(3, 0), (0..10).map(candidate).collect(), l, t.now, 0, Lang::Fr).unwrap();
 	t.fx.extend(fx);
 	t.answers.push_back(answer("[b]Titre[/b]", "[color=red]Moi[/color]", &["[i]Invité[/i]"]));
 	t.until("round", &[arthur()]);
@@ -804,15 +810,19 @@ fn locks_and_brief() {
 	assert!(!t.e.uses_source("https://open.spotify.com/playlist/xyz"));
 	assert_eq!(t.e.brief().unwrap().playlists, vec!["0123456789ab".to_string()]);
 	// Second launch refused.
-	let e = t.e.start(settings(3, 0), (0..10).map(candidate).collect(), launcher(UID_M, "Merlin"), t.now, 0).unwrap_err();
-	assert_eq!((e.code, e.message.as_str()), (Some("blindtest_running"), MSG_ALREADY));
+	let e =
+		t.e.start(settings(3, 0), (0..10).map(candidate).collect(), launcher(UID_M, "Merlin"), t.now, 0, Lang::Fr).unwrap_err();
+	assert_eq!((e.code, e.message.as_str()), (Some("blindtest_running"), msg_already(Lang::Fr)));
 	// Pool too small; number of rounds reduced.
 	let mut e2 = Engine::default();
 	assert_eq!(
-		e2.start(settings(3, 0), (0..2).map(candidate).collect(), launcher(UID_M, "M"), t.now, 0).unwrap_err().code,
+		e2.start(settings(3, 0), (0..2).map(candidate).collect(), launcher(UID_M, "M"), t.now, 0, Lang::Fr).unwrap_err().code,
 		Some("invalid")
 	);
-	assert_eq!(e2.start(settings(10, 0), (0..7).map(candidate).collect(), launcher(UID_M, "M"), t.now, 0).unwrap().0, 7);
+	assert_eq!(
+		e2.start(settings(10, 0), (0..7).map(candidate).collect(), launcher(UID_M, "M"), t.now, 0, Lang::Fr).unwrap().0,
+		7
+	);
 }
 
 #[test]

@@ -131,7 +131,7 @@ impl Bot {
 	pub(super) fn blind_reply(&self, cmd: &str) -> Option<String> {
 		let brief = self.blind_brief()?;
 		let waiting = self.player.len();
-		blind_command_reply(cmd, &brief, waiting)
+		blind_command_reply(cmd, &brief, waiting, self.lang())
 	}
 
 	/// Who is asking to skip a round or stop the game (administrator right read from the current
@@ -166,10 +166,11 @@ pub(super) fn mask_for_blind(s: &mut Snapshot, brief: Option<&Brief>, player: &P
 	}
 }
 
-/// Dashboard commands refused during a game, with the refusal message.
-pub(super) fn refused_during_game(cmd: &WebCmd) -> Option<&'static str> {
+/// Dashboard commands refused during a game, with the refusal message (in `l`, the request
+/// language).
+pub(super) fn refused_during_game(cmd: &WebCmd, l: Lang) -> Option<&'static str> {
 	match cmd {
-		WebCmd::BlindStart { .. } => Some(blind::MSG_ALREADY),
+		WebCmd::BlindStart { .. } => Some(blind::msg_already(l)),
 		WebCmd::Add { .. }
 		| WebCmd::Pause
 		| WebCmd::Resume
@@ -183,14 +184,14 @@ pub(super) fn refused_during_game(cmd: &WebCmd) -> Option<&'static str> {
 		| WebCmd::Move { .. }
 		| WebCmd::JoinChannel(_)
 		| WebCmd::PlayTracks { .. }
-		| WebCmd::SaveQueue(_) => Some(blind::MSG_RUNNING),
+		| WebCmd::SaveQueue(_) => Some(blind::msg_running(l)),
 		_ => None,
 	}
 }
 
 /// Reply to a TeamSpeak command during a blind test; `waiting`: tracks that will resume
 /// afterwards. `None`: the command is handled normally (volume, import, statistics…).
-pub(super) fn blind_command_reply(cmd: &str, brief: &Brief, waiting: usize) -> Option<String> {
+pub(super) fn blind_command_reply(cmd: &str, brief: &Brief, waiting: usize, l: Lang) -> Option<String> {
 	let stage = brief.stage();
 	if is_cmd(&[CMD_PLAY, CMD_PLAYNEXT, CMD_PLAYLIST], cmd) {
 		Some(format!("[color=orange]Blind test en cours[/color] ({}) : les demandes reprendront à la fin de la partie.", stage))
@@ -203,7 +204,7 @@ pub(super) fn blind_command_reply(cmd: &str, brief: &Brief, waiting: usize) -> O
 	} else if CMD_QUEUE.contains(&cmd) {
 		Some(format!("Blind test en cours ({}) : {} titre(s) reprendront ensuite.", stage, waiting))
 	} else if CMD_LYRICS.contains(&cmd) {
-		Some(blind::MSG_NO_LYRICS.into())
+		Some(blind::msg_no_lyrics(l).into())
 	} else {
 		None
 	}

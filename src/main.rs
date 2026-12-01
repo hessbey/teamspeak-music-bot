@@ -1,5 +1,9 @@
 //! Music bot for TeamSpeak 3 and TeamSpeak 6.
 
+// First: its `tr!` macro is used by every module below.
+#[macro_use]
+mod i18n;
+
 mod access;
 mod apple;
 mod auth;
@@ -59,10 +63,12 @@ async fn main() -> Result<()> {
 	}
 
 	tracing::info!("ts-music-bot version {}", env!("CARGO_PKG_VERSION"));
+	let had_config_file = config_path.exists();
 	let base = config::Config::load_file(&config_path)?;
 	let settings_path = settings::path_for(&base.server.identity_file);
+	let had_settings_file = settings_path.exists();
 	let mut layer = settings::load(&settings_path);
-	let cfg = match config::Config::compose(&base, &layer) {
+	let mut cfg = match config::Config::compose(&base, &layer) {
 		Ok(c) => c,
 		Err(e) => {
 			// Are config.toml (or the environment variables) valid on their own?
@@ -99,6 +105,13 @@ async fn main() -> Result<()> {
 	// Only keep in settings.json what differs from config.toml.
 	let stored = config::Config::compose_without_env(&base, &layer);
 	layer.capture(&stored, &base);
+	// No language set anywhere yet: English for a new install, French for an existing one (see
+	// `settings::initial_language`). Saved below, once the data directory exists.
+	let save_language = layer.resolve_language(&stored, had_config_file, had_settings_file);
+	if save_language {
+		cfg.bot.language = layer.language;
+	}
+	tracing::info!("Bot language: {}", cfg.lang());
 	tracing::info!("Configuration: {}", config_path.display());
 	if cfg.is_configured() {
 		tracing::info!("TeamSpeak server: {}", cfg.server.address);
@@ -117,6 +130,11 @@ async fn main() -> Result<()> {
 		.await
 		.context("computing the identity")??;
 
+	if save_language {
+		// Saving fails only if the data directory is not writable (already reported): the language
+		// is then resolved again on the next start.
+		let _ = settings::save(&settings_path, &layer);
+	}
 	let dashboard_auth = web::prepare_auth(&cfg, &mut layer, &settings_path);
 	let dashboard_hash = dashboard_auth.as_ref().map(web::DashboardAuth::hash_handle);
 	let bot = bot::Bot::new(base, layer, settings_path, cfg, identity, dashboard_hash)?;

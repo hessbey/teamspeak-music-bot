@@ -40,6 +40,8 @@ impl Bot {
 		crate::settings::save(&self.settings_path, &layer).map_err(|e| format!("Réglages non enregistrés : {}", e))?;
 		self.layer = layer;
 		self.player.set_config(new_cfg.audio.clone(), new_cfg.resolved_tools());
+		self.player.set_lang(new_cfg.lang());
+		self.blind.lock().set_lang(new_cfg.lang());
 		if volume_changed {
 			self.player.set_volume(new_cfg.audio.volume);
 		}
@@ -75,28 +77,29 @@ impl Bot {
 	}
 
 	pub(super) fn handle_web(&mut self, req: WebRequest, con: Option<&mut Connection>) -> std::result::Result<String, WebError> {
-		let WebRequest { cmd, by } = req;
+		// `l`: language of the request, for the reply and the errors sent back to that person.
+		let WebRequest { cmd, by, lang: l } = req;
 		// Authority: permissions are checked again against the live state (the route check may have
 		// relied on a state a few hundred milliseconds old, or preceded a long resolution).
 		let live = match (by.uid.as_deref(), con.as_deref()) {
 			(Some(uid), Some(c)) => c.get_state().ok().and_then(|state| live_view(state, uid)),
 			_ => None,
 		};
-		authorize(&cmd, &by, live.as_ref(), &self.cfg.bot)?;
-		if let Some(msg) = refused_during_game(&cmd) {
+		authorize(&cmd, &by, live.as_ref(), &self.cfg.bot, l)?;
+		if let Some(msg) = refused_during_game(&cmd, l) {
 			if self.blind_running() {
 				return Err(WebError::blindtest_running(msg));
 			}
 		}
 		let notify = by.notify.clone();
 		match cmd {
-			WebCmd::Add { tracks, front } => Ok(match self.add_tracks(tracks, &by.name, notify, front) {
+			WebCmd::Add { tracks, front } => Ok(match self.add_tracks(tracks, &by.name, notify, front, l) {
 				Some(msg) => crate::text::strip_bbcode(&msg),
-				None => "Lecture lancée.".to_string(),
+				None => playback_started(l).to_string(),
 			}),
 			WebCmd::Pause => {
 				if self.player.is_idle() {
-					return Err("Rien en cours de lecture.".into());
+					return Err(nothing_playing(l).into());
 				}
 				self.set_paused(true);
 				Ok("En pause.".into())
@@ -111,7 +114,7 @@ impl Bot {
 			},
 			WebCmd::Seek { id, secs } => match self.player.seek(id, secs) {
 				Ok(at) => Ok(format!("Lecture à {}.", fmt_duration(at))),
-				Err(e) => Err(seek_error(e)),
+				Err(e) => Err(seek_error(e, l)),
 			},
 			WebCmd::Stop => {
 				self.player.stop();
@@ -147,14 +150,14 @@ impl Bot {
 				}
 			}
 			WebCmd::JoinChannel(id) => {
-				let Some(con) = con else { return Err(WebError::bot_offline()) };
+				let Some(con) = con else { return Err(WebError::bot_offline(l)) };
 				let cmd = {
-					let state = con.get_state().map_err(|_| WebError::bot_offline())?;
+					let state = con.get_state().map_err(|_| WebError::bot_offline(l))?;
 					let target = ChannelId(id);
 					if !state.channels.contains_key(&target) {
 						return Err("Ce canal n'existe pas.".into());
 					}
-					let me = state.clients.get(&state.own_client).ok_or_else(WebError::bot_offline)?;
+					let me = state.clients.get(&state.own_client).ok_or_else(|| WebError::bot_offline(l))?;
 					if me.channel == target {
 						return Err("Le bot est déjà dans ce canal.".into());
 					}
@@ -182,12 +185,13 @@ impl Bot {
 					self.blind_effects(con, fx, false);
 					self.reconnect_requested = true;
 					Ok(if self.cfg.is_configured() {
-						"Réglages enregistrés. Reconnexion au serveur TeamSpeak…".into()
+						tr!(l, en: "Settings saved. Reconnecting to the TeamSpeak server…", fr: "Réglages enregistrés. Reconnexion au serveur TeamSpeak…")
+							.into()
 					} else {
-						"Réglages enregistrés.".into()
+						settings_saved(l).into()
 					})
 				} else {
-					Ok("Réglages enregistrés.".into())
+					Ok(settings_saved(l).into())
 				}
 			}
 			WebCmd::PlayTracks { name, mut tracks, mode, shuffle } => {
@@ -204,9 +208,9 @@ impl Bot {
 				}
 				let res = Resolved { tracks, collection: Some(name), truncated: false };
 				let front = mode == crate::web::PlayMode::Next;
-				Ok(match self.add_tracks(res, &by.name, notify, front) {
+				Ok(match self.add_tracks(res, &by.name, notify, front, l) {
 					Some(msg) => crate::text::strip_bbcode(&msg),
-					None => "Lecture lancée.".into(),
+					None => playback_started(l).into(),
 				})
 			}
 			WebCmd::SaveQueue(name) => {
@@ -225,7 +229,7 @@ impl Bot {
 					},
 					None => crate::library::Editor::owner(),
 				};
-				let (p, _) = self.library.import("", Some(&name), res, &editor)?;
+				let (p, _) = self.library.import("", Some(&name), res, &editor, l)?;
 				Ok(format!("Playlist « {} » enregistrée ({} titres).", p.name, p.count))
 			}
 			WebCmd::SetPasswordHash(hash) => {
@@ -239,11 +243,11 @@ impl Bot {
 				Ok("Mot de passe du tableau de bord modifié.".into())
 			}
 			// Bot connected: handled separately in `session()` (deferred reply); here, offline.
-			WebCmd::SendPrivate { .. } => Err(WebError::bot_offline()),
+			WebCmd::SendPrivate { .. } => Err(WebError::bot_offline(l)),
 			WebCmd::BlindStart { settings, pool, key, name } => {
-				let Some(con) = con else { return Err(WebError::bot_offline()) };
+				let Some(con) = con else { return Err(WebError::bot_offline(l)) };
 				if con.get_state().is_err() {
-					return Err(WebError::bot_offline());
+					return Err(WebError::bot_offline(l));
 				}
 				if self.listeners == Some(0) {
 					return Err(WebError::new(
@@ -254,7 +258,7 @@ impl Bot {
 				}
 				let wanted = settings.rounds;
 				let launcher = Launcher { key, name };
-				let (rounds, fx) = self.blind.lock().start(settings, pool, launcher, Instant::now(), now_ms())?;
+				let (rounds, fx) = self.blind.lock().start(settings, pool, launcher, Instant::now(), now_ms(), l)?;
 				// "Away" status: TeamSpeak would reject the audio.
 				if self.away {
 					self.set_away(con, false);
@@ -272,13 +276,13 @@ impl Bot {
 			WebCmd::BlindSkip { key, name, round, phase } => {
 				let actor = self.blind_actor(&by, key, name);
 				let at = blind::SkipAt { round, phase };
-				let (msg, fx) = self.blind.lock().skip(&actor, &at, Instant::now(), now_ms())?;
+				let (msg, fx) = self.blind.lock().skip(&actor, &at, Instant::now(), now_ms(), l)?;
 				self.blind_effects(con, fx, false);
 				Ok(msg)
 			}
 			WebCmd::BlindStop { key, name } => {
 				let actor = self.blind_actor(&by, key, name);
-				let fx = self.blind.lock().stop(&actor, Instant::now(), now_ms())?;
+				let fx = self.blind.lock().stop(&actor, Instant::now(), now_ms(), l)?;
 				self.blind_effects(con, fx, false);
 				tracing::info!("Blind test stopped by \"{}\"", by.name);
 				Ok("Partie arrêtée.".into())
@@ -316,6 +320,7 @@ impl Bot {
 			configured: self.cfg.is_configured(),
 			public_messages: self.cfg.bot.public_messages,
 			christmas: self.cfg.ui.christmas,
+			lang: self.cfg.lang(),
 			home_channel_id: self.home_channel.map_or(0, |c| c.0),
 			..Default::default()
 		};
@@ -389,17 +394,18 @@ pub(super) fn authorize(
 	by: &Requester,
 	live: Option<&Live>,
 	bot: &crate::config::BotConfig,
+	l: Lang,
 ) -> std::result::Result<(), WebError> {
 	let Some(uid) = by.uid.as_deref() else { return Ok(()) };
 	if matches!(cmd, WebCmd::SetPasswordHash(_)) {
-		return Err(WebError::forbidden(MSG_OWNER_ONLY));
+		return Err(WebError::forbidden(crate::access::msg_owner_only(l)));
 	}
 	if matches!(cmd, WebCmd::Settings(_) | WebCmd::Ui(_) | WebCmd::ApplyConfig(_)) && !crate::access::uid_can_configure(bot, uid)
 	{
-		return Err(crate::access::settings_refusal(bot, uid));
+		return Err(crate::access::settings_refusal(bot, uid, l));
 	}
 	if let WebCmd::ApplyConfig(edit) = cmd {
-		crate::access::check_keeps_self(uid, &edit.bot.admins)?;
+		crate::access::check_keeps_self(uid, &edit.bot.admins, l)?;
 	}
 	let admin_only = matches!(
 		cmd,
@@ -410,7 +416,7 @@ pub(super) fn authorize(
 			| WebCmd::PlayTracks { mode: crate::web::PlayMode::Replace, .. }
 	);
 	if admin_only && !crate::access::uid_is_admin(bot, uid) {
-		return Err(WebError::forbidden(MSG_ADMIN_ONLY));
+		return Err(WebError::forbidden(crate::access::msg_admin_only(l)));
 	}
 	let channel_rule = matches!(
 		cmd,
@@ -432,23 +438,35 @@ pub(super) fn authorize(
 			| WebCmd::BlindStop { .. }
 	);
 	if channel_rule {
-		require_channel(by, live)?;
+		require_channel(by, live, l)?;
 	}
 	if let WebCmd::JoinChannel(target) = cmd {
-		let live = live.ok_or_else(WebError::bot_offline)?;
+		let live = live.ok_or_else(|| WebError::bot_offline(l))?;
 		if !live.requester_channels.contains(target) {
-			return Err(WebError::forbidden(MSG_OWN_CHANNEL));
+			return Err(WebError::forbidden(crate::access::msg_own_channel(l)));
 		}
 	}
 	Ok(())
 }
 
 /// Refusal to seek within the current track, for the dashboard.
-pub(super) fn seek_error(e: SeekError) -> WebError {
+pub(super) fn seek_error(e: SeekError, l: Lang) -> WebError {
 	match e {
-		SeekError::Blind => WebError::blindtest_running(blind::MSG_RUNNING),
-		SeekError::Idle => "Rien en cours de lecture.".into(),
-		SeekError::Changed => WebError::track_changed(),
-		SeekError::Live => WebError::not_seekable(),
+		SeekError::Blind => WebError::blindtest_running(blind::msg_running(l)),
+		SeekError::Idle => nothing_playing(l).into(),
+		SeekError::Changed => WebError::track_changed(l),
+		SeekError::Live => WebError::not_seekable(l),
 	}
+}
+
+fn playback_started(l: Lang) -> &'static str {
+	tr!(l, en: "Playback started.", fr: "Lecture lancée.")
+}
+
+fn nothing_playing(l: Lang) -> &'static str {
+	tr!(l, en: "Nothing is playing.", fr: "Rien en cours de lecture.")
+}
+
+fn settings_saved(l: Lang) -> &'static str {
+	tr!(l, en: "Settings saved.", fr: "Réglages enregistrés.")
 }

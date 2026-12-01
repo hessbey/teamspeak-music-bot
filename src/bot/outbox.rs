@@ -135,18 +135,18 @@ impl Bot {
 
 	/// Sends a private message (login code) right away, bypassing the send queue: the recipient
 	/// must still have `uid`, and the dashboard gets the answer once TeamSpeak has confirmed the
-	/// sending (or after 3 s).
-	pub(super) fn send_private(&mut self, con: &mut Connection, clid: u16, uid: &str, text: &str, tx: WebReply) {
+	/// sending (or after 3 s). `l`: language of the dashboard request, for the answer.
+	pub(super) fn send_private(&mut self, con: &mut Connection, clid: u16, uid: &str, text: &str, tx: WebReply, l: Lang) {
 		let id = ClientId(clid);
 		let cmd = match con.get_state() {
 			Err(_) => {
-				let _ = tx.send(Err(WebError::bot_offline()));
+				let _ = tx.send(Err(WebError::bot_offline(l)));
 				return;
 			}
 			Ok(state) => {
 				let current = state.clients.get(&id).and_then(|c| c.uid.as_ref()).map(|u| B64.encode(&u.0));
 				if current.as_deref() != Some(uid) {
-					let _ = tx.send(Err(recipient_gone()));
+					let _ = tx.send(Err(recipient_gone(l)));
 					return;
 				}
 				state.send_message(MessageTarget::Client(id), text)
@@ -157,10 +157,10 @@ impl Bot {
 		self.send_tokens = (self.send_tokens - 1.0).max(-2.0);
 		match cmd.send_with_result(con) {
 			Ok(handle) => {
-				self.pending_private.insert(handle, (tx, Instant::now()));
+				self.pending_private.insert(handle, (tx, Instant::now(), l));
 			}
 			Err(e) => {
-				let _ = tx.send(Err(send_failed(e)));
+				let _ = tx.send(Err(send_failed(e, l)));
 			}
 		}
 	}
@@ -171,10 +171,10 @@ impl Bot {
 		let now = Instant::now();
 		let (late, waiting): (HashMap<_, _>, HashMap<_, _>) = std::mem::take(&mut self.pending_private)
 			.into_iter()
-			.partition(|(_, (_, at))| all || now.duration_since(*at) > PRIVATE_TIMEOUT);
+			.partition(|(_, (_, at, _))| all || now.duration_since(*at) > PRIVATE_TIMEOUT);
 		self.pending_private = waiting;
-		for (_, (tx, _)) in late {
-			let _ = tx.send(Err(private_unconfirmed()));
+		for (_, (tx, _, l)) in late {
+			let _ = tx.send(Err(private_unconfirmed(l)));
 		}
 	}
 

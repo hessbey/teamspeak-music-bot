@@ -69,7 +69,8 @@ pub fn view(cfg: &Config, password_locked: bool, initial_password: bool, your_ip
 			has_password: !cfg.server.password.is_empty(),
 			has_channel_password: !cfg.server.channel_password.is_empty(),
 		},
-		bot: cfg.bot.clone(),
+		// Always present for the dashboard, even before startup resolved it.
+		bot: BotConfig { language: Some(cfg.lang()), ..cfg.bot.clone() },
 		audio: cfg.audio.clone(),
 		tools: ToolsView {
 			cookies_file: cfg.tools.cookies_file.clone(),
@@ -310,7 +311,10 @@ impl ConfigEdit {
 				c.server.channel_password = p;
 			}
 		}
+		// Missing from an older dashboard: the language stays as it was.
+		let language = self.bot.language.or(c.bot.language);
 		c.bot = self.bot;
+		c.bot.language = language;
 		// Admin UIDs: surrounding spaces trimmed, empty lines ignored.
 		c.bot.admins = c.bot.admins.iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
 		c.audio = self.audio;
@@ -414,6 +418,45 @@ mod tests {
 		assert_eq!(c.dashboard.trusted_proxies, ["127.0.0.1/32"]);
 		assert_eq!(c.bot.admins, ["u1=", "u2="], "UIDs cleaned up");
 		assert!(c.ui.christmas, "Christmas theme unchanged: it has its own switch");
+	}
+
+	#[test]
+	fn language_edit() {
+		let mut c = Config::default();
+		c.bot.language = Some(crate::i18n::Lang::Fr);
+		let v = serde_json::to_value(view(&c, false, false, String::new())).unwrap();
+		assert_eq!(v["bot"]["language"], "fr");
+		assert_eq!(serde_json::to_value(view(&Config::default(), false, false, String::new())).unwrap()["bot"]["language"], "en");
+		// Older dashboard: no language in the bot section, unchanged.
+		let bot: BotConfig = serde_json::from_str(r#"{"command_prefix":"!"}"#).unwrap();
+		assert_eq!(bot.language, None);
+		let edit = |bot: BotConfig| ConfigEdit {
+			server: ServerEdit {
+				address: String::new(),
+				nickname: "Barde".into(),
+				channel: String::new(),
+				password: None,
+				channel_password: None,
+			},
+			bot,
+			audio: AudioConfig::default(),
+			tools: ToolsEdit {
+				cookies_file: String::new(),
+				ytdlp_args: vec![],
+				proxy: String::new(),
+				soundcloud_fallback: false,
+				youtube_music: true,
+			},
+			spotify: SpotifyEdit { client_id: String::new(), client_secret: None },
+			idle: IdleConfig::default(),
+			dashboard: DashboardEdit { allowed_networks: vec!["10.0.0.0/8".into()], session_hours: 24, trusted_proxies: None },
+		};
+		edit(bot).apply(&mut c, &[]);
+		assert_eq!(c.lang(), crate::i18n::Lang::Fr);
+		let bot: BotConfig = serde_json::from_str(r#"{"language":"en"}"#).unwrap();
+		edit(bot).apply(&mut c, &[]);
+		assert_eq!(c.lang(), crate::i18n::Lang::En);
+		assert!(serde_json::from_str::<BotConfig>(r#"{"language":"de"}"#).is_err());
 	}
 
 	#[test]

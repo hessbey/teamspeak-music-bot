@@ -71,7 +71,7 @@ impl Resolved {
 	}
 }
 
-pub async fn resolve(input: &str, cfg: &Config, http: &reqwest::Client) -> Result<Resolved, String> {
+pub async fn resolve(input: &str, cfg: &Config, http: &reqwest::Client, _l: crate::i18n::Lang) -> Result<Resolved, String> {
 	let input = input.trim();
 	if input.is_empty() {
 		return Err("donne un lien ou une recherche.".into());
@@ -210,7 +210,7 @@ pub fn info_json_stream_args(tools: &ToolsConfig, info_json: &std::path::Path) -
 }
 
 /// Direct (HTTP) link to a page's audio stream, so that ffmpeg can seek in it itself (`-ss`).
-pub async fn direct_url(tools: &ToolsConfig, url: &str) -> Result<String, String> {
+pub async fn direct_url(tools: &ToolsConfig, url: &str, _l: crate::i18n::Lang) -> Result<String, String> {
 	let mut args = base_args(tools);
 	args.extend(["--no-playlist", "--no-warnings", "-g", "-f", "bestaudio/best", "--"].iter().map(|s| s.to_string()));
 	args.push(url.to_string());
@@ -522,7 +522,13 @@ pub async fn youtube_music_best(
 
 /// Link to play for a track coming from Spotify or Apple Music: YouTube Music first (by ISRC
 /// code when known, then by "artist - title"), otherwise the best YouTube video.
-pub async fn find_track(tools: &ToolsConfig, query: &str, expected: Option<u64>, isrc: Option<&str>) -> Result<String, String> {
+pub async fn find_track(
+	tools: &ToolsConfig,
+	query: &str,
+	expected: Option<u64>,
+	isrc: Option<&str>,
+	_l: crate::i18n::Lang,
+) -> Result<String, String> {
 	find_track_inner(tools, query, expected, isrc, false).await.map(|f| f.url)
 }
 

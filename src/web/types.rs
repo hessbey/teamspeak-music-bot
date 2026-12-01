@@ -79,6 +79,8 @@ pub struct Snapshot {
 	/// Dashboard Christmas theme (shared setting, applied live on every page).
 	#[serde(rename = "noel")]
 	pub christmas: bool,
+	/// Bot language: the dashboard default for viewers who have not picked one.
+	pub lang: crate::i18n::Lang,
 }
 
 /// Commands sent by the dashboard to the bot.
@@ -188,14 +190,16 @@ pub struct Notify {
 	pub uid: Option<String>,
 }
 
-/// Dashboard command together with its author.
+/// Dashboard command together with its author and the language of the request (for the reply
+/// and the error messages sent back to that person).
 pub struct WebRequest {
 	pub cmd: WebCmd,
 	pub by: Requester,
+	pub lang: crate::i18n::Lang,
 }
 
-/// Error returned to the dashboard: HTTP status, stable code (read by the UI) and a
-/// French message.
+/// Error returned to the dashboard: HTTP status, stable code (read by the UI) and a message in
+/// the language of the request.
 #[derive(Debug, Clone)]
 pub struct WebError {
 	pub status: StatusCode,
@@ -235,13 +239,21 @@ impl WebError {
 	}
 
 	/// Bot offline or reconnecting.
-	pub fn bot_offline() -> Self {
-		Self::new(StatusCode::SERVICE_UNAVAILABLE, "bot_offline", "Le bot n'est pas connecté à TeamSpeak.")
+	pub fn bot_offline(l: Lang) -> Self {
+		Self::new(
+			StatusCode::SERVICE_UNAVAILABLE,
+			"bot_offline",
+			tr!(l, en: "The bot is not connected to TeamSpeak.", fr: "Le bot n'est pas connecté à TeamSpeak."),
+		)
 	}
 
 	/// The bot loop did not answer in time (or no longer exists).
-	pub fn bot_unreachable() -> Self {
-		Self::new(StatusCode::SERVICE_UNAVAILABLE, "bot_offline", "Le bot ne répond pas.")
+	pub fn bot_unreachable(l: Lang) -> Self {
+		Self::new(
+			StatusCode::SERVICE_UNAVAILABLE,
+			"bot_offline",
+			tr!(l, en: "The bot is not responding.", fr: "Le bot ne répond pas."),
+		)
 	}
 
 	/// Action not possible during a blind test game.
@@ -250,11 +262,14 @@ impl WebError {
 	}
 
 	/// The requester is not in the bot's channel (`channel`: name of the bot's channel).
-	pub fn not_in_channel(channel: &str) -> Self {
+	pub fn not_in_channel(channel: &str, l: Lang) -> Self {
 		Self::new(
 			StatusCode::FORBIDDEN,
 			"not_in_channel",
-			format!("Rejoins le canal « {} » du bot dans TeamSpeak pour interagir avec la musique.", channel),
+			tr!(l,
+				en: format!("Join the bot's channel \"{}\" in TeamSpeak to control the music.", channel),
+				fr: format!("Rejoins le canal « {} » du bot dans TeamSpeak pour interagir avec la musique.", channel),
+			),
 		)
 	}
 
@@ -264,16 +279,26 @@ impl WebError {
 	}
 
 	/// The track targeted by the request is no longer the current one.
-	pub fn track_changed() -> Self {
-		Self::new(StatusCode::CONFLICT, "track_changed", "Le titre a changé entre-temps : la lecture n'a pas été déplacée.")
+	pub fn track_changed(l: Lang) -> Self {
+		Self::new(
+			StatusCode::CONFLICT,
+			"track_changed",
+			tr!(l,
+				en: "The track changed in the meantime: playback was not moved.",
+				fr: "Le titre a changé entre-temps : la lecture n'a pas été déplacée.",
+			),
+		)
 	}
 
 	/// Seeking is not possible in this track (live stream, unknown duration).
-	pub fn not_seekable() -> Self {
+	pub fn not_seekable(l: Lang) -> Self {
 		Self::new(
 			StatusCode::BAD_REQUEST,
 			"not_seekable",
-			"Impossible de se déplacer dans un direct ou un titre dont la durée est inconnue.",
+			tr!(l,
+				en: "Cannot seek in a live stream or a track of unknown length.",
+				fr: "Impossible de se déplacer dans un direct ou un titre dont la durée est inconnue.",
+			),
 		)
 	}
 }

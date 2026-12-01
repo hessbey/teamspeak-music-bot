@@ -372,7 +372,7 @@ fn fmt_hours(secs: u64) -> String {
 }
 
 /// Short summary for the `!stats` command.
-pub fn chat_summary(v: &StatsView, prefix: &str) -> String {
+pub fn chat_summary(v: &StatsView, prefix: &str, _l: crate::i18n::Lang) -> String {
 	use crate::text::escape;
 	if v.all_time.plays == 0 {
 		return format!("Aucune statistique pour l'instant : lance un titre avec {}play.", prefix);
@@ -501,7 +501,7 @@ mod tests {
 		assert_eq!(v.all_time.heard_secs, 450 + 420 + 270 + 200);
 		assert_eq!(v.recent[1].skipped_by.as_deref(), Some(DASHBOARD_REQUESTER));
 
-		let text = chat_summary(&v, "!");
+		let text = chat_summary(&v, "!", crate::i18n::Lang::Fr);
 		assert!(text.contains("Plus grand auditeur :[/b] Merlin (7 min d'écoute, 4 titre(s)"), "{}", text);
 		assert!(text.contains("Plus gros DJ :[/b] Arthur (2 titre(s)"), "{}", text);
 	}
@@ -603,7 +603,7 @@ mod tests {
 		assert!(v.top_requesters.iter().all(|p| p.name != DASHBOARD_REQUESTER));
 		assert_eq!(v.events.len(), 4);
 		assert_eq!(v.recent[0].title, "Titre B");
-		assert!(chat_summary(&v, "!").contains("Les plus joués"));
+		assert!(chat_summary(&v, "!", crate::i18n::Lang::Fr).contains("Les plus joués"));
 	}
 
 	#[test]

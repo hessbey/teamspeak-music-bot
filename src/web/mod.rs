@@ -12,7 +12,8 @@
 //! - security headers (strict CSP, no framing, no caching...).
 //!
 //! Layout: `types` holds the data exchanged with the bot loop, `net`, `password` and `security`
-//! the protections, `reply` and `assets` the shared responses, and one module per route group
+//! the protections, `lang` the language of each request, `reply` and `assets` the shared
+//! responses, and one module per route group
 //! (`sign_in`, `playback`, `settings`, `playlists`, `stats`, `blindtest`).
 
 use std::collections::HashMap;
@@ -40,6 +41,7 @@ use crate::blindtest::engine::{self, Brief, Candidate, Engine, PlayerKey, Viewer
 use crate::blindtest::store::Store;
 use crate::bot::Internal;
 use crate::config::{Config, IdleConfig};
+use crate::i18n::Lang;
 use crate::library::Editor;
 use crate::login::{self, Login, Refusal, Target, Verdict};
 use crate::player::LoopMode;
@@ -49,6 +51,7 @@ use crate::settings::Settings;
 mod assets;
 mod blindtest;
 mod json_body;
+mod lang;
 mod net;
 mod password;
 mod playback;
@@ -63,6 +66,7 @@ mod types;
 use self::assets::*;
 use self::blindtest::*;
 use self::json_body::JsonBody;
+use self::lang::*;
 pub use self::net::*;
 pub use self::password::*;
 use self::playback::*;

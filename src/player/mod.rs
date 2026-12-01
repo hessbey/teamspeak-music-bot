@@ -14,6 +14,7 @@ use tokio::task::JoinHandle;
 use tsproto_packets::packets::{AudioData, CodecType, OutAudio, OutPacket};
 
 use crate::config::{AudioConfig, ToolsConfig};
+use crate::i18n::Lang;
 use crate::resolve::{self, Source, TrackInfo};
 use crate::text::{escape, fmt_duration};
 use crate::web::Notify;
@@ -269,6 +270,8 @@ pub struct Player {
 	notice_tx: mpsc::UnboundedSender<Notice>,
 	tools: ToolsConfig,
 	audio: AudioConfig,
+	/// Bot language, for the announcements and the playback errors (`set_lang`).
+	lang: Lang,
 	/// Messages to show in the channel chat.
 	pub announcements: Vec<Announcement>,
 	/// Finished plays, to be recorded in the history (statistics).
@@ -326,6 +329,7 @@ impl Player {
 			notice_tx,
 			tools,
 			audio: audio.clone(),
+			lang: Lang::default(),
 			announcements: Vec::new(),
 			finished: Vec::new(),
 			current_started: 0,
@@ -362,6 +366,11 @@ impl Player {
 		self.tools = tools;
 		let v = self.volume;
 		self.set_volume(v);
+	}
+
+	/// Bot language (at startup and whenever the settings change).
+	pub fn set_lang(&mut self, l: Lang) {
+		self.lang = l;
 	}
 
 	pub fn max_volume(&self) -> u8 {
@@ -932,12 +941,13 @@ impl Player {
 		let notify = track.notify.clone();
 		let plain = start == 0 && resolved.is_none();
 		let task_resolved = resolved.clone();
+		let lang = self.lang;
 		let task = tokio::spawn(async move {
 			let title = info.title.clone();
 			let result = if plain {
-				decode(info, &tools, normalize, tx, None, &notice_tx, id).await
+				decode(info, &tools, normalize, tx, None, &notice_tx, id, lang).await
 			} else {
-				decode_resume(info, task_resolved, start, &tools, normalize, tx, &notice_tx, id).await
+				decode_resume(info, task_resolved, start, &tools, normalize, tx, &notice_tx, id, lang).await
 			};
 			let notice = match result {
 				Ok(_) => Notice::DecoderDone { stream_id: id },
@@ -1088,12 +1098,13 @@ impl Player {
 		let tools = self.tools.clone();
 		let normalize = self.audio.normalize;
 		let notice_tx = self.notice_tx.clone();
+		let lang = self.lang;
 		let ExcerptSpec { slot, url, info_json, start, secs, ready_frames, min_frames } = plan;
 		let task = tokio::spawn(async move {
 			let opts =
 				PlayOpts { cut: Some(Cut::Excerpt { start, secs }), info_json, quiet: true, ready: Some((id, ready_frames)) };
 			let label = format!("extrait {}", slot);
-			let notice = match play_url(&url, &label, &tools, normalize, &tx, &opts, &notice_tx).await {
+			let notice = match play_url(&url, &label, &tools, normalize, &tx, &opts, &notice_tx, lang).await {
 				Ok(frames) if frames >= min_frames => {
 					if frames < ready_frames {
 						let _ = notice_tx.send(Notice::ExcerptReady { stream_id: id });

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{AudioConfig, BotConfig, Config, IdleConfig, SpotifyConfig, UiConfig};
+use crate::i18n::Lang;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -52,6 +53,9 @@ pub struct Settings {
 	pub dashboard: Option<DashboardSettings>,
 	/// Dashboard appearance (Christmas theme). Missing from older files.
 	pub ui: Option<UiConfig>,
+	/// Bot language, kept apart from the `bot` section so that saving it does not freeze the other
+	/// `[bot]` values of config.toml. Missing from older files (see `initial_language`).
+	pub language: Option<Lang>,
 	/// Dashboard password (Argon2 hash), set from the dashboard.
 	pub dashboard_password_hash: Option<String>,
 	/// Current volume (kept across restarts).
@@ -102,7 +106,10 @@ impl Settings {
 			}
 		}
 		self.server = keep(server_of(stored), server_of(base));
-		self.bot = keep(stored.bot.clone(), base.bot.clone());
+		// The language is compared on its own; the `bot` section is stored without it.
+		let (mut bot, mut base_bot) = (stored.bot.clone(), base.bot.clone());
+		self.language = keep(bot.language.take(), base_bot.language.take()).flatten();
+		self.bot = keep(bot, base_bot);
 		self.audio = keep(stored.audio.clone(), base.audio.clone());
 		self.tools = keep(tools_of(stored), tools_of(base));
 		self.spotify = keep(stored.spotify.clone(), base.spotify.clone());
@@ -126,6 +133,34 @@ impl Settings {
 			_ => {}
 		}
 		s
+	}
+}
+
+/// Language of an install where neither config.toml nor settings.json sets one.
+///
+/// Rule: an install that already existed before the language setting (a `settings.json` or a
+/// `config.toml` file is present) keeps French, the only language it ever spoke; a new install
+/// (neither file) starts in English. Startup saves the result in settings.json right away, so the
+/// choice never changes on its own afterwards (settings.json exists from then on).
+pub fn initial_language(had_config_file: bool, had_settings_file: bool) -> Lang {
+	if had_config_file || had_settings_file {
+		Lang::Fr
+	} else {
+		Lang::En
+	}
+}
+
+impl Settings {
+	/// Resolves the bot language at startup. `stored` is the configuration from config.toml and
+	/// settings.json (without environment variables). When neither sets a language, it is chosen
+	/// with `initial_language` and recorded in `self.language`; returns `true` when the settings
+	/// must then be saved.
+	pub fn resolve_language(&mut self, stored: &Config, had_config_file: bool, had_settings_file: bool) -> bool {
+		if stored.bot.language.is_some() {
+			return false;
+		}
+		self.language = Some(initial_language(had_config_file, had_settings_file));
+		true
 	}
 }
 
@@ -227,6 +262,64 @@ mod tests {
 		let s = Settings { ui: Some(UiConfig { christmas: true }), volume: Some(30), ..Default::default() };
 		let s = s.without_section("ui");
 		assert!(s.ui.is_none() && s.volume == Some(30));
+	}
+
+	#[test]
+	fn initial_language_rule() {
+		// New install: English.
+		assert_eq!(initial_language(false, false), Lang::En);
+		// Existing install (either file present): French, as before the setting existed.
+		assert_eq!(initial_language(true, false), Lang::Fr);
+		assert_eq!(initial_language(false, true), Lang::Fr);
+		assert_eq!(initial_language(true, true), Lang::Fr);
+	}
+
+	#[test]
+	fn language_resolved_once_and_saved() {
+		let base = Config::default();
+		// Existing settings.json without a language: French, recorded.
+		let mut s: Settings = serde_json::from_str(r#"{"volume":40}"#).unwrap();
+		let stored = Config::compose_without_env(&base, &s);
+		assert!(s.resolve_language(&stored, false, true));
+		assert_eq!(s.language, Some(Lang::Fr));
+		let text = serde_json::to_string(&s).unwrap();
+		assert!(text.contains(r#""language":"fr""#), "{}", text);
+		// Next start: the file now has a language, nothing changes.
+		let mut back: Settings = serde_json::from_str(&text).unwrap();
+		let stored = Config::compose_without_env(&base, &back);
+		assert_eq!(stored.lang(), Lang::Fr);
+		assert!(!back.resolve_language(&stored, false, true));
+		// New install: English, recorded too (settings.json will exist on the next start).
+		let mut fresh = Settings::default();
+		assert!(fresh.resolve_language(&Config::compose_without_env(&base, &fresh), false, false));
+		assert_eq!(fresh.language, Some(Lang::En));
+		// A language in config.toml wins and nothing is written.
+		let toml_fr: Config = toml::from_str("[bot]\nlanguage = \"fr\"").unwrap();
+		let mut s = Settings::default();
+		assert!(!s.resolve_language(&Config::compose_without_env(&toml_fr, &s), true, false));
+		assert_eq!(s.language, None);
+	}
+
+	#[test]
+	fn language_stored_apart_from_bot_section() {
+		let base: Config = toml::from_str("[bot]\nmax_queue = 50").unwrap();
+		let mut stored = Config::compose_without_env(&base, &Settings::default());
+		stored.bot.language = Some(Lang::Fr);
+		let mut s = Settings::default();
+		s.capture(&stored, &base);
+		assert_eq!(s.language, Some(Lang::Fr));
+		assert!(s.bot.is_none(), "only the language changed: the [bot] values of config.toml stay live");
+		// A changed bot value: the section is stored, without the language.
+		stored.bot.max_queue = 60;
+		s.capture(&stored, &base);
+		let text = serde_json::to_string(s.bot.as_ref().unwrap()).unwrap();
+		assert!(!text.contains("language"), "{}", text);
+		assert_eq!(s.bot.as_ref().unwrap().max_queue, 60);
+		assert_eq!(Config::compose_without_env(&base, &s).lang(), Lang::Fr);
+		// Same language as config.toml: not stored.
+		let base_fr: Config = toml::from_str("[bot]\nlanguage = \"fr\"").unwrap();
+		s.capture(&stored, &base_fr);
+		assert_eq!(s.language, None);
 	}
 
 	#[test]

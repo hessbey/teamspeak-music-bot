@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::access::MSG_ADMIN_ONLY;
+use crate::i18n::Lang;
 use crate::resolve::{Resolved, Source, TrackInfo};
 
 /// Maximum number of playlists in the library.
@@ -23,9 +23,20 @@ pub const MAX_MEMBER_PLAYLISTS: usize = 20;
 pub const ADMIN_RESERVED: usize = 20;
 
 /// Refusal of a second simultaneous import by the same member.
-pub const MSG_IMPORT_BUSY: &str = "Tu as déjà un import en cours : attends qu'il se termine.";
+pub fn msg_import_busy(l: Lang) -> &'static str {
+	tr!(l,
+		en: "You already have an import running: wait for it to finish.",
+		fr: "Tu as déjà un import en cours : attends qu'il se termine.",
+	)
+}
+
 /// Refusal of an import while another one runs: another member's, or the administrators' slot.
-pub const MSG_IMPORT_RUNNING: &str = "Un import est déjà en cours, patiente quelques secondes.";
+pub fn msg_import_running(l: Lang) -> &'static str {
+	tr!(l,
+		en: "An import is already running, wait a few seconds.",
+		fr: "Un import est déjà en cours, patiente quelques secondes.",
+	)
+}
 
 /// Person who added a playlist: they may then edit it, like the administrators.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,10 +88,13 @@ pub fn may_edit(admin: bool, uid: Option<&str>, added_by: Option<&AddedBy>) -> b
 }
 
 /// Reason for refusing to edit a playlist.
-pub fn edit_refusal(added_by: Option<&AddedBy>) -> String {
+pub fn edit_refusal(added_by: Option<&AddedBy>, l: Lang) -> String {
 	match added_by {
-		Some(a) => format!("Réservé aux administrateurs du bot et à {}, qui a ajouté cette playlist.", a.name),
-		None => MSG_ADMIN_ONLY.to_string(),
+		Some(a) => tr!(l,
+			en: format!("Only for the bot administrators and {}, who added this playlist.", a.name),
+			fr: format!("Réservé aux administrateurs du bot et à {}, qui a ajouté cette playlist.", a.name),
+		),
+		None => crate::access::msg_admin_only(l).to_string(),
 	}
 }
 
@@ -233,7 +247,7 @@ impl Drop for ImportTicket {
 /// Member imports (dashboard and chat alike): one at a time, since each one runs yt-dlp or
 /// queries the sites. Administrators are not subject to it and keep their own slot on the
 /// dashboard. `Err`: reason for the refusal.
-pub fn import_guard(lib: &Arc<Library>, by: &Editor) -> Result<Option<ImportTicket>, &'static str> {
+pub fn import_guard(lib: &Arc<Library>, by: &Editor, l: Lang) -> Result<Option<ImportTicket>, &'static str> {
 	if by.admin {
 		return Ok(None);
 	}
@@ -243,8 +257,8 @@ pub fn import_guard(lib: &Arc<Library>, by: &Editor) -> Result<Option<ImportTick
 	};
 	let mut running = lib.importing.lock().unwrap();
 	match running.as_deref() {
-		Some(k) if k == key => Err(MSG_IMPORT_BUSY),
-		Some(_) => Err(MSG_IMPORT_RUNNING),
+		Some(k) if k == key => Err(msg_import_busy(l)),
+		Some(_) => Err(msg_import_running(l)),
 		None => {
 			*running = Some(key);
 			Ok(Some(ImportTicket { lib: lib.clone() }))
@@ -253,9 +267,12 @@ pub fn import_guard(lib: &Arc<Library>, by: &Editor) -> Result<Option<ImportTick
 }
 
 /// Number of links in a single import: limited for members.
-pub fn check_link_count(by: &Editor, n: usize) -> Result<(), String> {
+pub fn check_link_count(by: &Editor, n: usize, l: Lang) -> Result<(), String> {
 	if !by.admin && n > MAX_MEMBER_LINKS {
-		return Err(format!("{} liens maximum à la fois.", MAX_MEMBER_LINKS));
+		return Err(tr!(l,
+			en: format!("{} links at most at once.", MAX_MEMBER_LINKS),
+			fr: format!("{} liens maximum à la fois.", MAX_MEMBER_LINKS),
+		));
 	}
 	Ok(())
 }
@@ -316,11 +333,18 @@ fn check_complete(old: usize, new: usize, in_part: bool) -> Result<(), String> {
 }
 
 /// Note added to the result of an incomplete import or update.
-pub fn incomplete_note(truncated: bool, partial: bool) -> String {
+pub fn incomplete_note(truncated: bool, partial: bool, l: Lang) -> String {
 	if partial {
-		" Liste incomplète : seule une partie des titres a pu être lue.".into()
+		tr!(l,
+			en: " Incomplete list: only part of the tracks could be read.",
+			fr: " Liste incomplète : seule une partie des titres a pu être lue.",
+		)
+		.into()
 	} else if truncated {
-		format!(" Limite de {} titres atteinte : la suite de la liste n'a pas été importée.", MAX_TRACKS)
+		tr!(l,
+			en: format!(" Limit of {} tracks reached: the rest of the list was not imported.", MAX_TRACKS),
+			fr: format!(" Limite de {} titres atteinte : la suite de la liste n'a pas été importée.", MAX_TRACKS),
+		)
 	} else {
 		String::new()
 	}
@@ -415,7 +439,7 @@ impl Library {
 	}
 
 	/// Reason for refusing to add a new playlist for `by`, or `None`.
-	pub fn add_refusal(&self, by: &Editor) -> Option<String> {
+	pub fn add_refusal(&self, by: &Editor, _l: Lang) -> Option<String> {
 		add_refusal(&self.data.lock().unwrap(), by)
 	}
 
@@ -429,7 +453,7 @@ impl Library {
 
 	/// Saves a playlist imported by `by`. If this link was already imported, the playlist is
 	/// updated, provided `by` may edit it. Returns the summary and `true` if it was just created.
-	pub fn import(&self, url: &str, name: Option<&str>, res: Resolved, by: &Editor) -> Result<(Summary, bool), String> {
+	pub fn import(&self, url: &str, name: Option<&str>, res: Resolved, by: &Editor, _l: Lang) -> Result<(Summary, bool), String> {
 		if res.tracks.is_empty() {
 			return Err("aucun titre trouvé.".into());
 		}
@@ -477,7 +501,7 @@ impl Library {
 	}
 
 	/// Replaces the tracks of a playlist (resync).
-	pub fn replace_tracks(&self, id: &str, res: Resolved) -> Result<Summary, String> {
+	pub fn replace_tracks(&self, id: &str, res: Resolved, _l: Lang) -> Result<Summary, String> {
 		if res.tracks.is_empty() {
 			return Err("la source ne contient plus aucun titre lisible.".into());
 		}
@@ -493,7 +517,7 @@ impl Library {
 		Ok(s)
 	}
 
-	pub fn rename(&self, id: &str, name: &str) -> Result<Summary, String> {
+	pub fn rename(&self, id: &str, name: &str, _l: Lang) -> Result<Summary, String> {
 		let mut data = self.data.lock().unwrap();
 		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or("playlist introuvable.")?;
 		p.name = clean_name(name);
@@ -503,7 +527,7 @@ impl Library {
 		Ok(s)
 	}
 
-	pub fn delete(&self, id: &str) -> Result<String, String> {
+	pub fn delete(&self, id: &str, _l: Lang) -> Result<String, String> {
 		let mut data = self.data.lock().unwrap();
 		let pos = data.playlists.iter().position(|p| p.id == id).ok_or("playlist introuvable.")?;
 		let p = data.playlists.remove(pos);
@@ -533,7 +557,7 @@ mod tests {
 		let path = dir.join("library.json");
 		let lib = Library::load(&path);
 		let res = Resolved { tracks: vec![track("a"), track("b")], collection: Some("Ma playlist".into()), truncated: false };
-		let (s, created) = lib.import("https://www.youtube.com/playlist?list=X", None, res, &Editor::owner()).unwrap();
+		let (s, created) = lib.import("https://www.youtube.com/playlist?list=X", None, res, &Editor::owner(), Lang::Fr).unwrap();
 		assert!(created);
 		assert_eq!(s.name, "Ma playlist");
 		assert_eq!(s.source, "youtube");
@@ -542,7 +566,7 @@ mod tests {
 		assert_eq!(s.with_meta, 0);
 		// Re-importing the same link: update, no duplicate.
 		let res = Resolved { tracks: vec![track("c")], collection: Some("Ma playlist".into()), truncated: false };
-		let (s2, created) = lib.import("https://www.youtube.com/playlist?list=X", None, res, &Editor::owner()).unwrap();
+		let (s2, created) = lib.import("https://www.youtube.com/playlist?list=X", None, res, &Editor::owner(), Lang::Fr).unwrap();
 		assert!(!created);
 		assert_eq!(s2.id, s.id);
 		assert_eq!(lib.list().len(), 1);
@@ -551,9 +575,9 @@ mod tests {
 		assert_eq!(lib2.get(&s.id).unwrap().tracks.len(), 1);
 		assert_eq!(lib2.find("1").unwrap().id, s.id);
 		assert_eq!(lib2.find("ma play").unwrap().id, s.id);
-		lib2.rename(&s.id, "  Nouveau nom \u{7} ").unwrap();
+		lib2.rename(&s.id, "  Nouveau nom \u{7} ", Lang::Fr).unwrap();
 		assert_eq!(lib2.get(&s.id).unwrap().name, "Nouveau nom");
-		assert_eq!(lib2.delete(&s.id).unwrap(), "Nouveau nom");
+		assert_eq!(lib2.delete(&s.id, Lang::Fr).unwrap(), "Nouveau nom");
 		assert!(lib2.list().is_empty());
 		let _ = std::fs::remove_dir_all(&dir);
 	}
@@ -640,8 +664,11 @@ mod tests {
 		assert!(!may_edit(false, Some("u1"), None));
 		assert!(!may_edit(false, None, Some(&arthur)));
 		assert!(!may_edit(false, Some(""), Some(&AddedBy { uid: String::new(), name: "x".into() })));
-		assert_eq!(edit_refusal(Some(&arthur)), "Réservé aux administrateurs du bot et à Arthur, qui a ajouté cette playlist.");
-		assert_eq!(edit_refusal(None), MSG_ADMIN_ONLY);
+		assert_eq!(
+			edit_refusal(Some(&arthur), Lang::Fr),
+			"Réservé aux administrateurs du bot et à Arthur, qui a ajouté cette playlist."
+		);
+		assert_eq!(edit_refusal(None, Lang::Fr), crate::access::msg_admin_only(Lang::Fr));
 	}
 
 	#[test]
@@ -650,28 +677,28 @@ mod tests {
 		let lib = Library::load(&path);
 		let url = "https://www.youtube.com/playlist?list=PLa";
 		let arthur = member("u1", "Arthur\u{7}");
-		let (s, created) = lib.import(url, None, resolved(&["a", "b"]), &arthur).unwrap();
+		let (s, created) = lib.import(url, None, resolved(&["a", "b"]), &arthur, Lang::Fr).unwrap();
 		assert!(created);
 		assert_eq!(s.added_by, Some(AddedBy { uid: "u1".into(), name: "Arthur".into() }));
 		// Another member cannot update it by re-importing its link…
-		let e = lib.import(url, None, resolved(&["c"]), &member("u2", "Perceval")).unwrap_err();
+		let e = lib.import(url, None, resolved(&["c"]), &member("u2", "Perceval"), Lang::Fr).unwrap_err();
 		assert!(e.starts_with("déjà dans la bibliothèque (« Taverne ») : seuls les administrateurs du bot et Arthur"), "{}", e);
 		assert_eq!(lib.get(&s.id).unwrap().tracks.len(), 2);
 		// … but its author and an administrator can (the author stays the same).
-		lib.import(url, None, resolved(&["a", "b", "c"]), &arthur).unwrap();
+		lib.import(url, None, resolved(&["a", "b", "c"]), &arthur, Lang::Fr).unwrap();
 		let admin = Editor { uid: Some("u9".into()), name: "Merlin".into(), admin: true };
-		let (s2, created) = lib.import(url, None, resolved(&["a", "b", "c", "d"]), &admin).unwrap();
+		let (s2, created) = lib.import(url, None, resolved(&["a", "b", "c", "d"]), &admin, Lang::Fr).unwrap();
 		assert!(!created);
 		assert_eq!((s2.count, s2.added_by.unwrap().uid.as_str()), (4, "u1"));
 		// Queue saved by a member: they are its author; with the password: no author.
-		let (q, _) = lib.import("", Some("Ma file"), resolved(&["x"]), &member("u2", "Perceval")).unwrap();
+		let (q, _) = lib.import("", Some("Ma file"), resolved(&["x"]), &member("u2", "Perceval"), Lang::Fr).unwrap();
 		assert_eq!(q.added_by.unwrap().name, "Perceval");
-		let (o, _) = lib.import("", Some("File du soir"), resolved(&["y"]), &Editor::owner()).unwrap();
+		let (o, _) = lib.import("", Some("File du soir"), resolved(&["y"]), &Editor::owner(), Lang::Fr).unwrap();
 		assert_eq!(o.added_by, None);
 		// Kept after reload, rename and track update.
 		let lib2 = Library::load(&path);
-		lib2.rename(&s.id, "Autre nom").unwrap();
-		lib2.replace_tracks(&s.id, resolved(&["a", "b", "c", "d", "e"])).unwrap();
+		lib2.rename(&s.id, "Autre nom", Lang::Fr).unwrap();
+		lib2.replace_tracks(&s.id, resolved(&["a", "b", "c", "d", "e"]), Lang::Fr).unwrap();
 		assert_eq!(Library::load(&path).get(&s.id).unwrap().added_by.unwrap().uid, "u1");
 		let _ = std::fs::remove_dir_all(&dir);
 	}
@@ -683,31 +710,31 @@ mod tests {
 		let url = "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe";
 		let titles: Vec<String> = (0..150).map(|i| format!("t{}", i)).collect();
 		let all: Vec<&str> = titles.iter().map(String::as_str).collect();
-		let (s, _) = lib.import(url, None, resolved(&all), &Editor::owner()).unwrap();
+		let (s, _) = lib.import(url, None, resolved(&all), &Editor::owner(), Lang::Fr).unwrap();
 		assert_eq!(s.count, 150);
 		// Source read in part (100 tracks): neither the resync nor a new import replaces the 150
 		// saved tracks.
 		let part = || Resolved { truncated: true, ..resolved(&all[..100]) };
-		let e = lib.replace_tracks(&s.id, part()).unwrap_err();
+		let e = lib.replace_tracks(&s.id, part(), Lang::Fr).unwrap_err();
 		assert!(e.starts_with("la source n'a pu être lue qu'en partie (100 titre(s) sur les 150 enregistrés)"), "{}", e);
-		assert!(lib.import(url, None, part(), &Editor::owner()).is_err());
+		assert!(lib.import(url, None, part(), &Editor::owner(), Lang::Fr).is_err());
 		assert_eq!(lib.get(&s.id).unwrap().tracks.len(), 150);
 		// Read in part but longer than before: kept.
 		let mut more: Vec<&str> = all.clone();
 		more.push("t150");
 		let mut longer = resolved(&more);
 		longer.truncated = true;
-		assert_eq!(lib.replace_tracks(&s.id, longer).unwrap().count, 151);
+		assert_eq!(lib.replace_tracks(&s.id, longer, Lang::Fr).unwrap().count, 151);
 		// Complete but shorter list: replaced (the playlist really changed).
-		assert_eq!(lib.replace_tracks(&s.id, resolved(&all[..100])).unwrap().count, 100);
+		assert_eq!(lib.replace_tracks(&s.id, resolved(&all[..100]), Lang::Fr).unwrap().count, 100);
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 
 	#[test]
 	fn incomplete_notes() {
-		assert_eq!(incomplete_note(false, false), "");
-		assert!(incomplete_note(true, true).contains("seule une partie"));
-		assert!(incomplete_note(true, false).contains("Limite de 5000 titres"));
+		assert_eq!(incomplete_note(false, false, Lang::Fr), "");
+		assert!(incomplete_note(true, true, Lang::Fr).contains("seule une partie"));
+		assert!(incomplete_note(true, false, Lang::Fr).contains("Limite de 5000 titres"));
 		let mut r = resolved(&["a", "b"]);
 		assert!(!r.read_in_part(MAX_TRACKS));
 		r.truncated = true;
@@ -726,10 +753,10 @@ mod tests {
 		assert_eq!((p.name.as_str(), p.tracks.len(), p.added_by), ("Ancienne", 1, None));
 		assert!(!path.with_extension("json.bak").exists(), "file read without error");
 		// Reserved for administrators: a member cannot update it.
-		let e = lib.import(&p.source_url, None, resolved(&["b"]), &member("u1", "Arthur")).unwrap_err();
+		let e = lib.import(&p.source_url, None, resolved(&["b"]), &member("u1", "Arthur"), Lang::Fr).unwrap_err();
 		assert!(e.ends_with("seuls les administrateurs du bot peuvent la mettre à jour."), "{}", e);
 		// Another write keeps all the content.
-		lib.rename(&p.id, "Toujours là").unwrap();
+		lib.rename(&p.id, "Toujours là", Lang::Fr).unwrap();
 		let again = Library::load(&path).get(&p.id).unwrap();
 		assert_eq!((again.name.as_str(), again.tracks.len(), again.added_by), ("Toujours là", 1, None));
 		let _ = std::fs::remove_dir_all(&dir);
@@ -740,25 +767,25 @@ mod tests {
 		let (dir, path) = temp_path();
 		let lib = Arc::new(Library::load(&path));
 		let arthur = member("u1", "Arthur");
-		let ticket = import_guard(&lib, &arthur).unwrap();
+		let ticket = import_guard(&lib, &arthur, Lang::Fr).unwrap();
 		assert!(ticket.is_some());
-		assert_eq!(import_guard(&lib, &arthur).err(), Some(MSG_IMPORT_BUSY));
+		assert_eq!(import_guard(&lib, &arthur, Lang::Fr).err(), Some(msg_import_busy(Lang::Fr)));
 		// A single member import at a time, whoever the member is; administrators are not held
 		// back.
-		assert_eq!(import_guard(&lib, &member("u2", "Perceval")).err(), Some(MSG_IMPORT_RUNNING));
+		assert_eq!(import_guard(&lib, &member("u2", "Perceval"), Lang::Fr).err(), Some(msg_import_running(Lang::Fr)));
 		let admin = Editor { uid: Some("u1".into()), name: "Arthur".into(), admin: true };
-		assert!(import_guard(&lib, &admin).unwrap().is_none());
-		assert!(import_guard(&lib, &Editor::owner()).unwrap().is_none());
+		assert!(import_guard(&lib, &admin, Lang::Fr).unwrap().is_none());
+		assert!(import_guard(&lib, &Editor::owner(), Lang::Fr).unwrap().is_none());
 		// Import finished: the slot is freed.
 		drop(ticket);
-		let other = import_guard(&lib, &member("u2", "Perceval")).unwrap();
+		let other = import_guard(&lib, &member("u2", "Perceval"), Lang::Fr).unwrap();
 		assert!(other.is_some());
 		drop(other);
-		assert!(import_guard(&lib, &arthur).is_ok());
+		assert!(import_guard(&lib, &arthur, Lang::Fr).is_ok());
 		// Number of links: 5 for a member, no limit here for an administrator.
-		assert!(check_link_count(&arthur, MAX_MEMBER_LINKS).is_ok());
-		assert_eq!(check_link_count(&arthur, MAX_MEMBER_LINKS + 1).unwrap_err(), "5 liens maximum à la fois.");
-		assert!(check_link_count(&admin, 50).is_ok());
+		assert!(check_link_count(&arthur, MAX_MEMBER_LINKS, Lang::Fr).is_ok());
+		assert_eq!(check_link_count(&arthur, MAX_MEMBER_LINKS + 1, Lang::Fr).unwrap_err(), "5 liens maximum à la fois.");
+		assert!(check_link_count(&admin, 50, Lang::Fr).is_ok());
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 
@@ -768,9 +795,9 @@ mod tests {
 		let lib = Library::load(&path);
 		let arthur = member("u1", "Arthur");
 		let perceval = member("u2", "Perceval");
-		let add = |by: &Editor, i: usize| lib.import("", Some(&format!("File {}", i)), resolved(&["a"]), by);
+		let add = |by: &Editor, i: usize| lib.import("", Some(&format!("File {}", i)), resolved(&["a"]), by, Lang::Fr);
 		let url = "https://www.youtube.com/playlist?list=PLq";
-		lib.import(url, None, resolved(&["a"]), &arthur).unwrap();
+		lib.import(url, None, resolved(&["a"]), &arthur, Lang::Fr).unwrap();
 		for i in 1..MAX_MEMBER_PLAYLISTS {
 			add(&arthur, i).unwrap();
 		}
@@ -778,15 +805,15 @@ mod tests {
 		// still add playlists.
 		let e = add(&arthur, 99).unwrap_err();
 		assert_eq!(e, "tu as déjà ajouté 20 playlists : supprimes-en une avant d'en ajouter une autre.");
-		assert_eq!(lib.add_refusal(&arthur), Some(e));
-		assert!(lib.add_refusal(&perceval).is_none());
+		assert_eq!(lib.add_refusal(&arthur, Lang::Fr), Some(e));
+		assert!(lib.add_refusal(&perceval, Lang::Fr).is_none());
 		add(&perceval, 0).unwrap();
 		// Their playlists can still be updated from their link.
-		let (s, created) = lib.import(url, None, resolved(&["a", "b"]), &arthur).unwrap();
+		let (s, created) = lib.import(url, None, resolved(&["a", "b"]), &arthur, Lang::Fr).unwrap();
 		assert_eq!((created, s.count), (false, 2));
 		// Once one of them is deleted, the slot is freed.
 		let first = lib.list().into_iter().find(|s| s.name == "File 1").unwrap();
-		lib.delete(&first.id).unwrap();
+		lib.delete(&first.id, Lang::Fr).unwrap();
 		add(&arthur, 100).unwrap();
 		// The last slots go to the administrators.
 		let owner = Editor::owner();
@@ -807,7 +834,7 @@ mod tests {
 	fn adder_uid_never_sent() {
 		let (dir, path) = temp_path();
 		let lib = Library::load(&path);
-		let (s, _) = lib.import("", Some("Ma file"), resolved(&["a"]), &member("secret-uid=", "Arthur")).unwrap();
+		let (s, _) = lib.import("", Some("Ma file"), resolved(&["a"]), &member("secret-uid=", "Arthur"), Lang::Fr).unwrap();
 		assert!(s.mine, "seen by its author");
 		let json = serde_json::to_value(&s).unwrap();
 		assert_eq!(json["added_by"], serde_json::json!({ "name": "Arthur" }));
@@ -837,7 +864,7 @@ mod tests {
 			playlist: None,
 			error: Some("déjà dans la bibliothèque (« [url=https://evil.example]Clique[/url] »)".into()),
 		};
-		let m = import_message(&[r]);
+		let m = import_message(&[r], Lang::Fr);
 		assert!(!m.contains("[url") && m.contains("(url=https://evil.example)Clique(/url)"), "{}", m);
 		assert!(m.starts_with("[color=red]Échec[/color] "));
 	}
@@ -891,6 +918,7 @@ pub async fn import_urls(
 	http: &reqwest::Client,
 	lib: &Library,
 	by: &Editor,
+	l: Lang,
 ) -> Vec<ImportResult> {
 	let cfg = import_config(cfg);
 	let single = urls.len() == 1;
@@ -909,13 +937,13 @@ pub async fn import_urls(
 		// without querying the site.
 		let refusal = match lib.by_url(&url) {
 			Some(p) => (!by.may_edit(p.added_by.as_ref())).then(|| update_refusal(&p)),
-			None => lib.add_refusal(by),
+			None => lib.add_refusal(by, l),
 		};
 		if let Some(e) = refusal {
 			out.push(ImportResult::failed(url, e));
 			continue;
 		}
-		let res = match crate::resolve::resolve(&url, &cfg, http).await {
+		let res = match crate::resolve::resolve(&url, &cfg, http, l).await {
 			Ok(r) => r,
 			Err(e) => {
 				out.push(ImportResult::failed(url, e));
@@ -925,7 +953,7 @@ pub async fn import_urls(
 		let truncated = res.truncated;
 		let partial = res.read_in_part(MAX_TRACKS);
 		let name = if single { name.clone() } else { None };
-		match lib.import(&url, name.as_deref(), res, by) {
+		match lib.import(&url, name.as_deref(), res, by, l) {
 			Ok((s, created)) => {
 				out.push(ImportResult { url, ok: true, created, truncated, partial, playlist: Some(s), error: None })
 			}
@@ -946,18 +974,24 @@ pub struct Synced {
 
 /// Reloads a playlist from its original link. A partially read list does not replace a longer
 /// list already saved.
-pub async fn sync(id: &str, cfg: &crate::config::Config, http: &reqwest::Client, lib: &Library) -> Result<Synced, String> {
+pub async fn sync(
+	id: &str,
+	cfg: &crate::config::Config,
+	http: &reqwest::Client,
+	lib: &Library,
+	l: Lang,
+) -> Result<Synced, String> {
 	let p = lib.get(id).ok_or("playlist introuvable.")?;
 	if p.source_url.is_empty() {
 		return Err("cette playlist n'a pas de lien d'origine (créée depuis la file d'attente).".into());
 	}
-	let res = crate::resolve::resolve(&p.source_url, &import_config(cfg), http).await?;
+	let res = crate::resolve::resolve(&p.source_url, &import_config(cfg), http, l).await?;
 	let (truncated, partial) = (res.truncated, res.read_in_part(MAX_TRACKS));
-	Ok(Synced { playlist: lib.replace_tracks(id, res)?, truncated, partial })
+	Ok(Synced { playlist: lib.replace_tracks(id, res, l)?, truncated, partial })
 }
 
 /// Import result message for the chat.
-pub fn import_message(results: &[ImportResult]) -> String {
+pub fn import_message(results: &[ImportResult], l: Lang) -> String {
 	use crate::text::escape;
 	let mut lines = Vec::new();
 	for r in results {
@@ -967,7 +1001,7 @@ pub fn import_message(results: &[ImportResult]) -> String {
 				if r.created { "Importée" } else { "Mise à jour" },
 				escape(&p.name),
 				p.count,
-				incomplete_note(r.truncated, r.partial)
+				incomplete_note(r.truncated, r.partial, l)
 			)),
 			// The reason may quote a playlist name or a nickname: it is escaped too.
 			(None, Some(e)) => lines.push(format!("[color=red]Échec[/color] {} : {}", escape(&r.url), escape(e))),

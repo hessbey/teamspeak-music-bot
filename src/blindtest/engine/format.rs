@@ -66,7 +66,7 @@ pub(super) fn base_points(kind: Kind, feats: usize) -> u32 {
 
 /// In-game nickname: 1 to 24 characters after collapsing spaces, no control characters, at
 /// least one letter or digit.
-pub fn clean_player_name(raw: &str) -> Result<String, WebError> {
+pub fn clean_player_name(raw: &str, _l: Lang) -> Result<String, WebError> {
 	let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
 	let n = name.chars().count();
 	if n == 0 || n > MAX_NAME_CHARS || name.chars().any(char::is_control) || !name.chars().any(char::is_alphanumeric) {
@@ -79,8 +79,8 @@ pub fn clean_player_name(raw: &str) -> Result<String, WebError> {
 	Ok(name)
 }
 
-pub(super) fn no_game() -> WebError {
-	WebError::new(StatusCode::CONFLICT, "no_game", MSG_NO_GAME)
+pub(super) fn no_game(l: Lang) -> WebError {
+	WebError::new(StatusCode::CONFLICT, "no_game", msg_no_game(l))
 }
 
 pub(super) fn name_taken(msg: &str) -> WebError {

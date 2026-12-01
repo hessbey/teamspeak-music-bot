@@ -86,27 +86,29 @@ struct LoginInfo {
 	/// Christmas theme: the login screen shows it too (purely cosmetic setting).
 	#[serde(rename = "noel")]
 	christmas: bool,
+	/// Bot language: the dashboard default for visitors who have not picked one.
+	lang: Lang,
 }
 
 /// Is TeamSpeak login possible right now? (login page)
-pub(super) async fn login_info(State(st): State<St>) -> Response {
+pub(super) async fn login_info(State(st): State<St>, ReqLang(l): ReqLang) -> Response {
 	let (connected, bot_name) = {
 		let snap = st.snapshot.read().unwrap();
 		(snap.connected, snap.bot_name.clone())
 	};
-	let (configured, nickname, christmas) = {
+	let (configured, nickname, christmas, lang) = {
 		let cfg = st.cfg.read().unwrap();
-		(cfg.is_configured(), cfg.server.nickname.clone(), cfg.ui.christmas)
+		(cfg.is_configured(), cfg.server.nickname.clone(), cfg.ui.christmas, cfg.lang())
 	};
 	let reason = if !configured {
-		Some("Le serveur TeamSpeak n'est pas encore configuré.")
+		Some(tr!(l, en: "The TeamSpeak server is not set up yet.", fr: "Le serveur TeamSpeak n'est pas encore configuré."))
 	} else if !connected {
-		Some("Le bot n'est pas connecté à TeamSpeak.")
+		Some(tr!(l, en: "The bot is not connected to TeamSpeak.", fr: "Le bot n'est pas connecté à TeamSpeak."))
 	} else {
 		None
 	};
 	let bot_name = if bot_name.is_empty() { nickname } else { bot_name };
-	Json(LoginInfo { ts_login: reason.is_none(), reason, bot_name, christmas }).into_response()
+	Json(LoginInfo { ts_login: reason.is_none(), reason, bot_name, christmas, lang }).into_response()
 }
 
 #[derive(Deserialize)]
@@ -182,7 +184,7 @@ pub(super) async fn login_code(
 		crate::text::escape(&ip.to_string())
 	);
 	let cmd = WebCmd::SendPrivate { clid: client.clid, uid: client.uid.clone(), text };
-	if let Err(e) = send_to_bot(&st, cmd, Requester::dashboard()).await {
+	if let Err(e) = send_to_bot(&st, cmd, Requester::dashboard(), lang_of(&st, &headers)).await {
 		st.login.lock().cancel(&issued.id);
 		return web_err(e);
 	}
@@ -245,7 +247,7 @@ pub(super) async fn login_verify(
 	body: Result<JsonBody<VerifyBody>, JsonRejection>,
 ) -> Response {
 	// Held until the end, including the delay after a wrong code.
-	let Ok(_slot) = st.code_slots.acquire().await else { return web_err(WebError::bot_unreachable()) };
+	let Ok(_slot) = st.code_slots.acquire().await else { return web_err(WebError::bot_unreachable(lang_of(&st, &headers))) };
 	let ip = visitor_ip(&st, addr.ip(), &headers);
 	let key = limit_key(ip);
 	let Ok(JsonBody(body)) = body else { return invalid("Requête invalide.") };

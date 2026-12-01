@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::Lang;
+
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -156,6 +158,11 @@ pub struct BotConfig {
 	/// TeamSpeak UIDs allowed to use sensitive commands
 	/// (stop, clear, volume, join). Empty = everyone.
 	pub admins: Vec<String>,
+	/// Language of the chat replies and announcements ("en" or "fr"), also the dashboard default.
+	/// `None` only before startup resolves it (see `crate::settings::initial_language`); read it
+	/// through `Config::lang`. Saved in settings.json on its own, outside the `bot` section.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub language: Option<Lang>,
 }
 
 impl Default for BotConfig {
@@ -168,6 +175,7 @@ impl Default for BotConfig {
 			max_queue: 1000,
 			max_playlist: 300,
 			admins: Vec::new(),
+			language: None,
 		}
 	}
 }
@@ -284,7 +292,14 @@ impl Config {
 			cfg.server.channel_password = s.channel_password.clone();
 		}
 		if let Some(b) = &layer.bot {
+			// The language is stored on its own (`Settings::language`): a `bot` section never
+			// changes it, so the one from config.toml stays unless the dashboard set another.
+			let language = cfg.bot.language;
 			cfg.bot = b.clone();
+			cfg.bot.language = language;
+		}
+		if let Some(l) = layer.language {
+			cfg.bot.language = Some(l);
 		}
 		if let Some(a) = &layer.audio {
 			cfg.audio = a.clone();
@@ -354,6 +369,12 @@ impl Config {
 		set("SPOTIFY_CLIENT_SECRET", "spotify.client_secret", &mut self.spotify.client_secret);
 		set("DASHBOARD_PASSWORD", "dashboard.password", &mut self.dashboard.password);
 		self.env_locked = locked;
+	}
+
+	/// Language of the bot: chat replies, announcements, and the dashboard default. English
+	/// until startup resolves it (`crate::settings::initial_language`).
+	pub fn lang(&self) -> Lang {
+		self.bot.language.unwrap_or_default()
 	}
 
 	/// Whether a TeamSpeak server address is set.
@@ -469,6 +490,21 @@ mod tests {
 		let layer = crate::settings::Settings { ui: Some(UiConfig { christmas: false }), ..Default::default() };
 		assert!(!Config::compose(&cfg, &layer).unwrap().ui.christmas);
 		assert!(Config::compose(&cfg, &crate::settings::Settings::default()).unwrap().ui.christmas);
+	}
+
+	#[test]
+	fn language_key() {
+		assert_eq!(Config::default().bot.language, None, "not set until startup resolves it");
+		assert_eq!(Config::default().lang(), Lang::En);
+		let cfg: Config = toml::from_str("[bot]\nlanguage = \"fr\"").unwrap();
+		assert_eq!(cfg.bot.language, Some(Lang::Fr));
+		assert_eq!(cfg.lang(), Lang::Fr);
+		assert!(toml::from_str::<Config>("[bot]\nlanguage = \"de\"").is_err(), "unknown language rejected");
+		// A `bot` section from the dashboard keeps the language; the language setting overrides it.
+		let layer = crate::settings::Settings { bot: Some(BotConfig::default()), ..Default::default() };
+		assert_eq!(Config::compose(&cfg, &layer).unwrap().lang(), Lang::Fr);
+		let layer = crate::settings::Settings { language: Some(Lang::En), ..layer };
+		assert_eq!(Config::compose(&cfg, &layer).unwrap().lang(), Lang::En);
 	}
 
 	#[test]

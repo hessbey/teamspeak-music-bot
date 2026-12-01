@@ -164,16 +164,16 @@ fn help_mentions_channel_rule_and_login() {
 fn require_channel_rules() {
 	// Password session: exempt, even with the bot offline.
 	let owner = Requester::dashboard();
-	assert_eq!(code(require_channel(&owner, None)), None);
-	assert_eq!(code(require_channel(&owner, Some(&live(&[OTHER_CHAN])))), None);
+	assert_eq!(code(require_channel(&owner, None, Lang::Fr)), None);
+	assert_eq!(code(require_channel(&owner, Some(&live(&[OTHER_CHAN])), Lang::Fr)), None);
 	let m = member("u1");
-	assert_eq!(code(require_channel(&m, None)), Some("bot_offline"));
-	assert_eq!(code(require_channel(&m, Some(&live(&[])))), Some("not_in_channel"));
-	assert_eq!(code(require_channel(&m, Some(&live(&[OTHER_CHAN])))), Some("not_in_channel"));
-	assert_eq!(code(require_channel(&m, Some(&live(&[BOT_CHAN])))), None);
+	assert_eq!(code(require_channel(&m, None, Lang::Fr)), Some("bot_offline"));
+	assert_eq!(code(require_channel(&m, Some(&live(&[])), Lang::Fr)), Some("not_in_channel"));
+	assert_eq!(code(require_channel(&m, Some(&live(&[OTHER_CHAN])), Lang::Fr)), Some("not_in_channel"));
+	assert_eq!(code(require_channel(&m, Some(&live(&[BOT_CHAN])), Lang::Fr)), None);
 	// Identity connected twice: one client in the channel is enough.
-	assert_eq!(code(require_channel(&m, Some(&live(&[OTHER_CHAN, BOT_CHAN])))), None);
-	let e = require_channel(&m, Some(&live(&[OTHER_CHAN]))).unwrap_err();
+	assert_eq!(code(require_channel(&m, Some(&live(&[OTHER_CHAN, BOT_CHAN])), Lang::Fr)), None);
+	let e = require_channel(&m, Some(&live(&[OTHER_CHAN])), Lang::Fr).unwrap_err();
 	assert_eq!(e.status, StatusCode::FORBIDDEN);
 	assert!(e.message.contains("« Taverne »"), "{}", e.message);
 }
@@ -301,21 +301,27 @@ fn authorize_matrix() {
 	for &(name, is_admin, inside, outside, offline) in table {
 		let by = member(if is_admin { "u1" } else { "u2" });
 		let c = cmd(name);
-		assert_eq!(code(authorize(c, &by, here.as_ref(), &bot_admin)), inside, "{} (admin: {}) in the channel", name, is_admin);
 		assert_eq!(
-			code(authorize(c, &by, away.as_ref(), &bot_admin)),
+			code(authorize(c, &by, here.as_ref(), &bot_admin, Lang::Fr)),
+			inside,
+			"{} (admin: {}) in the channel",
+			name,
+			is_admin
+		);
+		assert_eq!(
+			code(authorize(c, &by, away.as_ref(), &bot_admin, Lang::Fr)),
 			outside,
 			"{} (admin: {}) outside the channel",
 			name,
 			is_admin
 		);
-		assert_eq!(code(authorize(c, &by, None, &bot_admin)), offline, "{} (admin: {}) bot offline", name, is_admin);
+		assert_eq!(code(authorize(c, &by, None, &bot_admin, Lang::Fr)), offline, "{} (admin: {}) bot offline", name, is_admin);
 	}
 	// Password session: everything is allowed, everywhere, even with the bot offline.
 	let owner = Requester::dashboard();
 	for (name, c) in &cmds {
-		assert_eq!(code(authorize(c, &owner, away.as_ref(), &bot_admin)), None, "{} with the password", name);
-		assert_eq!(code(authorize(c, &owner, None, &bot_admin)), None, "{} with the password, bot offline", name);
+		assert_eq!(code(authorize(c, &owner, away.as_ref(), &bot_admin, Lang::Fr)), None, "{} with the password", name);
+		assert_eq!(code(authorize(c, &owner, None, &bot_admin, Lang::Fr)), None, "{} with the password, bot offline", name);
 	}
 }
 
@@ -344,15 +350,15 @@ fn refused_while_blind_test_runs() {
 	];
 	for (name, cmd) in sample_cmds() {
 		let expected = if name == "blind_start" {
-			Some(blind::MSG_ALREADY)
+			Some(blind::msg_already(Lang::Fr))
 		} else if refused.contains(&name) {
-			Some(blind::MSG_RUNNING)
+			Some(blind::msg_running(Lang::Fr))
 		} else {
 			None
 		};
-		assert_eq!(refused_during_game(&cmd), expected, "{}", name);
+		assert_eq!(refused_during_game(&cmd, Lang::Fr), expected, "{}", name);
 	}
-	let e = WebError::blindtest_running(blind::MSG_RUNNING);
+	let e = WebError::blindtest_running(blind::msg_running(Lang::Fr));
 	assert_eq!((e.status, e.code), (StatusCode::CONFLICT, Some("blindtest_running")));
 }
 
@@ -363,7 +369,7 @@ fn brief(phase: &'static str, round: u32) -> Brief {
 #[test]
 fn ts_commands_during_blind_test() {
 	let b = brief("round", 3);
-	let reply = |cmd: &str| blind_command_reply(cmd, &b, 12);
+	let reply = |cmd: &str| blind_command_reply(cmd, &b, 12, Lang::Fr);
 	let ask = "[color=orange]Blind test en cours[/color] (manche 3/10) : les demandes reprendront à la fin de la partie.";
 	for c in CMD_PLAY.iter().chain(CMD_PLAYNEXT).chain(CMD_PLAYLIST) {
 		assert_eq!(reply(c).as_deref(), Some(ask), "{}", c);
@@ -392,7 +398,7 @@ fn ts_commands_during_blind_test() {
 	// Lobby.
 	let lobby = brief("lobby", 0);
 	assert_eq!(
-		blind_command_reply("play", &lobby, 0).unwrap(),
+		blind_command_reply("play", &lobby, 0, Lang::Fr).unwrap(),
 		"[color=orange]Blind test en cours[/color] (salle d'attente) : les demandes reprendront à la fin de la partie."
 	);
 }
@@ -429,8 +435,11 @@ fn theme_leaves_playback_alone() {
 	bot.alone = true;
 	bot.set_paused(false);
 	assert!(bot.alone_override);
-	let req =
-		|christmas| WebRequest { cmd: WebCmd::Ui(crate::config::UiConfig { christmas }), by: crate::web::Requester::dashboard() };
+	let req = |christmas| WebRequest {
+		cmd: WebCmd::Ui(crate::config::UiConfig { christmas }),
+		by: crate::web::Requester::dashboard(),
+		lang: Lang::Fr,
+	};
 	assert_eq!(bot.handle_web(req(true), None).unwrap(), "Thème de Noël activé pour tout le monde.");
 	assert!(bot.alone_override, "manual resume kept");
 	assert_eq!(bot.player.volume(), 37);
@@ -480,14 +489,14 @@ fn snapshot_hides_the_game() {
 
 #[test]
 fn seek_refusals() {
-	let e = seek_error(SeekError::Changed);
+	let e = seek_error(SeekError::Changed, Lang::Fr);
 	assert_eq!((e.status, e.code), (axum::http::StatusCode::CONFLICT, Some("track_changed")));
 	assert_eq!(e.message, "Le titre a changé entre-temps : la lecture n'a pas été déplacée.");
-	let e = seek_error(SeekError::Live);
+	let e = seek_error(SeekError::Live, Lang::Fr);
 	assert_eq!(e.code, Some("not_seekable"));
 	assert!(e.message.contains("direct"), "{}", e.message);
-	assert_eq!(seek_error(SeekError::Blind).code, Some("blindtest_running"));
-	assert_eq!(seek_error(SeekError::Idle).message, "Rien en cours de lecture.");
+	assert_eq!(seek_error(SeekError::Blind, Lang::Fr).code, Some("blindtest_running"));
+	assert_eq!(seek_error(SeekError::Idle, Lang::Fr).message, "Rien en cours de lecture.");
 }
 
 #[test]
@@ -495,10 +504,10 @@ fn authorize_reads_current_admin_list() {
 	let by = member("u2");
 	let here = live(&[BOT_CHAN]);
 	// Empty list: everyone is an administrator.
-	assert_eq!(code(authorize(&WebCmd::Stop, &by, Some(&here), &admins(&[]))), None);
-	assert_eq!(code(authorize(&WebCmd::Stop, &by, Some(&here), &admins(&["u1"]))), Some("forbidden"));
+	assert_eq!(code(authorize(&WebCmd::Stop, &by, Some(&here), &admins(&[]), Lang::Fr)), None);
+	assert_eq!(code(authorize(&WebCmd::Stop, &by, Some(&here), &admins(&["u1"]), Lang::Fr)), Some("forbidden"));
 	// Spaces around a UID in the list are ignored.
-	assert_eq!(code(authorize(&WebCmd::Stop, &by, Some(&here), &admins(&[" u2 "]))), None);
+	assert_eq!(code(authorize(&WebCmd::Stop, &by, Some(&here), &admins(&[" u2 "]), Lang::Fr)), None);
 }
 
 /// Settings: empty list → password only (with the identifier in the message); listed
@@ -507,42 +516,45 @@ fn authorize_reads_current_admin_list() {
 fn authorize_settings() {
 	let by = member("u1");
 	let apply = |list: &[&str]| WebCmd::ApplyConfig(Box::new(config_edit_with(list)));
-	let e = authorize(&apply(&["u1"]), &by, None, &admins(&[])).unwrap_err();
+	let e = authorize(&apply(&["u1"]), &by, None, &admins(&[]), Lang::Fr).unwrap_err();
 	assert_eq!(e.code, Some("forbidden"));
 	assert!(e.message.contains("(u1)"), "{}", e.message);
-	let e = authorize(&WebCmd::Settings(Default::default()), &by, None, &admins(&["u2"])).unwrap_err();
-	assert_eq!(e.message, crate::access::MSG_SETTINGS_MEMBER);
+	let e = authorize(&WebCmd::Settings(Default::default()), &by, None, &admins(&["u2"]), Lang::Fr).unwrap_err();
+	assert_eq!(e.message, crate::access::msg_settings_member(Lang::Fr));
 	// Christmas theme: like the other settings (empty list: password only).
 	let christmas = WebCmd::Ui(crate::config::UiConfig { christmas: true });
-	assert_eq!(authorize(&christmas, &by, None, &admins(&["u2"])).unwrap_err().message, crate::access::MSG_SETTINGS_MEMBER);
-	assert_eq!(code(authorize(&christmas, &by, None, &admins(&[]))), Some("forbidden"));
-	assert_eq!(code(authorize(&christmas, &by, None, &admins(&["u2", "u1"]))), None);
-	assert_eq!(code(authorize(&christmas, &Requester::dashboard(), None, &admins(&[]))), None);
-	assert_eq!(code(authorize(&apply(&["u2", " u1 "]), &by, None, &admins(&["u2", "u1"]))), None);
+	assert_eq!(
+		authorize(&christmas, &by, None, &admins(&["u2"]), Lang::Fr).unwrap_err().message,
+		crate::access::msg_settings_member(Lang::Fr)
+	);
+	assert_eq!(code(authorize(&christmas, &by, None, &admins(&[]), Lang::Fr)), Some("forbidden"));
+	assert_eq!(code(authorize(&christmas, &by, None, &admins(&["u2", "u1"]), Lang::Fr)), None);
+	assert_eq!(code(authorize(&christmas, &Requester::dashboard(), None, &admins(&[]), Lang::Fr)), None);
+	assert_eq!(code(authorize(&apply(&["u2", " u1 "]), &by, None, &admins(&["u2", "u1"]), Lang::Fr)), None);
 	for list in [&["u2"][..], &[][..]] {
-		let e = authorize(&apply(list), &by, None, &admins(&["u2", "u1"])).unwrap_err();
-		assert_eq!((e.code, e.message.as_str()), (Some("forbidden"), crate::access::MSG_KEEP_SELF));
+		let e = authorize(&apply(list), &by, None, &admins(&["u2", "u1"]), Lang::Fr).unwrap_err();
+		assert_eq!((e.code, e.message.as_str()), (Some("forbidden"), crate::access::msg_keep_self(Lang::Fr)));
 	}
 	// The password can empty the list.
-	assert_eq!(code(authorize(&apply(&[]), &Requester::dashboard(), None, &admins(&["u1"]))), None);
+	assert_eq!(code(authorize(&apply(&[]), &Requester::dashboard(), None, &admins(&["u1"]), Lang::Fr)), None);
 	// Dashboard password: never through TeamSpeak.
-	let e = authorize(&WebCmd::SetPasswordHash("x".into()), &by, None, &admins(&["u1"])).unwrap_err();
-	assert_eq!(e.message, MSG_OWNER_ONLY);
+	let e = authorize(&WebCmd::SetPasswordHash("x".into()), &by, None, &admins(&["u1"]), Lang::Fr).unwrap_err();
+	assert_eq!(e.message, crate::access::msg_owner_only(Lang::Fr));
 }
 
 /// Each bot error → stable HTTP status and code.
 #[test]
 fn error_table() {
 	let cases: Vec<(WebError, StatusCode, Option<&str>)> = vec![
-		(WebError::bot_offline(), StatusCode::SERVICE_UNAVAILABLE, Some("bot_offline")),
-		(WebError::bot_unreachable(), StatusCode::SERVICE_UNAVAILABLE, Some("bot_offline")),
-		(private_unconfirmed(), StatusCode::SERVICE_UNAVAILABLE, Some("bot_offline")),
-		(WebError::not_in_channel("Taverne"), StatusCode::FORBIDDEN, Some("not_in_channel")),
-		(WebError::forbidden(MSG_ADMIN_ONLY), StatusCode::FORBIDDEN, Some("forbidden")),
-		(WebError::forbidden(MSG_OWN_CHANNEL), StatusCode::FORBIDDEN, Some("forbidden")),
+		(WebError::bot_offline(Lang::Fr), StatusCode::SERVICE_UNAVAILABLE, Some("bot_offline")),
+		(WebError::bot_unreachable(Lang::Fr), StatusCode::SERVICE_UNAVAILABLE, Some("bot_offline")),
+		(private_unconfirmed(Lang::Fr), StatusCode::SERVICE_UNAVAILABLE, Some("bot_offline")),
+		(WebError::not_in_channel("Taverne", Lang::Fr), StatusCode::FORBIDDEN, Some("not_in_channel")),
+		(WebError::forbidden(crate::access::msg_admin_only(Lang::Fr)), StatusCode::FORBIDDEN, Some("forbidden")),
+		(WebError::forbidden(crate::access::msg_own_channel(Lang::Fr)), StatusCode::FORBIDDEN, Some("forbidden")),
 		(WebError::blindtest_running("Partie en cours."), StatusCode::CONFLICT, Some("blindtest_running")),
-		(recipient_gone(), StatusCode::NOT_FOUND, Some("not_found")),
-		(send_failed("refus"), StatusCode::BAD_GATEWAY, Some("send_failed")),
+		(recipient_gone(Lang::Fr), StatusCode::NOT_FOUND, Some("not_found")),
+		(send_failed("refus", Lang::Fr), StatusCode::BAD_GATEWAY, Some("send_failed")),
 		(WebError::from("Rien à passer."), StatusCode::BAD_REQUEST, None),
 		(WebError::from(String::from("Ce canal n'existe pas.")), StatusCode::BAD_REQUEST, None),
 	];
@@ -550,5 +562,25 @@ fn error_table() {
 		assert_eq!((e.status, e.code), (status, code), "{}", e.message);
 		assert!(!e.message.is_empty());
 	}
-	assert_eq!(send_failed("refus").message, "TeamSpeak a refusé le message : refus");
+	assert_eq!(send_failed("refus", Lang::Fr).message, "TeamSpeak a refusé le message : refus");
+}
+
+/// Dashboard answers built by the bot follow the language of the request.
+#[test]
+fn english_dashboard_errors() {
+	use crate::i18n::tests::assert_english;
+	let texts = [
+		seek_error(SeekError::Idle, Lang::En).message,
+		seek_error(SeekError::Blind, Lang::En).message,
+		seek_error(SeekError::Changed, Lang::En).message,
+		recipient_gone(Lang::En).message,
+		private_unconfirmed(Lang::En).message,
+		send_failed("refused", Lang::En).message,
+		refused_during_game(&WebCmd::Pause, Lang::En).unwrap().to_string(),
+	];
+	for t in &texts {
+		assert_english(t);
+	}
+	assert_eq!(seek_error(SeekError::Idle, Lang::Fr).message, "Rien en cours de lecture.");
+	assert_eq!(seek_error(SeekError::Idle, Lang::En).message, "Nothing is playing.");
 }

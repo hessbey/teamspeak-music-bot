@@ -151,7 +151,7 @@ pub(super) async fn action(State(st): State<St>, headers: HeaderMap, JsonBody(a)
 	}
 	// During a blind test, only volume, idle behaviour settings and the theme remain allowed.
 	if !matches!(a, Action::Volume { .. } | Action::Settings { .. } | Action::Theme { .. }) && blind_running(&st) {
-		return running_error();
+		return running_error(lang_of(&st, &headers));
 	}
 	let cmd = match a {
 		Action::Play { query, next } => {
@@ -160,7 +160,7 @@ pub(super) async fn action(State(st): State<St>, headers: HeaderMap, JsonBody(a)
 				return json_err(StatusCode::BAD_REQUEST, "Donne un lien ou une recherche.");
 			}
 			let cfg = st.cfg.read().unwrap().clone();
-			match crate::resolve::resolve(&query, &cfg, &st.http).await {
+			match crate::resolve::resolve(&query, &cfg, &st.http, me.lang).await {
 				Ok(tracks) => WebCmd::Add { tracks, front: next },
 				Err(e) => return json_err(StatusCode::BAD_REQUEST, e),
 			}
@@ -188,25 +188,26 @@ pub(super) async fn action(State(st): State<St>, headers: HeaderMap, JsonBody(a)
 		}
 		Action::Theme { christmas } => WebCmd::Ui(crate::config::UiConfig { christmas }),
 	};
-	match send_to_bot(&st, cmd, Requester::from(&me)).await {
+	match send_to_bot(&st, cmd, Requester::from(&me), lang_of(&st, &headers)).await {
 		Ok(msg) => json_ok(msg),
 		Err(e) => web_err(e),
 	}
 }
 
 pub(super) async fn lyrics_handler(State(st): State<St>, headers: HeaderMap) -> Response {
-	if let Err(e) = require(&st, &headers, Op::Lyrics) {
-		return web_err(e);
-	}
+	let me = match require(&st, &headers, Op::Lyrics) {
+		Ok(c) => c,
+		Err(e) => return web_err(e),
+	};
 	// Lyrics would give away the excerpt's title.
 	if blind_running(&st) {
-		return web_err(WebError::blindtest_running(engine::MSG_NO_LYRICS));
+		return web_err(WebError::blindtest_running(engine::msg_no_lyrics(me.lang)));
 	}
 	let current = st.snapshot.read().unwrap().current.clone();
 	let Some(track) = current else {
 		return json_err(StatusCode::BAD_REQUEST, "Rien en cours de lecture.");
 	};
-	match crate::lyrics::find(&track.title, track.duration, &st.http).await {
+	match crate::lyrics::find(&track.title, track.duration, &st.http, me.lang).await {
 		// The track may change between two polls: the track identity lets the client file the lyrics
 		// under the right track.
 		Ok(l) => Json(serde_json::json!({
@@ -221,11 +222,12 @@ pub(super) async fn lyrics_handler(State(st): State<St>, headers: HeaderMap) -> 
 }
 
 /// Sends a command to the bot and waits for its answer (15 s at most).
-pub(super) async fn send_to_bot(st: &AppState, cmd: WebCmd, by: Requester) -> Result<String, WebError> {
+/// Sends a command to the bot loop; `lang`: language of the request, for the reply.
+pub(super) async fn send_to_bot(st: &AppState, cmd: WebCmd, by: Requester, lang: crate::i18n::Lang) -> Result<String, WebError> {
 	let (tx, rx) = oneshot::channel();
-	st.bot.send(Internal::Web(WebRequest { cmd, by }, tx)).map_err(|_| WebError::bot_unreachable())?;
+	st.bot.send(Internal::Web(WebRequest { cmd, by, lang }, tx)).map_err(|_| WebError::bot_unreachable(lang))?;
 	match tokio::time::timeout(Duration::from_secs(15), rx).await {
 		Ok(Ok(r)) => r,
-		_ => Err(WebError::bot_unreachable()),
+		_ => Err(WebError::bot_unreachable(lang)),
 	}
 }

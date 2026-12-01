@@ -10,11 +10,22 @@ fn embedded_file(path: &str) -> Option<(&'static str, &'static [u8])> {
 	embedded::FILES.iter().find(|(p, _, _)| *p == path).map(|(_, t, d)| (*t, *d))
 }
 
+/// Former page addresses, redirected to their new one (bookmarks, links in older messages).
+const MOVED: &[(&str, &str)] = &[("reglages", "/settings")];
+
 /// Serves the dashboard pages and assets: `/` → index.html, `/stats` → stats.html, etc.
 pub(super) async fn static_file(uri: axum::http::Uri) -> Response {
 	let path = uri.path().trim_start_matches('/');
 	if path.split('/').any(|seg| seg == ".." || seg.starts_with('.')) || path.starts_with("api/") {
 		return (StatusCode::NOT_FOUND, "").into_response();
+	}
+	// Permanent redirect; the browser keeps the `#section` part of the address.
+	if let Some((_, to)) = MOVED.iter().find(|(from, _)| path.trim_end_matches('/') == *from) {
+		let to = match uri.query() {
+			Some(q) => format!("{}?{}", to, q),
+			None => to.to_string(),
+		};
+		return (StatusCode::PERMANENT_REDIRECT, [(header::LOCATION, to)]).into_response();
 	}
 	let candidates = if path.is_empty() {
 		vec!["index.html".to_string()]

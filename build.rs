@@ -51,8 +51,10 @@ fn main() {
 		let page = out_dir.join("dashboard-missing.html");
 		std::fs::write(
 			&page,
-			"<!doctype html><html lang=\"fr\"><meta charset=\"utf-8\"><title>WEJDENE</title>\
-			 <body><h1>Tableau de bord non construit</h1><p>Lance <code>npm ci &amp;&amp; npm run build</code> \
+			"<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>WEJDENE</title>\
+			 <body><h1>Dashboard not built</h1><p>Run <code>npm ci &amp;&amp; npm run build</code> \
+			 in the <code>dashboard/</code> folder, then rebuild the bot (or use the Docker image).</p>\
+			 <p lang=\"fr\">Tableau de bord non construit : lance <code>npm ci &amp;&amp; npm run build</code> \
 			 dans le dossier <code>dashboard/</code>, puis recompile le bot (ou utilise l'image Docker).</p></body></html>",
 		)
 		.unwrap();

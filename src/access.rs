@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 use serde::Serialize;
 
 use crate::config::BotConfig;
+use crate::i18n::Lang;
 use crate::library::{AddedBy, Editor};
 use crate::web::{ClientInfo, Snapshot, WebError};
 
@@ -34,14 +35,34 @@ const MAX_ENDED: usize = 1000;
 /// Display name of a password session.
 pub const OWNER_NAME: &str = "Administrateur";
 
-pub const MSG_ADMIN_ONLY: &str = "Réservé aux administrateurs du bot.";
-pub const MSG_OWNER_ONLY: &str = "Réservé à la connexion par mot de passe administrateur.";
+pub fn msg_admin_only(l: Lang) -> &'static str {
+	tr!(l, en: "Only for the bot administrators.", fr: "Réservé aux administrateurs du bot.")
+}
+
+pub fn msg_owner_only(l: Lang) -> &'static str {
+	tr!(l, en: "Only for the administrator password login.", fr: "Réservé à la connexion par mot de passe administrateur.")
+}
+
 /// Settings refused to a member: says where their identifier must be listed.
-pub const MSG_SETTINGS_MEMBER: &str =
-	"Réservé aux administrateurs du bot : ton identifiant doit figurer dans Réglages › Chat et commandes › Administrateurs.";
+pub fn msg_settings_member(l: Lang) -> &'static str {
+	tr!(l,
+		en: "Only for the bot administrators: your identifier must be listed in Settings › Chat and commands › Administrators.",
+		fr: "Réservé aux administrateurs du bot : ton identifiant doit figurer dans Réglages › Chat et commandes › Administrateurs.",
+	)
+}
+
 /// An administrator cannot remove their own identifier from the list.
-pub const MSG_KEEP_SELF: &str = "Ton identifiant doit rester dans la liste des administrateurs : sans lui, tu perdrais l'accès aux réglages. Seule la connexion par mot de passe administrateur peut le retirer.";
-pub const MSG_OWN_CHANNEL: &str = "Tu ne peux faire venir le bot que dans ton propre canal.";
+pub fn msg_keep_self(l: Lang) -> &'static str {
+	tr!(l,
+		en: "Your identifier must stay in the administrator list: without it, you would lose access to the settings. Only the administrator password login can remove it.",
+		fr: "Ton identifiant doit rester dans la liste des administrateurs : sans lui, tu perdrais l'accès aux réglages. Seule la connexion par mot de passe administrateur peut le retirer.",
+	)
+}
+
+pub fn msg_own_channel(l: Lang) -> &'static str {
+	tr!(l, en: "You can only bring the bot to your own channel.", fr: "Tu ne peux faire venir le bot que dans ton propre canal.")
+}
+
 const MSG_LEFT: &str = "Tu as quitté le serveur TeamSpeak : reconnecte-toi.";
 const MSG_UNVERIFIABLE: &str = "Le bot ne peut plus vérifier ta présence sur TeamSpeak : reconnecte-toi quand il sera revenu.";
 
@@ -76,24 +97,30 @@ pub fn uid_can_configure(bot: &BotConfig, uid: &str) -> bool {
 
 /// Settings refused to a TeamSpeak session whose identifier is not in the list (empty or not): the
 /// message says what to do and includes the identifier.
-pub fn settings_refusal(bot: &BotConfig, uid: &str) -> WebError {
+pub fn settings_refusal(bot: &BotConfig, uid: &str, l: Lang) -> WebError {
 	if bot.admins.is_empty() {
-		WebError::forbidden(format!(
-			"La liste des administrateurs est vide : tout le monde peut utiliser les commandes, mais les réglages restent réservés à la connexion par mot de passe administrateur. Pour y accéder par TeamSpeak, ajoute ton identifiant ({}) dans Réglages › Chat et commandes › Administrateurs, depuis une connexion par mot de passe.",
-			uid
+		WebError::forbidden(tr!(l,
+			en: format!(
+				"The administrator list is empty: everyone can use the commands, but the settings stay reserved to the administrator password login. To open them through TeamSpeak, add your identifier ({}) in Settings › Chat and commands › Administrators, from a password login.",
+				uid
+			),
+			fr: format!(
+				"La liste des administrateurs est vide : tout le monde peut utiliser les commandes, mais les réglages restent réservés à la connexion par mot de passe administrateur. Pour y accéder par TeamSpeak, ajoute ton identifiant ({}) dans Réglages › Chat et commandes › Administrateurs, depuis une connexion par mot de passe.",
+				uid
+			),
 		))
 	} else {
-		WebError::forbidden(MSG_SETTINGS_MEMBER)
+		WebError::forbidden(msg_settings_member(l))
 	}
 }
 
 /// New administrator list sent by a TeamSpeak session: its own identifier must remain in it
 /// (otherwise it would lose access to the settings by mistake).
-pub fn check_keeps_self(uid: &str, new_admins: &[String]) -> Result<(), WebError> {
+pub fn check_keeps_self(uid: &str, new_admins: &[String], l: Lang) -> Result<(), WebError> {
 	if uid_is_listed(new_admins, uid) {
 		Ok(())
 	} else {
-		Err(WebError::forbidden(MSG_KEEP_SELF))
+		Err(WebError::forbidden(msg_keep_self(l)))
 	}
 }
 
@@ -410,6 +437,9 @@ pub struct Caller {
 	configure: bool,
 	/// Settings refusal (message specific to the case: member, or empty list).
 	settings_refusal: Option<String>,
+	/// Language of the request (`Accept-Language`, or the bot language): every message of the
+	/// checks below, and of the route that made this caller, uses it.
+	pub lang: Lang,
 }
 
 /// Right required by a route.
@@ -434,7 +464,7 @@ pub enum Need {
 
 impl Caller {
 	/// Caller for a session, given the observed presence (`None` for the password session).
-	pub fn new(session: &Session, presence: Option<&Presence>, view: &PresenceView, bot: &BotConfig) -> Self {
+	pub fn new(session: &Session, presence: Option<&Presence>, view: &PresenceView, bot: &BotConfig, lang: Lang) -> Self {
 		let bot_connected = view.connected;
 		let admins_open = bot.admins.is_empty();
 		match &session.kind {
@@ -448,12 +478,13 @@ impl Caller {
 				admins_open,
 				configure: true,
 				settings_refusal: None,
+				lang,
 			},
 			SessionKind::Ts { uid, name } => {
 				let p = presence.cloned().unwrap_or(Presence::Unknown);
 				let role = if uid_is_admin(bot, uid) { Role::Admin } else { Role::Member };
 				let configure = uid_can_configure(bot, uid);
-				let settings_refusal = (!configure).then(|| settings_refusal(bot, uid).message);
+				let settings_refusal = (!configure).then(|| settings_refusal(bot, uid, lang).message);
 				let (clid, channel, name) = match &p {
 					Presence::Present { clid, name, channel } => (Some(*clid), Some(*channel), name.clone()),
 					_ => (None, None, name.clone()),
@@ -468,6 +499,7 @@ impl Caller {
 					admins_open,
 					configure,
 					settings_refusal,
+					lang,
 				}
 			}
 		}
@@ -505,10 +537,10 @@ impl Caller {
 			return Ok(());
 		}
 		if !self.bot_connected || self.presence() == PresenceKind::Unknown {
-			return Err(WebError::bot_offline());
+			return Err(WebError::bot_offline(self.lang));
 		}
 		if !self.can_control() {
-			return Err(WebError::not_in_channel(channel_name));
+			return Err(WebError::not_in_channel(channel_name, self.lang));
 		}
 		Ok(())
 	}
@@ -519,12 +551,14 @@ impl Caller {
 		match need {
 			Need::Any => Ok(()),
 			Need::Owner if self.is_owner() => Ok(()),
-			Need::Owner => Err(WebError::forbidden(MSG_OWNER_ONLY)),
+			Need::Owner => Err(WebError::forbidden(msg_owner_only(self.lang))),
 			Need::Settings if self.configure => Ok(()),
-			Need::Settings => {
-				Err(WebError::forbidden(self.settings_refusal.clone().unwrap_or_else(|| MSG_SETTINGS_MEMBER.to_string())))
+			Need::Settings => Err(WebError::forbidden(
+				self.settings_refusal.clone().unwrap_or_else(|| msg_settings_member(self.lang).to_string()),
+			)),
+			Need::Admin | Need::AdminControl | Need::PlaylistEdit if !self.is_admin() => {
+				Err(WebError::forbidden(msg_admin_only(self.lang)))
 			}
-			Need::Admin | Need::AdminControl | Need::PlaylistEdit if !self.is_admin() => Err(WebError::forbidden(MSG_ADMIN_ONLY)),
 			Need::Admin | Need::PlaylistEdit => Ok(()),
 			Need::Control | Need::AdminControl => self.check_control(channel_name),
 		}
@@ -540,7 +574,7 @@ impl Caller {
 	pub fn check_playlist(&self, need: Need, added_by: Option<&AddedBy>) -> Result<(), WebError> {
 		match need {
 			Need::PlaylistEdit if self.may_edit_playlist(added_by) => Ok(()),
-			Need::PlaylistEdit => Err(WebError::forbidden(crate::library::edit_refusal(added_by))),
+			Need::PlaylistEdit => Err(WebError::forbidden(crate::library::edit_refusal(added_by, self.lang))),
 			other => self.check(other, ""),
 		}
 	}
@@ -553,11 +587,11 @@ impl Caller {
 			return Ok(());
 		}
 		if !self.bot_connected || self.presence() == PresenceKind::Unknown {
-			return Err(WebError::bot_offline());
+			return Err(WebError::bot_offline(self.lang));
 		}
 		match self.ts.as_ref().and_then(|t| t.channel) {
 			Some(c) if c == target => Ok(()),
-			_ => Err(WebError::forbidden(MSG_OWN_CHANNEL)),
+			_ => Err(WebError::forbidden(msg_own_channel(self.lang))),
 		}
 	}
 }
@@ -872,7 +906,7 @@ mod tests {
 		};
 		let session =
 			Session { expires: later + TTL, sid: "0".repeat(16), kind, absent_since: None, unknown_since: None, created: t0 };
-		let c = Caller::new(&session, p.as_ref(), &v, &bot);
+		let c = Caller::new(&session, p.as_ref(), &v, &bot, Lang::Fr);
 		assert_eq!(c.role, role);
 		assert_eq!(c.presence(), if role == Role::Owner { PresenceKind::Present } else { presence });
 		c
@@ -944,9 +978,9 @@ mod tests {
 		// Messages.
 		let e = caller(M, false, Pr, true).check(Need::Control, "Taverne").unwrap_err();
 		assert_eq!(e.message, "Rejoins le canal « Taverne » du bot dans TeamSpeak pour interagir avec la musique.");
-		assert_eq!(caller(M, true, Pr, true).check(Need::Admin, "").unwrap_err().message, MSG_ADMIN_ONLY);
-		assert_eq!(caller(A, true, Pr, true).check(Need::Owner, "").unwrap_err().message, MSG_OWNER_ONLY);
-		assert_eq!(caller(M, true, Pr, true).check(Need::Settings, "").unwrap_err().message, MSG_SETTINGS_MEMBER);
+		assert_eq!(caller(M, true, Pr, true).check(Need::Admin, "").unwrap_err().message, msg_admin_only(Lang::Fr));
+		assert_eq!(caller(A, true, Pr, true).check(Need::Owner, "").unwrap_err().message, msg_owner_only(Lang::Fr));
+		assert_eq!(caller(M, true, Pr, true).check(Need::Settings, "").unwrap_err().message, msg_settings_member(Lang::Fr));
 	}
 
 	/// Editing a playlist (update, rename, delete): administrators and the password session, or the
@@ -998,7 +1032,7 @@ mod tests {
 			m.check_playlist(Need::PlaylistEdit, Some(&theirs)).unwrap_err().message,
 			"Réservé aux administrateurs du bot et à Perceval, qui a ajouté cette playlist."
 		);
-		assert_eq!(m.check_playlist(Need::PlaylistEdit, None).unwrap_err().message, MSG_ADMIN_ONLY);
+		assert_eq!(m.check_playlist(Need::PlaylistEdit, None).unwrap_err().message, msg_admin_only(Lang::Fr));
 		// Empty administrator list: everyone is an administrator, so everyone can edit everything.
 		let open = caller_in(Role::Admin, false, Pr, true, &[]);
 		assert!(open.check_playlist(Need::PlaylistEdit, Some(&theirs)).is_ok());
@@ -1030,7 +1064,7 @@ mod tests {
 		// Listed: access to settings, but not to the dashboard password.
 		let listed = caller(Role::Admin, false, PresenceKind::Present, true);
 		assert!(listed.can_configure() && !listed.admins_open);
-		assert_eq!(listed.check(Need::Owner, "").unwrap_err().message, MSG_OWNER_ONLY);
+		assert_eq!(listed.check(Need::Owner, "").unwrap_err().message, msg_owner_only(Lang::Fr));
 		// Password session: always.
 		let o = caller_in(Role::Owner, false, PresenceKind::Present, true, &[]);
 		assert!(o.can_configure() && o.check(Need::Settings, "").is_ok());
@@ -1039,13 +1073,13 @@ mod tests {
 	#[test]
 	fn keeps_self_in_admin_list() {
 		let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-		assert!(check_keeps_self("u1", &v(&["u2", "u1"])).is_ok());
-		assert!(check_keeps_self("u1", &v(&["  u1\t"])).is_ok(), "surrounding spaces ignored");
-		let e = check_keeps_self("u1", &v(&["u2"])).unwrap_err();
-		assert_eq!((e.code, e.message.as_str()), (Some("forbidden"), MSG_KEEP_SELF));
-		assert!(check_keeps_self("u1", &[]).is_err(), "clearing the list also removes the identifier");
-		assert!(check_keeps_self("u1", &v(&["U1"])).is_err(), "exact comparison");
-		assert!(check_keeps_self("u1", &v(&["u1x"])).is_err());
+		assert!(check_keeps_self("u1", &v(&["u2", "u1"]), Lang::Fr).is_ok());
+		assert!(check_keeps_self("u1", &v(&["  u1\t"]), Lang::Fr).is_ok(), "surrounding spaces ignored");
+		let e = check_keeps_self("u1", &v(&["u2"]), Lang::Fr).unwrap_err();
+		assert_eq!((e.code, e.message.as_str()), (Some("forbidden"), msg_keep_self(Lang::Fr)));
+		assert!(check_keeps_self("u1", &[], Lang::Fr).is_err(), "clearing the list also removes the identifier");
+		assert!(check_keeps_self("u1", &v(&["U1"]), Lang::Fr).is_err(), "exact comparison");
+		assert!(check_keeps_self("u1", &v(&["u1x"]), Lang::Fr).is_err());
 		assert!(!uid_is_listed(&v(&["", " "]), ""), "an empty identifier is never listed");
 	}
 
@@ -1057,7 +1091,7 @@ mod tests {
 		let a = caller(Role::Admin, false, PresenceKind::Present, true);
 		assert!(a.check_join(OTHER_CHAN).is_ok());
 		let e = a.check_join(99).unwrap_err();
-		assert_eq!((e.code, e.message.as_str()), (Some("forbidden"), MSG_OWN_CHANNEL));
+		assert_eq!((e.code, e.message.as_str()), (Some("forbidden"), msg_own_channel(Lang::Fr)));
 		assert_eq!(
 			caller(Role::Admin, false, PresenceKind::Absent, true).check_join(OTHER_CHAN).unwrap_err().code,
 			Some("forbidden")
@@ -1068,7 +1102,7 @@ mod tests {
 		);
 		assert_eq!(
 			caller(Role::Member, false, PresenceKind::Present, true).check_join(OTHER_CHAN).unwrap_err().message,
-			MSG_ADMIN_ONLY
+			msg_admin_only(Lang::Fr)
 		);
 	}
 
