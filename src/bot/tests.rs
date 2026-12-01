@@ -14,6 +14,16 @@ fn live(channels: &[u64]) -> Live {
 	Live { channel: BOT_CHAN, channel_name: "Taverne".into(), requester_channels: channels.to_vec() }
 }
 
+/// TeamSpeak UIDs use the standard alphabet with padding: the stored UIDs (sessions, playlists,
+/// statistics, admin list) must keep matching.
+#[test]
+fn uid_encoding() {
+	let uid: Vec<u8> = (0u8..20).map(|i| i.wrapping_mul(37).wrapping_add(0xf8)).collect();
+	assert_eq!(B64.encode(&uid), "+B1CZ4yx1vsgRWqPtNn+I0htkrc=");
+	assert_eq!(B64.encode([0xfb, 0xff, 0xbf]), "+/+/");
+	assert_eq!(B64.encode(b"ab"), "YWI=");
+}
+
 #[test]
 fn who_hears_the_bot() {
 	let all = Listening::default();

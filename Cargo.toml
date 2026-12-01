@@ -26,7 +26,7 @@ toml = "0.8"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls-no-alpn", "charset", "system-proxy", "json", "query", "form"] }
 regex = "1"
 rand = "0.10"
-base64 = "0.22"
+base64 = "0.23"
 # Keep tsclientlib "debug" messages in release builds (they include the connection address).
 slog = { version = "2", features = ["max_level_trace", "release_max_level_debug"] }
 tracing = "0.1"
