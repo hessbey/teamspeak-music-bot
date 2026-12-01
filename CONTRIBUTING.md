@@ -93,9 +93,10 @@ upstream formatting.
 
 ### End-to-end scenario
 
-[`deploy/e2e-blindtest.sh`](deploy/e2e-blindtest.sh) runs about 150 checks against a real
+[`deploy/e2e-blindtest.sh`](deploy/e2e-blindtest.sh) runs about 190 checks against a real
 TeamSpeak 6 server in Docker: dashboard login with a TeamSpeak code, permissions, blind test,
-listening time, playlists and server outages. It generates test tracks with ffmpeg and drives the
+listening time, playlists, the bot language (a French run, then English replies in the chat and
+the dashboard API) and server outages. It generates test tracks with ffmpeg and drives the
 bot with a test client ([`examples/test_client.rs`](examples/test_client.rs)). It needs a running Docker daemon, cargo, ffmpeg,
 yt-dlp, python3, curl and jq; its header documents the `E2E_*` variables. Running it pulls the
 official TeamSpeak 6 server image and accepts the TeamSpeak server license on your behalf.
@@ -119,22 +120,51 @@ test.
 
 - **Code, comments, log messages and documentation are in English.**
 - **Everything end users see exists in English and French**: TeamSpeak chat replies, dashboard
-  texts, toasts and error messages returned to users. English is the default; French texts are
-  kept as they are.
-  - Rust: `src/i18n.rs` (`Lang`, the `tr!(l, en: …, fr: …)` macro, plurals). Chat replies and
-    announcements use the bot language (`Bot::lang()`, `bot.language`); answers to dashboard
-    requests use the request language (`Accept-Language`, read by `src/web/lang.rs`).
-  - Dashboard: `lib/i18n` (provider, `useLang`, `useT`, locale-aware formatting). Texts live in
-    `messages.ts` catalogues next to the components; the French catalogue is typed after the
-    English one, so a missing or extra key fails `npm run typecheck`.
-  - A new language is added to `Lang` (Rust) and `LANGS` (dashboard); the compiler then lists
-    every text to translate.
-  - Guard tests (`assert_english`, `assertEnglish`) fail on French words in English texts.
-- Identifiers that are part of a contract never change with the language: JSON field names,
-  configuration keys, environment variable names, data file names, stored names such as
-  "Tableau de bord", CSS class names and `localStorage` keys. The settings page is `/settings`;
-  `/reglages` still redirects there.
-- Logs stay in English.
+  texts (including `aria-label`, `title` and `placeholder`), toasts and error messages returned to
+  users. English is the default.
+
+#### How translations are organised
+
+- **Rust**: `src/i18n.rs` defines `Lang`, the `tr!(l, en: …, fr: …)` macro and the plural rules
+  (`l.plural(n, "track", "tracks")`). Each text is written next to the code that uses it, in every
+  language; `tr!` expands to an exhaustive `match`. Which language to use:
+  - chat replies, announcements and everything the bot sends on its own: the bot language
+    (`Bot::lang()`, `Config::lang()`, setting `bot.language`);
+  - answers to a dashboard request: the request language (`Accept-Language`, read by
+    `src/web/lang.rs`; the bot language when the header is missing).
+- **Dashboard**: `dashboard/lib/i18n` holds the language list (`core.ts`), locale-aware formatting
+  of dates, numbers and plurals (`format.ts`), the React provider with `useLang` and `useT`
+  (`react.tsx`) and the test helpers (`testing.ts`). Texts live in `messages.ts` catalogues next to
+  the components (`components/music/messages.ts`, `components/Shell.messages.ts`…). The English
+  object defines the keys and the French one is typed after it (`Catalog<T>`), so a missing or
+  extra key fails `npm run typecheck`. Texts with a number or a name are functions
+  (`(n: number) => string`).
+- **Tests**: each module group has a guard test that runs its English texts through
+  `assert_english` (Rust) or `assertEnglish` (dashboard) and fails on French words or accents.
+  Existing tests assert the French texts by passing `Lang::Fr` / `'fr'`.
+- Never write `if lang == French`: use `tr!` or a `match` on the language, so the compiler
+  finds every place a new language must fill in. Code never compares a translated text: match on
+  error codes or on untranslated data.
+
+#### Adding a language
+
+1. Rust: add the variant to `Lang` and to `Lang::ALL` in `src/i18n.rs`, its code in `Lang::code`,
+   its plural rule in `Lang::is_plural`, and an arm to the `tr!` macro. `cargo build` then lists
+   every text to translate.
+2. Dashboard: add the code to `LANGS`, `LOCALES` and `LANG_NAMES` in `dashboard/lib/i18n/core.ts`
+   (the name written in the language itself). `npm run typecheck` then lists every catalogue to
+   complete.
+3. Add a guard test for the new language if it has distinctive characters or words, and run every
+   check of [Checks](#checks) and the end-to-end scenario.
+4. Document it in [`docs/configuration.md`](docs/configuration.md#language) and the README.
+
+#### What never changes with the language
+
+Identifiers that are part of a contract: JSON field names, configuration keys, environment
+variable names, data file names, error codes, stored names such as "Tableau de bord", CSS class
+names and `localStorage` keys. Command names keep every alias: the English name is the one shown
+in the help, and the French aliases keep working. The settings page is `/settings`; `/reglages`
+still redirects there.
 
 ## Commits and pull requests
 

@@ -3,7 +3,8 @@
 # permissions (empty or non-empty admin list), blind test (hiding, guesses, excerpt outside the
 # intro, queue restored), bot away, listening time (sound muted, away, microphone muted, bot muted
 # for the test client only), playlists open to members (added from any channel, edited by their
-# author and the admins, UID never sent), end of TeamSpeak sessions and server outage.
+# author and the admins, UID never sent), bot language (French run, then English replies in the
+# chat and the dashboard API), end of TeamSpeak sessions and server outage.
 #
 # Requirements: running Docker daemon, cargo, ffmpeg, yt-dlp, python3, curl and jq.
 # Usage, from the repository root: deploy/e2e-blindtest.sh
@@ -79,9 +80,12 @@ trap cleanup EXIT
 # --- Helpers -------------------------------------------------------------------------------
 
 # api METHOD PATH [BODY] [COOKIE_FILE]: response body in $BODY, status in $STATUS.
+# Without API_LANG, no Accept-Language header is sent: the bot answers in its own language.
+# API_LANG=en|fr api ...: request language for that call only.
 api() {
 	local method="$1" path="$2" data="${3:-}" jar="${4:-}"
 	local args=(-s -o "$W/body" -w '%{http_code}' -X "$method" -H 'Content-Type: application/json')
+	[ -n "${API_LANG:-}" ] && args+=(-H "Accept-Language: $API_LANG")
 	[ -n "$jar" ] && args+=(-b "$jar" -c "$jar")
 	[ -n "$data" ] && args+=(--data "$data")
 	STATUS="$(curl "${args[@]}" "$BASE$path")"
@@ -211,6 +215,8 @@ code_login() {
 	[ "$STATUS" = 200 ]
 }
 
+# The bot language is set explicitly: the checks below expect French, until the "Bot language"
+# section switches to English from the dashboard and back.
 write_config() {
 	local admins="$1"
 	cat >"$DATA/config.toml" <<EOF
@@ -219,6 +225,7 @@ address = "$TS_ADDR"
 nickname = "Barde-e2e"
 
 [bot]
+language = "fr"
 admins = [$admins]
 
 [idle]
@@ -331,6 +338,8 @@ wait_for 10 pm_after "$n" || die "no answer from the bot to !uid (see $W/testeur
 TESTEUR_UID="$(last_pm | sed -n 's/^Ton identifiant TeamSpeak : \[b\]\([^[]*\)\[\/b\].*/\1/p')"
 [ -n "$TESTEUR_UID" ] || die "UID missing from the answer to !uid: $(last_pm)"
 echo "Test client UID: $TESTEUR_UID"
+api GET /api/login/info
+check "bot language from config.toml: fr" is "$(jqb .lang)" fr
 api GET /api/state  # 401 expected: no session
 check "/api/state without a session → 401 auth_required" is "$STATUS/$(jqb .code)" "401/auth_required"
 
@@ -782,6 +791,108 @@ check "stop → 200" is "$STATUS" 200
 to_member 5 "0|QUIT"
 to_member 6 "0|QUIT"
 exec 5>&- 6>&-
+
+# --- Bot language ----------------------------------------------------------------------------
+
+say "Bot language: English replies, then back to French"
+# Testeur is a listed admin: the language is changed the way the dashboard does it.
+api GET /api/config "" "$JAR"
+check "settings: bot.language = fr" is "$STATUS/$(jqb .bot.language)" "200/fr"
+CFG="$BODY"
+api POST /api/config "$(config_edit '.bot.language = "en"')" "$JAR"
+check "switch to English → 200" is "$STATUS" 200
+api GET /api/config "" "$JAR"
+check "... bot.language = en" is "$(jqb .bot.language)" en
+check "... saved in settings.json" is "$(jq -r .language "$DATA/settings.json" 2>/dev/null)" en
+api GET /api/state "" "$JAR"
+check "state: lang = en" is "$(jqb .lang)" en
+api GET /api/login/info
+check "/api/login/info: lang = en" is "$(jqb .lang)" en
+
+# Dashboard API: the bot language without a header, the request language otherwise.
+api GET /api/state
+check "no session, no header → \"Login required.\"" is "$STATUS/$(jqb .error)" "401/Login required."
+API_LANG=fr api GET /api/state
+check "no session, Accept-Language: fr → \"Connexion requise.\"" is "$STATUS/$(jqb .error)" "401/Connexion requise."
+api POST /api/action '{"action":"pause"}' "$JAR"
+check "pause with nothing playing → \"Nothing is playing.\"" is "$(jqb .error)" "Nothing is playing."
+
+# Chat replies.
+n="$(pm_count)"
+ts "0|PM !uid"
+check "!uid → answer" wait_for 10 pm_after "$n"
+check "... \"Your TeamSpeak identifier: [b]<UID>[/b]\"" \
+	bash -c 'grep -qF -- "Your TeamSpeak identifier: [b]$1[/b]" <<<"$2"' _ "${TESTEUR_UID:-?}" "$(last_pm)"
+sleep 4
+n="$(pm_count)"
+ts "0|PM !help"
+check "!help → answer" wait_for 10 pm_after "$n"
+sleep 1
+HELP="$(bot_pms | tail -n +"$((n + 1))" | jq -r .text)"
+check "... English help listing !login and [off|track|queue]" \
+	bash -c 'grep -qF "!login" <<<"$1" && grep -qF "[off|track|queue]" <<<"$1" && ! grep -qF "!connexion" <<<"$1"' _ "$HELP"
+JAR3="$W/cookies-login-en"
+rm -f "$W/code" "$JAR3"
+n="$(pm_count)"
+ts "0|PM !login"
+check "!login → code received in private" wait_for 15 test -s "$W/code"
+check "... \"Dashboard login code: …\"" bash -c 'grep -q "Dashboard login code: " <<<"$1"' _ "$(bot_pms | tail -n +"$((n + 1))" | jq -r .text)"
+api POST /api/login/verify "{\"name\":\"Testeur\",\"code\":\"$(cat "$W/code" 2>/dev/null)\"}" "$JAR3"
+check "!login code → 200 and cookie" is "$STATUS/$(grep -c tsmb_session "$JAR3" 2>/dev/null)" "200/1"
+n="$(pm_count)"
+ts "0|PM !np"
+check "!np → answer" wait_for 10 pm_after "$n"
+check "... \"Nothing is playing.\"" is "$(last_pm)" "Nothing is playing."
+ts "0|MOVE Salle 2"
+check "in \"Salle 2\"" wait_for 10 not_in_channel
+mark
+ts "0|PM !play x"
+ts "0|WAITPM You must be in my channel"
+check "!play outside the channel → \"You must be in my channel …\"" wait_for 20 out_has 'WAITPM: received'
+ts "0|MOVE $BOT_CHANNEL"
+check "back in the bot channel" wait_for 10 in_channel
+
+# Blind test texts. Right after the move back, the bot may still count nobody in its channel
+# (409 channel_empty): the start is retried for a few seconds.
+start_game() {
+	api POST /api/blindtest/start '{"playlists":["'"$BLIND_ID"'"],"rounds":3,"round_secs":10,"reveal_secs":3,"lobby_secs":0}' "$JAR"
+	[ "$STATUS/$(jqb .code)" != 409/channel_empty ]
+}
+wait_for 15 start_game
+check "start → 200 \"Blind test started: 3 rounds.\"" is "$STATUS/$(jqb '.message // .error')" "200/Blind test started: 3 rounds."
+check "round 1 started" wait_for 90 phase_is "$JAR" round
+api GET /api/state "" "$JAR"
+check "displayed title \"Blind test — round 1/3\"" is "$(jqb .current.title)" "Blind test — round 1/3"
+api GET /api/lyrics "" "$JAR"
+check "/api/lyrics → 409 \"No lyrics during a blind test.\"" is "$STATUS/$(jqb .error)" "409/No lyrics during a blind test."
+API_LANG=fr api GET /api/lyrics "" "$JAR"
+check "... with Accept-Language: fr → \"Pas de paroles pendant un blind test.\"" is "$STATUS/$(jqb .error)" "409/Pas de paroles pendant un blind test."
+n="$(pm_count)"
+ts "0|PM !np"
+check "!np during the game → answer" wait_for 10 pm_after "$n"
+check "... \"Blind test running: round 1/3\", without title" \
+	bash -c 'grep -q "Blind test running: round 1/3" <<<"$2" && ! grep -qE "$1" <<<"$2"' _ "$SECRET_RE" "$(last_pm)"
+api POST /api/blindtest/stop '{}' "$JAR"
+check "stop → \"Game stopped.\"" is "$STATUS/$(jqb '.message // .error')" "200/Game stopped."
+check "game finished" wait_for 20 phase_is "$JAR" finished
+
+# Back to French for the rest of the run.
+api GET /api/config "" "$JAR"
+CFG="$BODY"
+api POST /api/config "$(config_edit '.bot.language = "fr"')" "$JAR"
+check "switch back to French → 200" is "$STATUS" 200
+api GET /api/config "" "$JAR"
+check "... bot.language = fr" is "$(jqb .bot.language)" fr
+# French is also the config.toml value: settings.json then drops its own copy (or keeps "fr").
+check "... settings.json no longer says en" is "$(jq -r '.language // "fr"' "$DATA/settings.json" 2>/dev/null)" fr
+api POST /api/action '{"action":"pause"}' "$JAR"
+check "French bot, no header → \"Rien en cours de lecture.\"" is "$(jqb .error)" "Rien en cours de lecture."
+API_LANG=en api POST /api/action '{"action":"pause"}' "$JAR"
+check "French bot, Accept-Language: en → \"Nothing is playing.\"" is "$(jqb .error)" "Nothing is playing."
+n="$(pm_count)"
+ts "0|PM !uid"
+check "!uid → French answer again" wait_for 10 pm_after "$n"
+check "... \"Ton identifiant TeamSpeak : \"" bash -c 'grep -q "^Ton identifiant TeamSpeak : " <<<"$1"' _ "$(last_pm)"
 
 # --- 11. Server outage ----------------------------------------------------------------------
 
