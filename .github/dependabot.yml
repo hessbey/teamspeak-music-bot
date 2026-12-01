@@ -16,6 +16,10 @@ updates:
     directory: /dashboard
     schedule:
       interval: weekly
+    ignore:
+      # The types follow the oldest supported Node.js (engines in package.json), not the newest.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       npm:
         update-types: [minor, patch]
