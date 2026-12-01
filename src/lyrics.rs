@@ -118,7 +118,7 @@ async fn search(http: &reqwest::Client, params: &[(&str, &str)]) -> Result<Vec<V
 		.map_err(|e| format!("service de paroles injoignable : {}", crate::text::error_chain(&e)))?
 		.json()
 		.await
-		.map_err(|e| format!("réponse du service de paroles illisible : {}", crate::text::error_chain(&e)))?;
+		.map_err(|e| format!("réponse du service de paroles illisible : {}", crate::text::error_chain(&e.without_url())))?;
 	Ok(v.as_array().cloned().unwrap_or_default())
 }
 

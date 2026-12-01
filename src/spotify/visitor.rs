@@ -181,7 +181,7 @@ async fn download(http: &reqwest::Client, url: &str, limit: usize, timeout: Dura
 		return Err(format!("{} trop volumineux", url));
 	}
 	let mut body = Vec::new();
-	while let Some(chunk) = resp.chunk().await.map_err(|e| crate::text::error_chain(&e))? {
+	while let Some(chunk) = resp.chunk().await.map_err(|e| crate::text::error_chain(&e.without_url()))? {
 		if body.len() + chunk.len() > limit {
 			return Err(format!("{} trop volumineux", url));
 		}
@@ -253,7 +253,7 @@ async fn query(http: &reqwest::Client, token: &str, op: Op, hash: &str, uri: &st
 	let text = resp
 		.text()
 		.await
-		.map_err(|e| QueryError::Other(format!("réponse Spotify illisible : {}", crate::text::error_chain(&e))))?;
+		.map_err(|e| QueryError::Other(format!("réponse Spotify illisible : {}", crate::text::error_chain(&e.without_url()))))?;
 	if status == reqwest::StatusCode::UNAUTHORIZED {
 		return Err(QueryError::Token);
 	}

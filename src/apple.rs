@@ -75,8 +75,10 @@ pub async fn resolve(link: &Link, cfg: &Config, http: &reqwest::Client) -> Resul
 			if !resp.status().is_success() {
 				return Err(format!("Apple Music a répondu {}", resp.status()));
 			}
-			let html =
-				resp.text().await.map_err(|e| format!("réponse Apple Music illisible : {}", crate::text::error_chain(&e)))?;
+			let html = resp
+				.text()
+				.await
+				.map_err(|e| format!("réponse Apple Music illisible : {}", crate::text::error_chain(&e.without_url())))?;
 			let res = parse_page(&html, cfg.bot.max_playlist)?;
 			if res.tracks.is_empty() {
 				return Err("aucun titre lisible dans ce lien Apple Music.".into());
@@ -97,7 +99,7 @@ async fn song(id: &str, country: &str, http: &reqwest::Client) -> Result<Resolve
 		.map_err(|e| format!("Apple Music injoignable : {}", crate::text::error_chain(&e)))?
 		.json()
 		.await
-		.map_err(|e| format!("réponse Apple Music illisible : {}", crate::text::error_chain(&e)))?;
+		.map_err(|e| format!("réponse Apple Music illisible : {}", crate::text::error_chain(&e.without_url())))?;
 	let r = v
 		.get("results")
 		.and_then(Value::as_array)

@@ -20,7 +20,7 @@ pub(super) async fn embed_page(link: &Link, http: &reqwest::Client, fresh: bool)
 	if !resp.status().is_success() {
 		return Err(format!("Spotify a répondu {}", resp.status()));
 	}
-	resp.text().await.map_err(|e| format!("réponse Spotify illisible : {}", crate::text::error_chain(&e)))
+	resp.text().await.map_err(|e| format!("réponse Spotify illisible : {}", crate::text::error_chain(&e.without_url())))
 }
 
 /// `__NEXT_DATA__` data of a public Spotify page.
@@ -99,7 +99,7 @@ pub(super) async fn oembed_track(link: &Link, http: &reqwest::Client) -> Result<
 		.map_err(|e| format!("oEmbed Spotify : {}", crate::text::error_chain(&e)))?
 		.json()
 		.await
-		.map_err(|e| format!("oEmbed Spotify illisible : {}", crate::text::error_chain(&e)))?;
+		.map_err(|e| format!("oEmbed Spotify illisible : {}", crate::text::error_chain(&e.without_url())))?;
 	let title = v.get("title").and_then(Value::as_str).unwrap_or("");
 	let t = make_track(title, &[], None, Some(link.url())).ok_or("titre Spotify introuvable.")?;
 	Ok(Resolved { tracks: vec![t], collection: None, truncated: false })

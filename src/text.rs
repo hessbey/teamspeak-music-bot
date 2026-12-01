@@ -123,6 +123,8 @@ pub fn split_message(s: &str, max: usize) -> Vec<String> {
 /// An error followed by its causes, as `error: cause: cause`. HTTP client errors only display
 /// their outermost layer; the causes (connection refused, DNS failure, invalid JSON...) are what
 /// tells the user what went wrong. A cause already included in the text is not repeated.
+/// Callers pass body and decode errors through `reqwest::Error::without_url`: since reqwest 0.12
+/// they carry the full request URL, which can be long and include the searched text.
 pub fn error_chain(e: &dyn std::error::Error) -> String {
 	let mut out = e.to_string();
 	let mut source = e.source();
@@ -217,5 +219,24 @@ mod tests {
 		let e = Layer("request failed: refused", Some(Box::new(Layer("refused", Some(Box::new(Layer("refused", None)))))));
 		assert_eq!(error_chain(&e), "request failed: refused");
 		assert_eq!(error_chain(&Layer("alone", None)), "alone");
+	}
+
+	/// A response body that is not JSON: the message names the problem without the request URL.
+	#[tokio::test]
+	async fn decode_error_without_url() {
+		use tokio::io::{AsyncReadExt, AsyncWriteExt};
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let url = format!("http://{}/search?q=titre", listener.local_addr().unwrap());
+		let server = tokio::spawn(async move {
+			let (mut sock, _) = listener.accept().await.unwrap();
+			let mut buf = [0u8; 1024];
+			let _ = sock.read(&mut buf).await;
+			sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nbad").await.unwrap();
+		});
+		let http = reqwest::Client::builder().no_proxy().build().unwrap();
+		let e = http.get(&url).send().await.unwrap().json::<serde_json::Value>().await.unwrap_err();
+		assert!(error_chain(&e).contains("/search?q=titre"));
+		assert_eq!(error_chain(&e.without_url()), "error decoding response body: expected value at line 1 column 1");
+		server.await.unwrap();
 	}
 }
