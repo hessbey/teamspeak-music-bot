@@ -1,7 +1,9 @@
 // A section of the Settings page: plank (.card class) with an icon tile, title and introduction.
 import type { CSSProperties, ReactNode } from 'react';
 
+import { useT } from '@/lib/i18n';
 import { Ico, SECTION_ICONS } from './icons';
+import { messages } from './messages';
 import { SECTIONS, type SectionId } from './model';
 import st from './Settings.module.css';
 
@@ -16,6 +18,7 @@ interface Props {
 }
 
 export default function Section({ id, title, intro, changes = 0, tone, children }: Props) {
+  const t = useT(messages);
   const index = SECTIONS.findIndex((x) => x.id === id);
   return (
     <section
@@ -30,12 +33,10 @@ export default function Section({ id, title, intro, changes = 0, tone, children 
         </span>
         <div className={st.titleRow}>
           <h2 id={`${id}-titre`} className={st.title} tabIndex={-1}>
-            {title ?? SECTIONS[index].label}
+            {title ?? t.sections[id].label}
           </h2>
           {changes > 0 && (
-            <span className={st.changes}>
-              {changes} {changes > 1 ? 'modifications' : 'modification'}
-            </span>
+            <span className={st.changes}>{t.changes(changes)}</span>
           )}
         </div>
         {intro && <p className={st.intro}>{intro}</p>}

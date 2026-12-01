@@ -1,7 +1,10 @@
 // Permissions of the logged-in person, as computed by the bot (`me.can`, `me.channel_id`) and
 // depending on the blind test in progress. Denied controls stay visible but disabled, with the
-// reason in a tooltip; the bot re-checks every action anyway.
+// reason in a tooltip; the bot re-checks every action anyway. Reasons are in the viewer's language
+// (`lang`, first parameter).
 
+import { isLang, type Lang } from './i18n/core.ts';
+import { messages } from './perm.messages.ts';
 import type { PlaylistSummary, Snapshot } from './types';
 
 /** What a control requires: controlling the music, an admin-only music action, adding playlists
@@ -15,16 +18,23 @@ export interface ReasonOptions {
   duringGame?: boolean;
 }
 
-export const BLIND_TEST_RUNNING = 'Blind test en cours.';
-export const ADMIN_ONLY = 'Réservé aux administrateurs du bot.';
-export const PASSWORD_ONLY = 'Réservé à la connexion par mot de passe administrateur.';
-/** Settings denied when the admin list is empty (everyone is an admin for chat commands). */
-export const SETTINGS_OPEN_LIST =
-  'Liste des administrateurs vide : réservé à la connexion par mot de passe administrateur.';
-export const BOT_OFFLINE = "Le bot n'est pas connecté à TeamSpeak.";
-export const TS_ABSENT = 'TeamSpeak ne te voit plus sur le serveur.';
-export const OWN_CHANNEL_ONLY = 'Tu ne peux faire venir le bot que dans ton propre canal.';
-export const NOT_SEEKABLE = 'Impossible de se déplacer dans un direct ou un titre dont la durée est inconnue.';
+/** Reasons in every language (lib/perm.messages.ts). */
+export { messages as permMessages, type PermMessages } from './perm.messages.ts';
+
+// ---------- Transition ----------
+// Pages not converted yet still call these helpers without the language (former signatures) and
+// get French, as before. Those forms are marked deprecated; once every caller passes the
+// language, delete them, `withLang` and BLIND_TEST_RUNNING: the type check then lists any caller
+// left behind.
+
+/** Arguments with or without the language first; without it, French. */
+type LangArgs<T extends unknown[]> = [Lang, ...T] | T;
+function withLang<T extends unknown[]>(args: LangArgs<T>): [Lang, ...T] {
+  return isLang(args[0]) ? (args as [Lang, ...T]) : ['fr', ...(args as T)];
+}
+
+/** @deprecated Use `permMessages[lang].blindTestRunning`. */
+export const BLIND_TEST_RUNNING = messages.fr.blindTestRunning;
 
 /** Control the music (playback, queue, adding tracks). */
 export const canControl = (s: Snapshot) => s.me.can.control && !s.blindtest;
@@ -45,20 +55,20 @@ export function botChannelName(s: Snapshot): string | null {
 }
 
 /** "Join the channel" message including the bot's channel name. */
-export function joinChannelHint(s: Snapshot): string {
-  const name = botChannelName(s);
-  return name ? `Rejoins le canal « ${name} » du bot pour interagir.` : 'Rejoins le canal du bot pour interagir.';
+export function joinChannelHint(lang: Lang, s: Snapshot): string {
+  return messages[lang].joinChannel(botChannelName(s));
 }
 
 /** Why `me.can.control` is false (bot offline, user not on the server, not in the channel). */
-function controlReason(s: Snapshot): string | null {
+function controlReason(lang: Lang, s: Snapshot): string | null {
   const me = s.me;
+  const t = messages[lang];
   if (me.can.control) return null;
-  if (!s.connected || me.presence === 'unknown') return BOT_OFFLINE;
-  if (me.presence === 'absent') return TS_ABSENT;
-  if (!me.in_channel) return joinChannelHint(s);
+  if (!s.connected || me.presence === 'unknown') return t.botOffline;
+  if (me.presence === 'absent') return t.tsAbsent;
+  if (!me.in_channel) return joinChannelHint(lang, s);
   // The bot refuses for an unknown reason (state not up to date yet): most likely case.
-  return BOT_OFFLINE;
+  return t.botOffline;
 }
 
 /**
@@ -67,33 +77,42 @@ function controlReason(s: Snapshot): string | null {
  * `canAdminMusic` (admin), `me.can.library`, `me.can.settings`; with `duringGame`,
  * a running game is not a reason to refuse (`canSetVolume` for admin).
  */
-export function disabledReason(s: Snapshot, need: Need, opts: ReasonOptions = {}): string | null {
+export function disabledReason(lang: Lang, s: Snapshot, need: Need, opts?: ReasonOptions): string | null;
+/** @deprecated Pass the viewer's language first: this former form answers in French. */
+export function disabledReason(s: Snapshot, need: Need, opts?: ReasonOptions): string | null;
+export function disabledReason(...args: LangArgs<[Snapshot, Need, ReasonOptions?]>): string | null {
+  const [lang, s, need, opts = {}] = withLang(args);
   const me = s.me;
+  const t = messages[lang];
   const game = !opts.duringGame && s.blindtest !== null;
   switch (need) {
     case 'control':
-      if (game) return BLIND_TEST_RUNNING;
-      return controlReason(s);
+      if (game) return t.blindTestRunning;
+      return controlReason(lang, s);
     case 'admin':
-      if (game) return BLIND_TEST_RUNNING;
-      if (!me.can.admin) return ADMIN_ONLY;
-      return controlReason(s);
+      if (game) return t.blindTestRunning;
+      if (!me.can.admin) return t.adminOnly;
+      return controlReason(lang, s);
     case 'library':
-      return me.can.library ? null : ADMIN_ONLY;
+      return me.can.library ? null : t.adminOnly;
     case 'settings':
       if (me.can.settings) return null;
-      if (me.kind === 'teamspeak' && me.admins_open) return SETTINGS_OPEN_LIST;
-      return me.kind === 'teamspeak' ? ADMIN_ONLY : PASSWORD_ONLY;
+      if (me.kind === 'teamspeak' && me.admins_open) return t.settingsOpenList;
+      return me.kind === 'teamspeak' ? t.adminOnly : t.passwordOnly;
   }
 }
 
 /** Why seeking in the current track is not possible (karaoke lines not clickable), or null:
  *  same permissions as pause and skip, plus a known duration. */
-export function seekReason(s: Snapshot): string | null {
-  const denied = disabledReason(s, 'control');
+export function seekReason(lang: Lang, s: Snapshot): string | null;
+/** @deprecated Pass the viewer's language first: this former form answers in French. */
+export function seekReason(s: Snapshot): string | null;
+export function seekReason(...args: LangArgs<[Snapshot]>): string | null {
+  const [lang, s] = withLang(args);
+  const denied = disabledReason(lang, s, 'control');
   if (denied) return denied;
   const d = s.current?.duration;
-  return d != null && d > 0 ? null : NOT_SEEKABLE;
+  return d != null && d > 0 ? null : messages[lang].notSeekable;
 }
 
 /** Maximum number of links the API accepts in a single import; for a member: src/library.rs,
@@ -105,7 +124,7 @@ export const MEMBER_MAX_LINKS = 5;
 export const importLinkLimit = (s: Snapshot) => (s.me.can.admin ? MAX_LINKS : MEMBER_MAX_LINKS);
 
 /** Editing a playlist reserved to others: names the person who added it. */
-export const adderOnly = (name: string) => `Réservé aux administrateurs du bot et à ${name}, qui a ajouté cette playlist.`;
+export const adderOnly = (lang: Lang, name: string) => messages[lang].adderOnly(name);
 
 type EditablePlaylist = Pick<PlaylistSummary, 'added_by' | 'mine'>;
 
@@ -117,54 +136,52 @@ export function canEditPlaylist(s: Snapshot, p: EditablePlaylist): boolean {
 }
 
 /** Why this playlist cannot be edited, or null (see `canEditPlaylist`). */
-export function playlistEditReason(s: Snapshot, p: EditablePlaylist): string | null {
+export function playlistEditReason(lang: Lang, s: Snapshot, p: EditablePlaylist): string | null;
+/** @deprecated Pass the viewer's language first: this former form answers in French. */
+export function playlistEditReason(s: Snapshot, p: EditablePlaylist): string | null;
+export function playlistEditReason(...args: LangArgs<[Snapshot, EditablePlaylist]>): string | null {
+  const [lang, s, p] = withLang(args);
   if (canEditPlaylist(s, p)) return null;
-  return p.added_by ? adderOnly(p.added_by.name) : ADMIN_ONLY;
+  return p.added_by ? adderOnly(lang, p.added_by.name) : messages[lang].adminOnly;
+}
+
+/** Note under the import field, and the button tooltip. */
+export interface LockedNote {
+  note: string;
+  title: string;
 }
 
 /** Several pasted links whose playlist is already in the library and cannot be updated by this
  *  person: warning note, plus the button tooltip when all of them are. `locked`: those playlists
  *  (with or without a known author). */
-export function lockedLinksNote(locked: Pick<PlaylistSummary, 'added_by'>[]): { note: string; title: string } | null {
+export function lockedLinksNote(lang: Lang, locked: Pick<PlaylistSummary, 'added_by'>[]): LockedNote | null;
+/** @deprecated Pass the viewer's language first: this former form answers in French. */
+export function lockedLinksNote(locked: Pick<PlaylistSummary, 'added_by'>[]): LockedNote | null;
+export function lockedLinksNote(...args: LangArgs<[Pick<PlaylistSummary, 'added_by'>[]]>): LockedNote | null {
+  const [lang, locked] = withLang(args);
   const n = locked.length;
   if (n === 0) return null;
+  const t = messages[lang].locked;
   const known = locked.filter((p) => p.added_by).length;
-  if (known === 0) {
-    // Playlists without a known author: admins only.
-    return n > 1
-      ? {
-          note: `${n} liens sont déjà dans la bibliothèque : ils ne seront pas mis à jour (seuls les administrateurs du bot peuvent les mettre à jour).`,
-          title: 'Ces playlists sont déjà dans la bibliothèque : seuls les administrateurs du bot peuvent les mettre à jour.',
-        }
-      : {
-          note: 'Un lien est déjà dans la bibliothèque : il ne sera pas mis à jour (seuls les administrateurs du bot peuvent la mettre à jour).',
-          title: 'Cette playlist est déjà dans la bibliothèque : seuls les administrateurs du bot peuvent la mettre à jour.',
-        };
-  }
-  if (known === n) {
-    return n > 1
-      ? {
-          note: `${n} liens sont déjà dans la bibliothèque, ajoutés par quelqu’un d’autre : ils ne seront pas mis à jour (réservé aux administrateurs et à la personne qui les a ajoutés).`,
-          title: 'Ces playlists sont déjà dans la bibliothèque, ajoutées par d’autres personnes.',
-        }
-      : {
-          note: 'Un lien est déjà dans la bibliothèque, ajouté par quelqu’un d’autre : il ne sera pas mis à jour (réservé aux administrateurs et à la personne qui l’a ajouté).',
-          title: 'Cette playlist est déjà dans la bibliothèque, ajoutée par quelqu’un d’autre.',
-        };
-  }
+  // Playlists without a known author: admins only.
+  if (known === 0) return n > 1 ? t.noAuthorMany(n) : t.noAuthorOne;
+  if (known === n) return n > 1 ? t.othersMany(n) : t.othersOne;
   // Mixed: some have a known author, others do not.
-  return {
-    note: `${n} liens sont déjà dans la bibliothèque : ils ne seront pas mis à jour (réservé aux administrateurs et, quand elle est connue, à la personne qui a ajouté la playlist).`,
-    title: 'Ces playlists sont déjà dans la bibliothèque : seuls les administrateurs du bot et les personnes qui les ont ajoutées peuvent les mettre à jour.',
-  };
+  return t.mixed(n);
 }
 
-/** Why « Venir ici » is disabled for this channel, or null (see `canJoinChannel`). */
-export function joinChannelReason(s: Snapshot, channelId: number): string | null {
-  if (s.blindtest) return BLIND_TEST_RUNNING;
+/** Why the "bring the bot here" button is disabled for this channel, or null (see
+ *  `canJoinChannel`). */
+export function joinChannelReason(lang: Lang, s: Snapshot, channelId: number): string | null;
+/** @deprecated Pass the viewer's language first: this former form answers in French. */
+export function joinChannelReason(s: Snapshot, channelId: number): string | null;
+export function joinChannelReason(...args: LangArgs<[Snapshot, number]>): string | null {
+  const [lang, s, channelId] = withLang(args);
+  const t = messages[lang];
+  if (s.blindtest) return t.blindTestRunning;
   if (s.me.role === 'owner') return null;
-  if (!s.me.can.admin) return ADMIN_ONLY;
+  if (!s.me.can.admin) return t.adminOnly;
   if (channelId === s.me.channel_id) return null;
-  if (!s.connected || s.me.presence === 'unknown') return BOT_OFFLINE;
-  return s.me.channel_id === null ? TS_ABSENT : OWN_CHANNEL_ONLY;
+  if (!s.connected || s.me.presence === 'unknown') return t.botOffline;
+  return s.me.channel_id === null ? t.tsAbsent : t.ownChannelOnly;
 }

@@ -6,10 +6,12 @@ import { keepSelfError, settingsNotice } from '@/components/access';
 import Identity from '@/components/Identity';
 import { api } from '@/lib/api';
 import { useBot } from '@/lib/bot';
+import { commonMessages, fmtDate, useLang, useT } from '@/lib/i18n';
 import type { ConfigView, Me } from '@/lib/types';
 import { AccessSection, AudioSection, ChatSection, IdleSection, ServerSection, SourcesSection, SpotifySection, type FormApi } from './ConfigSections';
 import { applyDraft, clearDraft, draftOffer, saveDraft, type DraftOffer } from './draftStore';
 import { Ico, IconUndo } from './icons';
+import { messages } from './messages';
 import {
   changedFields,
   ENV_VAR,
@@ -28,8 +30,6 @@ import st from './Settings.module.css';
 import Toc from './Toc';
 
 const FORM_ID = 'reglages-formulaire';
-const LEAVE = 'Des réglages ne sont pas enregistrés. Quitter la page quand même ?';
-const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 export default function SettingsPage() {
   const { state } = useBot();
@@ -41,12 +41,13 @@ export default function SettingsPage() {
   return <FullSettings me={state.me} />;
 }
 
-/** "Ta connexion" card: role, permissions and TeamSpeak identifier to copy. */
+/** "Your connection" card: role, permissions and TeamSpeak identifier to copy. */
 function IdentityCard({ me }: { me: Me }) {
+  const t = useT(messages).page;
   return (
     <section className={`card ${st.identity}`} aria-labelledby="ta-connexion">
       <h2 id="ta-connexion" className={st.identityTitle}>
-        Ta connexion{me.kind === 'teamspeak' ? ` : ${me.name}` : ''}
+        {t.identity(me.kind === 'teamspeak' ? me.name : null)}
       </h2>
       <Identity me={me} />
     </section>
@@ -55,13 +56,15 @@ function IdentityCard({ me }: { me: Me }) {
 
 /** Settings page without access to the bot's settings: explanation, identity and Animations section. */
 function ReservedSettings({ me }: { me: Me }) {
-  const notice = settingsNotice(me);
+  const { lang } = useLang();
+  const t = useT(messages).page;
+  const notice = settingsNotice(lang, me);
   return (
     <div className={st.root}>
       <div className={`page-head ${st.pageHead}`}>
         <div>
-          <h1 className="page-title">Réglages</h1>
-          <p className="page-sub">Ta connexion, le décor de saison et la préférence d’animations de ce navigateur.</p>
+          <h1 className="page-title">{t.title}</h1>
+          <p className="page-sub">{t.subReserved}</p>
         </div>
       </div>
       <div className={st.reserved}>
@@ -70,7 +73,7 @@ function ReservedSettings({ me }: { me: Me }) {
             <Ico name="cadenas" size="l" />
           </span>
           <div>
-            <h2 className={st.reservedTitle}>Réglages du bot</h2>
+            <h2 className={st.reservedTitle}>{t.botSettings}</h2>
             {notice && (
               <>
                 <p>{notice.text}</p>
@@ -89,6 +92,10 @@ function ReservedSettings({ me }: { me: Me }) {
 
 function FullSettings({ me }: { me: Me }) {
   const { motion, refresh } = useBot();
+  const { lang } = useLang();
+  const all = useT(messages);
+  const t = all.page;
+  const common = useT(commonMessages);
   const router = useRouter();
   const [cfg, setCfg] = useState<ConfigView | null>(null);
   const [base, setBase] = useState<Draft | null>(null);
@@ -108,6 +115,11 @@ function FullSettings({ me }: { me: Me }) {
     return d;
   }, []);
 
+  // Generic error text, read when a load fails: changing the language must not reload the
+  // configuration (it would drop the draft).
+  const errorText = useRef(common.error);
+  errorText.current = common.error;
+
   const load = useCallback(async () => {
     setLoadError(null);
     try {
@@ -116,7 +128,7 @@ function FullSettings({ me }: { me: Me }) {
       // Changes left pending (sign-out, expired session, reload): offer to restore them.
       setOffer(draftOffer(d, c));
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : 'Erreur');
+      setLoadError(e instanceof Error ? e.message : errorText.current);
     }
   }, [apply]);
 
@@ -126,14 +138,14 @@ function FullSettings({ me }: { me: Me }) {
 
   const changed = useMemo(() => (draft && base ? changedFields(draft, base) : new Set<FieldKey>()), [draft, base]);
   const errors = useMemo(() => {
-    const e = draft && cfg ? validate(draft, cfg) : new Map<FieldKey, string>();
+    const e = draft && cfg ? validate(lang, draft, cfg) : new Map<FieldKey, string>();
     // A field set by the environment cannot be edited here: it must not block saving.
     cfg?.locked.forEach((k) => e.delete(k));
     // An administrator signed in through TeamSpeak cannot remove themselves from the list (the bot refuses too).
-    const self = draft ? keepSelfError(draft.bot.admins, me) : null;
+    const self = draft ? keepSelfError(lang, draft.bot.admins, me) : null;
     if (self && !e.has('bot.admins')) e.set('bot.admins', self);
     return e;
-  }, [draft, cfg, me]);
+  }, [draft, cfg, me, lang]);
   const dirty = changed.size > 0;
 
   const update = useCallback(<K extends SectionKey>(section: K, patch: Partial<Draft[K]>) => {
@@ -158,11 +170,11 @@ function FullSettings({ me }: { me: Me }) {
       fs: (key: FieldKey) => ({
         modified: changed.has(key),
         error: errors.get(key),
-        lockedBy: cfg.locked.includes(key) ? (ENV_VAR[key] ?? 'variable d’environnement') : null,
+        lockedBy: cfg.locked.includes(key) ? (ENV_VAR[key] ?? all.fields.envVar) : null,
       }),
       count: (section: SectionKey) => [...changed].filter((k) => k.startsWith(`${section}.`)).length,
     };
-  }, [cfg, draft, update, changed, errors]);
+  }, [cfg, draft, update, changed, errors, all]);
 
   const [counts, errCounts] = useMemo(() => {
     const c: Partial<Record<SectionId, number>> = {};
@@ -193,7 +205,7 @@ function FullSettings({ me }: { me: Me }) {
     }
     if (!dirty) return;
     // The form is disabled while saving: focus will then go back to the current field (or to the
-    // last modified field if "Enregistrer" was clicked, since that button disappears).
+    // last modified field if "Save" was clicked, since that button disappears).
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const refocus = () =>
       requestAnimationFrame(() => {
@@ -206,9 +218,9 @@ function FullSettings({ me }: { me: Me }) {
     let message: string;
     try {
       const r = await api.saveConfig(toEdit(draft));
-      message = r.message || 'Réglages enregistrés.';
+      message = r.message || t.saved;
     } catch (err) {
-      setServerError(err instanceof Error ? err.message : 'Erreur');
+      setServerError(err instanceof Error ? err.message : common.error);
       setSaving(false);
       refocus();
       return;
@@ -217,7 +229,7 @@ function FullSettings({ me }: { me: Me }) {
       apply(await api.config());
       setSaved(message);
     } catch {
-      setServerError('Réglages enregistrés, mais impossible de les recharger : actualise la page.');
+      setServerError(t.savedNoReload);
     }
     setSaving(false);
     refocus();
@@ -258,11 +270,15 @@ function FullSettings({ me }: { me: Me }) {
 
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
+  // Texts of the leave confirmation, read when asked (the effect below does not restart when the
+  // language changes).
+  const leaveText = useRef(t);
+  leaveText.current = t;
   useEffect(() => {
     let confirmed = false;
     const ask = () => {
       if (confirmed || !dirtyRef.current) return true;
-      confirmed = window.confirm(LEAVE);
+      confirmed = window.confirm(leaveText.current.leave);
       // Leaving accepted: the changes are discarded for good.
       if (confirmed) clearDraft();
       return confirmed;
@@ -289,7 +305,7 @@ function FullSettings({ me }: { me: Me }) {
       if (url.split(/[?#]/)[0] === router.pathname) return;
       if (!ask()) {
         router.events.emit('routeChangeError');
-        throw 'Navigation annulée : réglages non enregistrés.';
+        throw leaveText.current.navCancelled;
       }
     };
     const state = typeof window !== 'undefined' ? window.history.state : null;
@@ -377,8 +393,8 @@ function FullSettings({ me }: { me: Me }) {
     <div className={st.root}>
       <div className={`page-head ${st.pageHead}`}>
         <div>
-          <h1 className="page-title">Réglages</h1>
-          <p className="page-sub">Le serveur, la voix du ménestrel, son luth et les clés de la taverne. Tout s’applique dès l’enregistrement.</p>
+          <h1 className="page-title">{t.title}</h1>
+          <p className="page-sub">{t.subFull}</p>
         </div>
       </div>
 
@@ -388,11 +404,11 @@ function FullSettings({ me }: { me: Me }) {
             <Ico name="attention" size="l" />
           </span>
           <div>
-            <h2 className={st.loadErrorTitle}>Impossible de lire les réglages</h2>
+            <h2 className={st.loadErrorTitle}>{t.loadError}</h2>
             <p className="muted">{loadError}</p>
           </div>
           <button type="button" className="btn" onClick={load}>
-            Réessayer
+            {t.retry}
           </button>
         </div>
       ) : !f || !cfg ? (
@@ -405,26 +421,22 @@ function FullSettings({ me }: { me: Me }) {
           </aside>
           <div className={st.main}>
             {offer && (
-              <div className={st.restore} role="region" aria-label="Modifications retrouvées">
+              <div className={st.restore} role="region" aria-label={t.restore.region}>
                 <span className={st.restoreIcon} aria-hidden="true">
                   <IconUndo />
                 </span>
                 <div className={st.restoreText}>
-                  <strong>
-                    {offer.count} modification{offer.count > 1 ? 's' : ''} non enregistrée{offer.count > 1 ? 's' : ''} retrouvée
-                    {offer.count > 1 ? 's' : ''}
-                  </strong>{' '}
+                  <strong>{t.restore.found(offer.count)}</strong>{' '}
                   <span className="muted">
-                    (laissée{offer.count > 1 ? 's' : ''} à {timeFmt.format(offer.stored.at)}). Les mots de passe saisis ne sont jamais
-                    conservés.
+                    {t.restore.left(offer.count, fmtDate(lang, offer.stored.at / 1000, { hour: '2-digit', minute: '2-digit' }))}
                   </span>
                 </div>
                 <div className={st.restoreActions}>
                   <button type="button" className="btn btn--small btn--ghost" onClick={dropOffer}>
-                    Ignorer
+                    {t.restore.ignore}
                   </button>
                   <button type="button" className="btn btn--small btn--primary" onClick={restoreOffer}>
-                    Reprendre
+                    {t.restore.resume}
                   </button>
                 </div>
               </div>
@@ -438,7 +450,7 @@ function FullSettings({ me }: { me: Me }) {
                 if (e.target.matches('input, textarea, select')) lastField.current = e.target;
               }}
               noValidate
-              aria-label="Réglages du bot"
+              aria-label={t.botSettings}
             >
               {/* Disabled while saving: nothing typed would be lost on reload. */}
               <fieldset className={st.fieldset} disabled={saving} aria-busy={saving || undefined}>
@@ -488,8 +500,9 @@ function smooth(motion: string): boolean {
 }
 
 function Skeleton() {
+  const t = useT(messages).page;
   return (
-    <div className={st.layout} aria-busy="true" aria-label="Chargement des réglages">
+    <div className={st.layout} aria-busy="true" aria-label={t.loading}>
       <aside className={st.side}>
         <div className={`${st.toc} ${st.skeletonToc}`}>
           {SECTIONS.map((s) => (
@@ -506,7 +519,7 @@ function Skeleton() {
             <span className={`${st.skLine} ${st.skShort}`} />
           </div>
         ))}
-        <p className="visually-hidden">Chargement des réglages…</p>
+        <p className="visually-hidden">{t.loading}…</p>
       </div>
     </div>
   );

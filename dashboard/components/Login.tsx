@@ -3,8 +3,10 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { useBot } from '@/lib/bot';
 import { DEFAULT_BOT_NAME } from '@/lib/brand';
+import { commonMessages, useLang, useT } from '@/lib/i18n';
 import type { LoginInfo } from '@/lib/types';
-import { frenchSpaces } from './login/code';
+import { botText } from './login/code';
+import { messages } from './login/messages';
 import TsLogin from './login/TsLogin';
 import styles from './Login.module.css';
 
@@ -15,8 +17,13 @@ const INFO_RETRY_MS = 10_000;
 
 export default function Login() {
   const { login, loginTs, authMessage } = useBot();
+  const { lang } = useLang();
+  const t = useT(messages);
   /** null during the first load. */
   const [info, setInfo] = useState<LoginInfo | null>(null);
+  /** The bot could not be asked (no answer yet): TeamSpeak is shown as unavailable, with the
+   *  network error if there is one, otherwise a generic reason in the viewer's language. */
+  const [unreachable, setUnreachable] = useState(false);
   /** Tab chosen by the person, or set when the password is first shown; otherwise
    *  TeamSpeak. */
   const [chosen, setChosen] = useState<Tab | null>(null);
@@ -24,15 +31,19 @@ export default function Login() {
   useEffect(() => {
     let live = true;
     let t: ReturnType<typeof setTimeout> | undefined;
+    /** A response from the bot was received: it stays displayed when a later request fails. */
+    let received = false;
     // The password form is shown when TeamSpeak is unavailable: it stays on screen when TeamSpeak
-    // comes back (only the "Par TeamSpeak" button is re-enabled), so as not to wipe ongoing input.
+    // comes back (only the "With TeamSpeak" button is re-enabled), so as not to wipe ongoing input.
     const keepPassword = () => setChosen((c) => c ?? 'password');
     const load = () => {
       api
         .loginInfo()
         .then((i) => {
           if (!live) return;
+          received = true;
           setInfo(i);
+          setUnreachable(false);
           if (!i.ts_login) {
             keepPassword();
             t = setTimeout(load, INFO_RETRY_MS);
@@ -40,9 +51,12 @@ export default function Login() {
         })
         .catch((e: unknown) => {
           if (!live) return;
-          const reason = e instanceof ApiError && e.status === 0 ? e.message : "La connexion par TeamSpeak n'est pas disponible.";
+          const reason = e instanceof ApiError && e.status === 0 ? e.message : null;
           // A response already received stays displayed; otherwise the TeamSpeak tab is disabled.
-          setInfo((prev) => prev ?? { ts_login: false, reason, bot_name: DEFAULT_BOT_NAME });
+          if (!received) {
+            setInfo({ ts_login: false, reason, bot_name: DEFAULT_BOT_NAME });
+            setUnreachable(true);
+          }
           keepPassword();
           t = setTimeout(load, INFO_RETRY_MS);
         });
@@ -57,6 +71,7 @@ export default function Login() {
   const tsOff = info !== null && !info.ts_login;
   const tab: Tab | null = info === null ? null : tsOff ? 'password' : (chosen ?? 'ts');
   const botName = info?.bot_name || DEFAULT_BOT_NAME;
+  const reason = info?.reason ?? (unreachable ? t.tsUnavailable : null);
 
   return (
     <main className={styles.wrap}>
@@ -67,19 +82,17 @@ export default function Login() {
         <h1 id="login-title" className={styles.title}>
           {botName}
         </h1>
-        <p className={styles.sub}>Tableau de bord</p>
+        <p className={styles.sub}>{t.subtitle}</p>
         {authMessage && (
           <p className={`banner ${styles.notice}`} role="status">
-            {frenchSpaces(authMessage)}
+            {botText(lang, authMessage)}
           </p>
         )}
         <p className={styles.hello}>
-          {tab === 'password'
-            ? "Bienvenue à la taverne ! Ton mot de passe, et la porte s'ouvre."
-            : "Bienvenue à la taverne ! Ton pseudo TeamSpeak, un code, et la porte s'ouvre."}
+          {tab === 'password' ? t.helloPassword : t.helloTs}
         </p>
 
-        <div className={styles.tabs} role="group" aria-label="Façon de se connecter">
+        <div className={styles.tabs} role="group" aria-label={t.tabs}>
           <button
             type="button"
             className={`btn btn--ghost ${styles.tab}`}
@@ -87,7 +100,7 @@ export default function Login() {
             disabled={tsOff}
             onClick={() => setChosen('ts')}
           >
-            Par TeamSpeak
+            {t.tabTs}
           </button>
           <button
             type="button"
@@ -95,14 +108,15 @@ export default function Login() {
             aria-pressed={tab === 'password'}
             onClick={() => setChosen('password')}
           >
-            Mot de passe
+            {t.tabPassword}
           </button>
         </div>
-        {tsOff && info.reason && <p className={`small muted ${styles.reason}`}>{frenchSpaces(info.reason)}</p>}
+        {tsOff && reason && <p className={`small muted ${styles.reason}`}>{botText(lang, reason)}</p>}
 
         {tab === null && (
           <p className={`muted ${styles.loading}`} aria-busy="true">
-            Le crieur se renseigne<span className="px-anim-clignote">…</span>
+            {t.loading}
+            <span className="px-anim-clignote">…</span>
           </p>
         )}
         {tab === 'ts' && <TsLogin botName={botName} onLogin={loginTs} />}
@@ -114,6 +128,9 @@ export default function Login() {
 
 /** Sign-in with the administrator password. */
 function PasswordForm({ onLogin }: { onLogin: (password: string) => Promise<void> }) {
+  const { lang } = useLang();
+  const t = useT(messages);
+  const common = useT(commonMessages);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -126,7 +143,7 @@ function PasswordForm({ onLogin }: { onLogin: (password: string) => Promise<void
       await onLogin(password);
       setPassword('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur');
+      setError(err instanceof Error ? err.message : common.error);
     } finally {
       setBusy(false);
     }
@@ -135,7 +152,7 @@ function PasswordForm({ onLogin }: { onLogin: (password: string) => Promise<void
   return (
     <form className={styles.form} onSubmit={submit}>
       <label className="field">
-        <span>Mot de passe administrateur</span>
+        <span>{t.passwordLabel}</span>
         <input
           className="input"
           type="password"
@@ -148,10 +165,10 @@ function PasswordForm({ onLogin }: { onLogin: (password: string) => Promise<void
         />
       </label>
       <button type="submit" className={`btn btn--primary ${styles.submit}`} disabled={busy}>
-        {busy ? 'Ouverture…' : 'Entrer'}
+        {busy ? t.opening : t.enter}
       </button>
       <p className={`error ${styles.error}`} role="alert">
-        {frenchSpaces(error)}
+        {botText(lang, error)}
       </p>
     </form>
   );

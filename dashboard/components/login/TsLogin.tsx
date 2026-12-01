@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { api, ApiError, hasCode } from '@/lib/api';
+import { commonMessages, useLang, useT } from '@/lib/i18n';
 import type { CodeChallenge, VerifyBody } from '@/lib/types';
-import { fmtWait, frenchSpaces, secondsLeft } from './code';
+import { botText, fmtWait, secondsLeft } from './code';
 import CodeStep from './CodeStep';
+import { messages } from './messages';
 import NameCombobox from './NameCombobox';
 import styles from './TsLogin.module.css';
 import WaitText from './WaitText';
@@ -20,6 +22,9 @@ interface Props {
 
 /** Sign-in through TeamSpeak: nickname choice (code sent as a private message), then code entry. */
 export default function TsLogin({ botName, onLogin }: Props) {
+  const { lang } = useLang();
+  const t = useT(messages);
+  const common = useT(commonMessages);
   const [step, setStep] = useState<Step>({ kind: 'name' });
   const [name, setName] = useState('');
   const [error, setError] = useState('');
@@ -52,7 +57,7 @@ export default function TsLogin({ botName, onLogin }: Props) {
   }, [onName, busy]);
 
   function fail(e: unknown) {
-    const msg = e instanceof Error ? e.message : 'Erreur';
+    const msg = e instanceof Error ? e.message : common.error;
     if (e instanceof ApiError && e.retryIn) {
       setWaitUntil(Date.now() + e.retryIn * 1000);
       setNow(Date.now());
@@ -77,7 +82,7 @@ export default function TsLogin({ botName, onLogin }: Props) {
     e.preventDefault();
     if (busy || waitIn > 0) return;
     if (!name.trim()) {
-      setError('Tape ton pseudo TeamSpeak.');
+      setError(t.typeNickname);
       return;
     }
     setBusy(true);
@@ -94,7 +99,7 @@ export default function TsLogin({ botName, onLogin }: Props) {
   function switchToTsCode() {
     const n = step.kind === 'code' && step.mode === 'web' ? step.challenge.name : name.trim();
     if (!n) {
-      setError("Tape d'abord ton pseudo TeamSpeak, puis choisis « J'ai reçu un code par !connexion ».");
+      setError(t.nicknameFirst);
       nameRef.current?.focus();
       return;
     }
@@ -125,14 +130,14 @@ export default function TsLogin({ botName, onLogin }: Props) {
     <form className={styles.form} onSubmit={submit} noValidate>
       <NameCombobox id="ts-pseudo" value={name} onChange={setName} disabled={busy} autoFocus inputRef={nameRef} />
       <button type="submit" className={`btn btn--primary ${styles.submit}`} disabled={busy || waitIn > 0}>
-        {busy ? 'Envoi du code…' : waitIn > 0 ? `Recevoir un code (${fmtWait(waitIn)})` : 'Recevoir un code'}
+        {busy ? t.sendingCode : waitIn > 0 ? t.getCodeIn(fmtWait(waitIn)) : t.getCode}
       </button>
       <p className={`error ${styles.error}`} role="alert">
-        {error || !waitMsg || waitIn === 0 ? frenchSpaces(error) : <WaitText message={waitMsg.text} first={waitMsg.secs} left={waitIn} />}
+        {error || !waitMsg || waitIn === 0 ? botText(lang, error) : <WaitText message={waitMsg.text} first={waitMsg.secs} left={waitIn} />}
       </p>
       <p className={styles.alt}>
         <button type="button" className="link-btn" onClick={switchToTsCode}>
-          J&apos;ai reçu un code par !connexion
+          {t.gotCode}
         </button>
       </p>
     </form>

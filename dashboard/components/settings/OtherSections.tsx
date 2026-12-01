@@ -2,14 +2,16 @@
 import dynamic from 'next/dynamic';
 import { Component, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
-import { PASSWORD_CHANGE_RESERVED } from '@/components/access';
+import { passwordChangeReserved } from '@/components/access';
 import { useWebgl } from '@/components/three/webgl';
 import { api } from '@/lib/api';
 import { useBot, type MotionLevel } from '@/lib/bot';
-import { fmtDate, plural } from '@/lib/format';
+import { commonMessages, useLang, useT } from '@/lib/i18n';
 import type { ConfigView, Me, StatsView } from '@/lib/types';
 import { Field, Note, Toggle, Toggles } from './fields';
 import { ChopeImage, Ico, IconCheck, IconEye, IconFlame, IconLock, IconWarn, type IconName } from './icons';
+import { messages } from './messages';
+import { richMessages } from './rich.messages';
 import Section from './Section';
 import st from './Settings.module.css';
 
@@ -19,6 +21,10 @@ import st from './Settings.module.css';
  *  disabled (the bot refuses the change from a TeamSpeak session). */
 export function PasswordSection({ cfg, allowed }: { cfg: ConfigView; allowed: boolean }) {
   const { initialPassword, setInitialPassword } = useBot();
+  const { lang } = useLang();
+  const t = useT(messages).password;
+  const rich = useT(richMessages);
+  const common = useT(commonMessages);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -29,14 +35,9 @@ export function PasswordSection({ cfg, allowed }: { cfg: ConfigView; allowed: bo
   const [done, setDone] = useState('');
   const len = [...next].length;
 
-  const errCurrent = tried && !current ? 'Indique le mot de passe actuel.' : '';
-  const errNext =
-    len > 256
-      ? 'Trop long (256 caractères au plus).'
-      : tried && len === 0
-        ? 'Choisis un nouveau mot de passe.'
-        : '';
-  const errConfirm = (tried || confirm.length >= len) && confirm && confirm !== next ? 'Les deux saisies ne correspondent pas.' : tried && !confirm ? 'Confirme le nouveau mot de passe.' : '';
+  const errCurrent = tried && !current ? t.errCurrent : '';
+  const errNext = len > 256 ? t.errTooLong : tried && len === 0 ? t.errNew : '';
+  const errConfirm = (tried || confirm.length >= len) && confirm && confirm !== next ? t.errMismatch : tried && !confirm ? t.errConfirm : '';
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -49,14 +50,14 @@ export function PasswordSection({ cfg, allowed }: { cfg: ConfigView; allowed: bo
     try {
       const r = await api.changePassword(current, next);
       // Message shown inside the section (no floating notification over the save bar).
-      setDone(r.message || 'Mot de passe modifié.');
+      setDone(r.message || t.changed);
       setInitialPassword(false);
       setCurrent('');
       setNext('');
       setConfirm('');
       setTried(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur');
+      setError(err instanceof Error ? err.message : common.error);
     } finally {
       setBusy(false);
     }
@@ -64,13 +65,10 @@ export function PasswordSection({ cfg, allowed }: { cfg: ConfigView; allowed: bo
 
   if (cfg.dashboard.password_locked) {
     return (
-      <Section id="securite" title="Mot de passe du tableau de bord" intro="Le mot de passe demandé pour ouvrir ce tableau de bord.">
+      <Section id="securite" title={t.title} intro={t.introLocked}>
         <Note icon={<IconLock />}>
-          <p>
-            Le mot de passe est imposé par <code>config.toml</code> (<code>dashboard.password</code>) ou par la variable
-            d’environnement <code>DASHBOARD_PASSWORD</code> : il ne peut pas être changé d’ici.
-          </p>
-          <p>Modifie-le à cet endroit, puis redémarre le bot.</p>
+          <p>{rich.passwordLocked}</p>
+          <p>{t.restart}</p>
         </Note>
       </Section>
     );
@@ -78,12 +76,10 @@ export function PasswordSection({ cfg, allowed }: { cfg: ConfigView; allowed: bo
 
   const stillInitial = allowed && initialPassword && !done;
   return (
-    <Section id="securite" title="Mot de passe du tableau de bord" intro="Le mot de passe demandé pour ouvrir ce tableau de bord, sur tous tes appareils.">
+    <Section id="securite" title={t.title} intro={t.intro}>
       {stillInitial && (
         <Note tone="warn" icon={<IconWarn />}>
-          <p>
-            Tu utilises encore le <strong>mot de passe initial</strong> généré au premier lancement. Choisis le tien.
-          </p>
+          <p>{rich.initialPassword}</p>
         </Note>
       )}
       <span className="visually-hidden" role="status">
@@ -96,14 +92,15 @@ export function PasswordSection({ cfg, allowed }: { cfg: ConfigView; allowed: bo
       )}
       {!allowed && (
         <Note icon={<IconLock />}>
-          <p>{PASSWORD_CHANGE_RESERVED}</p>
+          <p>{passwordChangeReserved(lang)}</p>
         </Note>
       )}
-      <form className={st.pwForm} onSubmit={submit} noValidate aria-label="Changer le mot de passe du tableau de bord">
+      <form className={st.pwForm} onSubmit={submit} noValidate aria-label={t.form}>
         <fieldset className={st.pwFieldset} disabled={!allowed}>
+          {/* Account name for password managers: stored data, the same in every language. */}
           <input type="text" name="username" autoComplete="username" value="tableau-de-bord" readOnly hidden />
           <div className={st.pwGrid}>
-            <Field label="Mot de passe actuel" state={{ error: errCurrent }}>
+            <Field label={t.current} state={{ error: errCurrent }}>
               {(a) => (
                 <input
                   {...a}
@@ -115,7 +112,7 @@ export function PasswordSection({ cfg, allowed }: { cfg: ConfigView; allowed: bo
                 />
               )}
             </Field>
-            <Field label="Nouveau mot de passe" state={{ error: errNext }}>
+            <Field label={t.next} state={{ error: errNext }}>
               {(a) => (
                 <input
                   {...a}
@@ -127,7 +124,7 @@ export function PasswordSection({ cfg, allowed }: { cfg: ConfigView; allowed: bo
                 />
               )}
             </Field>
-            <Field label="Confirmation" state={{ error: errConfirm }}>
+            <Field label={t.confirm} state={{ error: errConfirm }}>
               {(a) => (
                 <input
                   {...a}
@@ -140,7 +137,7 @@ export function PasswordSection({ cfg, allowed }: { cfg: ConfigView; allowed: bo
               )}
             </Field>
           </div>
-          <p className="small muted">Les autres appareils connectés devront se reconnecter.</p>
+          <p className="small muted">{t.otherDevices}</p>
           {error && (
             <p className={`error ${st.formError}`} role="alert">
               <IconWarn /> {error}
@@ -148,10 +145,10 @@ export function PasswordSection({ cfg, allowed }: { cfg: ConfigView; allowed: bo
           )}
           <div className={st.pwActions}>
             <button type="button" className="btn btn--ghost btn--small" aria-pressed={show} onClick={() => setShow((v) => !v)}>
-              <IconEye off={show} /> {show ? 'Masquer les saisies' : 'Afficher les saisies'}
+              <IconEye off={show} /> {show ? t.hide : t.show}
             </button>
             <button type="submit" className="btn btn--primary" disabled={busy}>
-              {busy ? 'Changement…' : 'Changer le mot de passe'}
+              {busy ? t.changing : t.change}
             </button>
           </div>
         </fieldset>
@@ -163,21 +160,18 @@ export function PasswordSection({ cfg, allowed }: { cfg: ConfigView; allowed: bo
 // ---------- Seasonal decorations ----------
 
 /**
- * Christmas theme, the same for everyone: saved by the bot on click (no "Enregistrer" button),
+ * Christmas theme, the same for everyone: saved by the bot on click (no "Save" button),
  * it applies right away to every open page. Can be changed with the password sign-in and by
  * listed administrators; others see the switch greyed out, with the reason.
  */
 export function SaisonSection({ me }: { me: Me }) {
   const { state, act } = useBot();
+  const t = useT(messages).season;
   // Requested value, shown right away while waiting for the bot state to confirm it.
   const [wanted, setWanted] = useState<boolean | null>(null);
   const on = wanted ?? !!state?.noel;
   const allowed = me.can.settings;
-  const reason = allowed
-    ? null
-    : me.admins_open
-      ? 'Réservé à la connexion par mot de passe administrateur et aux administrateurs listés dans Réglages › Chat et commandes.'
-      : 'Réservé aux administrateurs du bot.';
+  const reason = allowed ? null : me.admins_open ? t.reservedOpen : t.reserved;
 
   async function change(v: boolean) {
     if (!allowed || wanted !== null) return;
@@ -187,11 +181,11 @@ export function SaisonSection({ me }: { me: Me }) {
   }
 
   return (
-    <Section id="saison" intro="Une touche de fête sur le tableau de bord, la même pour tout le monde. Le changement est immédiat.">
+    <Section id="saison" intro={t.intro}>
       <Toggles>
         <Toggle
-          label="Thème de Noël"
-          hint="Neige qui tombe, guirlande lumineuse, houx et couleurs de fête, pour tout le monde, page de connexion comprise."
+          label={t.christmas}
+          hint={t.christmasHint}
           checked={on}
           onChange={change}
           disabled={!allowed}
@@ -224,39 +218,24 @@ class PreviewFallback extends Component<{ children: ReactNode }, { failed: boole
   }
 }
 
-const MOTIONS: { value: MotionLevel; icon: IconName; title: string; desc: string; preview: string }[] = [
-  {
-    value: 'full',
-    icon: 'etoile',
-    title: 'Complètes',
-    desc: 'Décor en 3D pixelisée, transitions et petits effets en marches.',
-    preview: 'la chope tourne, sautille et mousse.',
-  },
-  {
-    value: 'reduced',
-    icon: 'etoile-creuse',
-    title: 'Réduites',
-    desc: '3D allégée et mouvements discrets : plus doux pour les yeux et la batterie.',
-    preview: 'la chope tourne lentement, sans plus.',
-  },
-  {
-    value: 'off',
-    icon: 'rond',
-    title: 'Désactivées',
-    desc: 'Aucune 3D ni effet animé : le plus sobre et le plus léger.',
-    preview: 'une simple image fixe, sans 3D.',
-  },
+/** Animation levels, in the order shown (texts: messages.ts, `motion.levels`). */
+const MOTIONS: { value: MotionLevel; icon: IconName }[] = [
+  { value: 'full', icon: 'etoile' },
+  { value: 'reduced', icon: 'etoile-creuse' },
+  { value: 'off', icon: 'rond' },
 ];
 
 export function MotionSection() {
   const { motion, setMotion } = useBot();
-  const current = MOTIONS.find((m) => m.value === motion) ?? MOTIONS[0];
+  const t = useT(messages).motion;
+  const rich = useT(richMessages);
+  const current = t.levels[motion] ?? t.levels.full;
   // Without WebGL, or if the browser takes away the preview's context, the static image replaces it.
   const webgl = useWebgl(motion !== 'off');
   const [lost, setLost] = useState(false);
 
   return (
-    <Section id="animations" intro="Tout est activé de base : décor en 3D pixelisée, transitions et petits effets. Le changement est immédiat.">
+    <Section id="animations" intro={t.intro}>
       <div className={st.motionWrap}>
         <div className={st.stageWrap}>
           <div className={st.stage} aria-hidden="true">
@@ -269,13 +248,13 @@ export function MotionSection() {
             )}
           </div>
           <p className={st.stageCaption}>
-            <span className={st.stageTag}>Aperçu</span>
-            <span>{current.preview.charAt(0).toUpperCase() + current.preview.slice(1)}</span>
+            <span className={st.stageTag}>{t.preview}</span>
+            <span>{current.preview}</span>
           </p>
         </div>
         <div className={st.motionSide}>
           <fieldset className={st.motionSet}>
-            <legend className="visually-hidden">Niveau d’animations</legend>
+            <legend className="visually-hidden">{t.legend}</legend>
             {MOTIONS.map((m) => (
               <label key={m.value} className={`${st.motionCard} ${motion === m.value ? st.motionOn : ''}`}>
                 <input
@@ -289,22 +268,21 @@ export function MotionSection() {
                 <span className={st.radioDot} aria-hidden="true" />
                 <span className={st.motionText}>
                   <span className={st.motionTitle}>
-                    {m.title}
-                    {m.value === 'full' && <span className={st.motionDefault}>(de base)</span>}
+                    {t.levels[m.value].title}
+                    {m.value === 'full' && <span className={st.motionDefault}>{t.default}</span>}
                   </span>
-                  <span className={st.motionDesc}>{m.desc}</span>
+                  <span className={st.motionDesc}>{t.levels[m.value].desc}</span>
                 </span>
                 <Ico name={m.icon} />
               </label>
             ))}
           </fieldset>
           <p className={st.motionNote}>
-            C’est ici, ou avec le bouton{' '}
-            <span className={st.inlineIcon}>
-              <Ico name="etoile" />
-            </span>{' '}
-            de l’en-tête, que tu peux les <strong>réduire</strong> ou les <strong>couper</strong>. Ce choix est propre à ce
-            navigateur ; le réglage « réduire les animations » de ton appareil n’est pas pris en compte.
+            {rich.motionNote(
+              <span className={st.inlineIcon}>
+                <Ico name="etoile" />
+              </span>,
+            )}
           </p>
         </div>
       </div>
@@ -314,9 +292,12 @@ export function MotionSection() {
 
 // ---------- Danger zone ----------
 
-const WORD = 'EFFACER';
-
 export function DangerZone() {
+  const t = useT(messages).danger;
+  const rich = useT(richMessages);
+  const common = useT(commonMessages);
+  /** Word to type to confirm, in the viewer's language. */
+  const WORD = t.word;
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const [text, setText] = useState('');
@@ -346,11 +327,11 @@ export function DangerZone() {
     setError('');
     try {
       const r = await api.resetStats();
-      setDone(r.message || 'Statistiques remises à zéro.');
+      setDone(r.message || t.done);
       dialog.current?.close();
       opener.current?.focus();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur');
+      setError(err instanceof Error ? err.message : common.error);
     } finally {
       setBusy(false);
     }
@@ -358,17 +339,14 @@ export function DangerZone() {
 
   const plays = stats?.all_time.plays ?? 0;
   return (
-    <Section id="danger" tone="danger" intro="Actions sans retour possible : avance avec prudence.">
+    <Section id="danger" tone="danger" intro={t.intro}>
       <div className={st.dangerRow}>
         <div className={st.dangerText}>
-          <h3 className={st.dangerTitle}>Remettre les statistiques à zéro</h3>
-          <p>
-            Efface tout l’historique d’écoute : titres les plus joués, auditeurs, sources et graphiques. Les playlists et les
-            réglages ne sont pas touchés.
-          </p>
+          <h3 className={st.dangerTitle}>{t.title}</h3>
+          <p>{t.text}</p>
         </div>
         <button type="button" ref={opener} className={`btn btn--danger ${st.dangerBtn}`} onClick={open}>
-          <IconFlame /> Remettre à zéro…
+          <IconFlame /> {t.button}
         </button>
       </div>
       <span className="visually-hidden" role="status">
@@ -386,26 +364,18 @@ export function DangerZone() {
             <Ico name="flamme" size="l" />
           </span>
           <h2 id="raz-titre" className={st.dialogTitle}>
-            Effacer toutes les statistiques ?
+            {t.dialogTitle}
           </h2>
           <div id="raz-texte" className={st.dialogText}>
             <p>
-              {statsError
-                ? 'Impossible de compter les écoutes enregistrées.'
-                : !stats
-                  ? 'Comptage des écoutes enregistrées…'
-                  : plays === 0
-                    ? 'Aucune écoute n’est enregistrée pour l’instant.'
-                    : `${plural(plays, 'écoute enregistrée', 'écoutes enregistrées')}${stats.first_play ? ` depuis le ${fmtDate(stats.first_play)}` : ''} ${plays > 1 ? 'seront effacées' : 'sera effacée'}.`}
+              {statsError ? t.countFailed : !stats ? t.counting : plays === 0 ? t.none : rich.erasePlays(plays, stats.first_play)}
             </p>
-            <p className="small muted">
-              Une copie de secours (<code className={st.inlineCode}>history.jsonl.bak</code>) reste dans le dossier{' '}
-              <code className={st.inlineCode}>data/</code> du bot jusqu’à la remise à zéro suivante.
-            </p>
+            <p className="small muted">{rich.backup}</p>
           </div>
           <label className="field">
             <span>
-              Pour confirmer, écris <strong className={st.word}>{WORD}</strong>
+              {t.confirm}
+              <strong className={st.word}>{WORD}</strong>
             </span>
             <input
               className="input"
@@ -423,10 +393,10 @@ export function DangerZone() {
           )}
           <div className={st.dialogActions}>
             <button type="button" className="btn btn--ghost" onClick={() => dialog.current?.close()}>
-              Annuler
+              {t.cancel}
             </button>
             <button type="submit" className="btn btn--primary" disabled={busy || text.trim().toUpperCase() !== WORD}>
-              {busy ? 'Effacement…' : 'Tout effacer'}
+              {busy ? t.erasing : t.eraseAll}
             </button>
           </div>
         </form>

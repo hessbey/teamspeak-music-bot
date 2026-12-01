@@ -4,7 +4,9 @@ import { useEffect, useRef } from 'react';
 
 import { stepsEase } from '@/components/fx/PageTransition';
 import { useBot } from '@/lib/bot';
+import { useT } from '@/lib/i18n';
 import { Ico, SECTION_ICONS } from './icons';
+import { messages } from './messages';
 import { SECTIONS, type SectionId } from './model';
 import st from './Settings.module.css';
 
@@ -35,6 +37,7 @@ function centerTab(ol: HTMLElement, a: HTMLElement, smooth: boolean) {
 
 export default function Toc({ active, counts, errors, onGo, total }: Props) {
   const { motion: level } = useBot();
+  const t = useT(messages);
   const list = useRef<HTMLOListElement>(null);
 
   // Keeps the active entry visible in the strip (without scrolling the page).
@@ -55,16 +58,17 @@ export default function Toc({ active, counts, errors, onGo, total }: Props) {
   };
 
   return (
-    <nav className={st.toc} aria-label="Sommaire des réglages">
+    <nav className={st.toc} aria-label={t.toc.label}>
       <p className={st.tocTitle} aria-hidden="true">
-        Sommaire
+        {t.toc.title}
       </p>
       <ol className={st.tocList} ref={list}>
         {SECTIONS.map((s) => {
           const on = active === s.id;
           const n = counts[s.id] ?? 0;
           const err = errors[s.id] ?? 0;
-          const extra = [n > 0 && `${n} modification${n > 1 ? 's' : ''}`, err > 0 && `${err} erreur${err > 1 ? 's' : ''}`].filter(Boolean).join(', ');
+          const extra = [n > 0 && t.changes(n), err > 0 && t.toc.errors(err)].filter(Boolean).join(', ');
+          const { label, short } = t.sections[s.id];
           return (
             <li key={s.id} className={st.tocItem}>
               <a
@@ -72,7 +76,7 @@ export default function Toc({ active, counts, errors, onGo, total }: Props) {
                 data-id={s.id}
                 className={[st.tocLink, on && st.tocActive, s.id === 'danger' && st.tocDanger].filter(Boolean).join(' ')}
                 aria-current={on ? 'location' : undefined}
-                aria-label={extra ? `${s.label} (${extra})` : s.label}
+                aria-label={extra ? `${label} (${extra})` : label}
                 onFocus={(e) => reveal(e.currentTarget)}
                 onClick={(e) => {
                   e.preventDefault();
@@ -84,9 +88,9 @@ export default function Toc({ active, counts, errors, onGo, total }: Props) {
                   <Ico name={SECTION_ICONS[s.id]} />
                 </span>
                 <span className={st.tocLabel}>
-                  <span className={st.tocLong}>{s.label}</span>
+                  <span className={st.tocLong}>{label}</span>
                   <span className={st.tocShort} aria-hidden="true">
-                    {s.short}
+                    {short}
                   </span>
                 </span>
                 {(n > 0 || err > 0) && <span className={`${st.tocDot} ${err ? st.tocDotErr : ''}`} title={extra} aria-hidden="true" />}
@@ -96,7 +100,7 @@ export default function Toc({ active, counts, errors, onGo, total }: Props) {
         })}
       </ol>
       <p className={`${st.tocFoot} ${total ? st.tocFootDirty : ''}`} aria-hidden="true">
-        {total ? `${total} modification${total > 1 ? 's' : ''} en attente` : 'Tout est enregistré'}
+        {total ? t.toc.pending(total) : t.toc.allSaved}
       </p>
     </nav>
   );

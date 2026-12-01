@@ -7,7 +7,7 @@ import { useBot, type MotionLevel } from '@/lib/bot';
 import { DEFAULT_BOT_NAME } from '@/lib/brand';
 import { LangSwitch, useLang, useT } from '@/lib/i18n';
 import type { Me } from '@/lib/types';
-import { gameNotice, meLabel, roleBadge } from './access';
+import { displayName, gameNotice, meLabel, roleBadge } from './access';
 import AccessBanner from './AccessBanner';
 import Identity from './Identity';
 import Neige from './fx/Neige';
@@ -37,12 +37,12 @@ const MOTION_ICON: Record<MotionLevel, string> = { full: 'etoile', reduced: 'eto
 
 /** Pages that act on the music: there the access banner reminds the person to join the bot's channel. */
 const CHANNEL_PAGES = ['/', '/playlists', '/blindtest'];
-/** Game page: the "Blind test en cours" banner is pointless there. */
+/** Game page: the "Blind test in progress" banner is pointless there. */
 const GAME_PAGE = '/blindtest';
 
 export default function Shell({ children }: { children: ReactNode }) {
   const { auth, state, offline, logout, motion, setMotion, initialPassword, noel } = useBot();
-  const { ready } = useLang();
+  const { lang, ready } = useLang();
   const t = useT(messages);
   const router = useRouter();
   const headerRef = useRef<HTMLElement>(null);
@@ -169,9 +169,9 @@ export default function Shell({ children }: { children: ReactNode }) {
           </div>
         )}
         {state && <AccessBanner state={state} channelPage={CHANNEL_PAGES.includes(router.pathname)} />}
-        {state && router.pathname !== GAME_PAGE && gameNotice(state.blindtest) && (
+        {state && router.pathname !== GAME_PAGE && gameNotice(lang, state.blindtest) && (
           <div className="banner">
-            {gameNotice(state.blindtest)}
+            {gameNotice(lang, state.blindtest)}
             <Link href={GAME_PAGE}>{t.joinGame}</Link>
           </div>
         )}
@@ -203,12 +203,13 @@ export default function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-/** Badge of the signed-in person: TeamSpeak nickname (or "Administrateur") and role. On a
+/** Badge of the signed-in person: TeamSpeak nickname (or "Administrator") and role. On a
  *  phone, the icon only; the name stays in the tooltip and for screen readers. A click opens
  *  the `MePanel` popover (role, permissions, TeamSpeak identifier to copy). */
 function MePill({ me, open, panelId, onToggle, buttonRef }: { me: Me; open: boolean; panelId: string; onToggle: () => void; buttonRef: RefObject<HTMLButtonElement | null> }) {
-  const badge = roleBadge(me);
-  const label = meLabel(me);
+  const { lang } = useLang();
+  const badge = roleBadge(lang, me);
+  const label = meLabel(lang, me);
   return (
     <button
       ref={buttonRef}
@@ -222,7 +223,7 @@ function MePill({ me, open, panelId, onToggle, buttonRef }: { me: Me; open: bool
       <span aria-hidden="true" className="px-icon px-icon--utilisateur" />
       <span className="visually-hidden">{label}</span>
       <span className={styles.meText} aria-hidden="true">
-        <span className={styles.meName}>{me.name}</span>
+        <span className={styles.meName}>{displayName(lang, me)}</span>
         <span className={`px-chip px-chip--${badge.tone} ${styles.meRole}`}>{badge.label}</span>
       </span>
     </button>
@@ -232,6 +233,7 @@ function MePill({ me, open, panelId, onToggle, buttonRef }: { me: Me; open: bool
 /** Badge popover, placed right after the header (outside its beam colours): closes with
  *  Escape, a click or focus elsewhere, or when the page changes. */
 function MePanel({ me, id, onClose, buttonRef }: { me: Me; id: string; onClose: () => void; buttonRef: RefObject<HTMLButtonElement | null> }) {
+  const { lang } = useLang();
   const t = useT(messages);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -259,7 +261,7 @@ function MePanel({ me, id, onClose, buttonRef }: { me: Me; id: string; onClose: 
   }, [onClose, buttonRef]);
   return (
     <div ref={panel} id={id} className={`card ${styles.mePanel}`} role="dialog" aria-label={t.myConnection} tabIndex={-1}>
-      <p className={styles.mePanelName}>{me.name}</p>
+      <p className={styles.mePanelName}>{displayName(lang, me)}</p>
       <Identity me={me} />
     </div>
   );

@@ -77,7 +77,7 @@ export interface CodeChallenge {
   message: string;
 }
 
-/** POST /api/login/verify: code requested from the site (challenge) or with !connexion (nickname). */
+/** POST /api/login/verify: code requested from the site (challenge) or with !login or !connexion (nickname). */
 export type VerifyBody = { challenge: string; code: string } | { name: string; code: string };
 
 // ---------- Me ----------
@@ -181,7 +181,7 @@ export interface Snapshot {
   queue_hidden: boolean;
   /** Blind test in progress (from the lobby to the end), otherwise null. */
   blindtest: BlindBrief | null;
-  /** Christmas theme, chosen for everyone in Réglages (missing from an older bot: disabled). */
+  /** Christmas theme, chosen for everyone in Settings (missing from an older bot: disabled). */
   noel?: boolean;
   /** Bot language: the dashboard default for viewers who have not picked one (missing from an
    *  older bot). */
@@ -496,7 +496,7 @@ export interface BlindView {
   launcher: string | null;
   /** Me: I can skip / stop / start from the lobby. */
   can_control: boolean;
-  /** Unix milliseconds from which « Passer » is accepted (null: right away or not applicable). */
+  /** Unix milliseconds from which "Skip" is accepted (null: right away or not applicable). */
   skip_available_at: number | null;
   /** Me: I can start / join / answer (in the channel, or password session). */
   can_play: boolean;
@@ -543,7 +543,7 @@ export interface GuessResult {
   ok: true;
   /** Newly found items ([] if nothing new). */
   found: GuessFound[];
-  /** Items I had already found that this guess also matches (shows « Déjà trouvé »). */
+  /** Items I had already found that this guess also matches (shows "Already found"). */
   already: { kind: SlotKind; index: number }[];
   score: number;
   round_done: boolean;

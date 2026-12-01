@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 
 import { api } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { matchRange, moveActive, typedIsSuggestion } from './code';
+import { messages } from './messages';
 import styles from './NameCombobox.module.css';
 
 /** Autocompletion from 2 characters, 200 ms after the last keystroke. */
@@ -25,11 +27,12 @@ interface Results {
 }
 
 /**
- * "Ton pseudo TeamSpeak" field with the list of connected people whose nickname starts with
+ * "Your TeamSpeak nickname" field with the list of connected people whose nickname starts with
  * what was typed (ARIA "combobox" pattern: ↑/↓ to browse, Enter to choose, Escape to close,
  * Tab to accept the highlighted suggestion).
  */
 export default function NameCombobox({ id, value, onChange, disabled, autoFocus, inputRef }: Props) {
+  const t = useT(messages);
   const [results, setResults] = useState<Results | null>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -114,13 +117,13 @@ export default function NameCombobox({ id, value, onChange, disabled, autoFocus,
   }
 
   let hint = '';
-  if (fresh && !results.available) hint = 'Le bot ne voit pas encore les personnes connectées.';
-  else if (fresh && names.length === 0) hint = 'Personne de connecté sous ce nom.';
+  if (fresh && !results.available) hint = t.namesUnavailable;
+  else if (fresh && names.length === 0) hint = t.noMatch;
 
   return (
     <div className={`field ${styles.field}`}>
       <label htmlFor={id} className={styles.label}>
-        Ton pseudo TeamSpeak
+        {t.nickname}
       </label>
       <div className={styles.box}>
         <input
@@ -159,7 +162,7 @@ export default function NameCombobox({ id, value, onChange, disabled, autoFocus,
             setActive(-1);
           }}
         />
-        <ul id={listId} role="listbox" aria-label="Personnes connectées" className={`card--parchemin px-frame ${styles.list}`} hidden={!expanded}>
+        <ul id={listId} role="listbox" aria-label={t.connectedPeople} className={`card--parchemin px-frame ${styles.list}`} hidden={!expanded}>
           {names.map((n, i) => (
             <li
               key={n}

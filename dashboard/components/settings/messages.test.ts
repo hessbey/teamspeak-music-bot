@@ -1,0 +1,65 @@
+// Tests for the settings page texts (components/settings/messages.ts):
+// node --test components/settings/messages.test.ts (from dashboard/).
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { LANGS } from '../../lib/i18n/core.ts';
+import { assertEnglish, walk } from '../../lib/i18n/testing.ts';
+import { messages } from './messages.ts';
+
+/** Every key path of a catalogue, to compare languages. */
+function keys(v: unknown, prefix = ''): string[] {
+  if (!v || typeof v !== 'object') return [];
+  return Object.entries(v).flatMap(([k, x]) => [`${prefix}${k}`, ...keys(x, `${prefix}${k}.`)]);
+}
+
+test('every English settings text is English', () => {
+  const en = messages.en;
+  for (const s of walk(en)) assertEnglish(s);
+  // Texts built from several parts.
+  for (const n of [0, 1, 2]) {
+    const u = en.saveBar.unsaved(n);
+    [u.count, u.rest, en.changes(n), en.toc.pending(n), en.page.restore.found(n)].forEach(assertEnglish);
+  }
+  for (const h of [24, 36, 168, 2160, 5]) assertEnglish(en.sessionHours(h));
+});
+
+test('the same keys in every language', () => {
+  for (const l of LANGS) assert.deepEqual(keys(messages[l]), keys(messages.en), `keys of ${l}`);
+});
+
+test('plurals and durations in each language', () => {
+  assert.equal(messages.en.changes(1), '1 change');
+  assert.equal(messages.en.changes(3), '3 changes');
+  assert.equal(messages.fr.changes(1), '1 modification');
+  assert.equal(messages.fr.changes(3), '3 modifications');
+  assert.deepEqual(messages.fr.saveBar.unsaved(2), { count: '2 modifications', rest: 'non enregistrées' });
+  assert.equal(messages.fr.page.restore.found(2), '2 modifications non enregistrées retrouvées');
+  assert.equal(messages.en.page.restore.found(1), '1 unsaved change found');
+  assert.equal(messages.fr.sessionHours(24), '1 jour');
+  assert.equal(messages.fr.sessionHours(168), '7 jours');
+  assert.equal(messages.fr.sessionHours(36), '1 j 12 h');
+  assert.equal(messages.en.sessionHours(24), '1 day');
+  assert.equal(messages.en.sessionHours(36), '1 d 12 h');
+  assert.equal(messages.fr.idleDelay(65), '1 h 05');
+  assert.equal(messages.en.idleDelay(65), '1 h 5 min');
+  assert.equal(messages.en.idleDelay(120), '2 h');
+  assert.equal(messages.fr.idleDelay(30), '30 min');
+  assert.equal(messages.fr.pct(40), '40 %');
+  assert.equal(messages.en.pct(40), '40%');
+});
+
+test('French contraction in the accessible name of the remove button', () => {
+  assert.equal(messages.fr.fields.secret.undoWhat('le mot de passe du serveur'), 'Annuler le retrait du mot de passe du serveur');
+  assert.equal(messages.fr.fields.secret.undoWhat('le client secret Spotify'), 'Annuler le retrait du client secret Spotify');
+  assert.equal(messages.en.fields.secret.undoWhat('the server password'), 'Undo removing the server password');
+});
+
+test('the address of the administrator list matches the section and field names', () => {
+  // components/access.messages.ts points to Settings › Chat and commands › Administrators.
+  assert.equal(messages.en.sections.chat.label, 'Chat and commands');
+  assert.equal(messages.en.chat.admins, 'Administrators');
+  assert.equal(messages.fr.sections.chat.label, 'Chat et commandes');
+  assert.equal(messages.fr.chat.admins, 'Administrateurs');
+});

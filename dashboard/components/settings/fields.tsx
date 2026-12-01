@@ -1,7 +1,9 @@
-// Fields of the settings form (label, help, error, locked field, "modifié" marker).
+// Fields of the settings form (label, help, error, locked field, "changed" marker).
 import { useId, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 
+import { useT } from '@/lib/i18n';
 import { IconEye, IconLock, IconWarn } from './icons';
+import { messages } from './messages';
 import type { Secret } from './model';
 import s from './Fields.module.css';
 
@@ -29,12 +31,13 @@ interface FieldProps {
   wide?: boolean;
   /** Element shown to the right of the label (counter, badge…). */
   aside?: ReactNode;
-  /** Hint while typing (neither error nor help), e.g. "saisis la valeur". */
+  /** Hint while typing (neither error nor help), e.g. "type the value". */
   notice?: ReactNode;
   children: (a: A11y) => ReactNode;
 }
 
 export function Field({ label, hint, state = {}, wide, aside, notice, children }: FieldProps) {
+  const t = useT(messages).fields;
   const id = useId();
   const hintId = `${id}-aide`;
   const errId = `${id}-err`;
@@ -47,7 +50,7 @@ export function Field({ label, hint, state = {}, wide, aside, notice, children }
         <label htmlFor={id} className={s.label}>
           {label}
         </label>
-        {state.modified && <span className={s.modTag}>modifié</span>}
+        {state.modified && <span className={s.modTag}>{t.modified}</span>}
         {aside && <span className={s.aside}>{aside}</span>}
       </div>
       {children({
@@ -60,7 +63,8 @@ export function Field({ label, hint, state = {}, wide, aside, notice, children }
         <p className={s.locked} id={lockId}>
           <IconLock />
           <span>
-            Fixé par une variable d&apos;environnement : <code>{state.lockedBy}</code>
+            {t.lockedBy}
+            <code>{state.lockedBy}</code>
           </span>
         </p>
       )}
@@ -192,7 +196,7 @@ interface LinesProps {
   onChange: (v: string) => void;
   placeholder?: string;
   rows?: number;
-  /** Word for the counter, e.g. ['réseau', 'réseaux']. */
+  /** Word for the counter, singular and plural, e.g. ['network', 'networks']. */
   noun?: [string, string];
   wide?: boolean;
   notice?: ReactNode;
@@ -202,6 +206,7 @@ interface LinesProps {
 }
 
 export function LinesField({ label, hint, state, value, onChange, placeholder, rows = 4, noun, wide = true, notice, inputRef, onFocus, onBlur }: LinesProps) {
+  const t = useT(messages).fields;
   const all = value.split(/\r?\n/);
   const n = all.filter((l) => l.trim()).length;
   // Grows with the content (up to 14 lines) so that the line being typed stays visible.
@@ -213,7 +218,7 @@ export function LinesField({ label, hint, state, value, onChange, placeholder, r
       state={state}
       wide={wide}
       notice={notice}
-      aside={noun ? <span className={s.counter}>{n === 0 ? 'aucun' : `${n} ${n > 1 ? noun[1] : noun[0]}`}</span> : undefined}
+      aside={noun ? <span className={s.counter}>{n === 0 ? t.none : `${n} ${n === 1 ? noun[0] : noun[1]}`}</span> : undefined}
     >
       {(a) => (
         <textarea
@@ -246,21 +251,20 @@ interface SecretProps {
   has: boolean;
   value: Secret;
   onChange: (v: Secret) => void;
-  /** What is removed, for the button's accessible name (e.g. "le mot de passe du serveur"). */
+  /** What is removed, for the button's accessible name (e.g. "the server password"), in the
+   *  viewer's language. */
   what: string;
 }
 
-/** "le mot de passe" → "du mot de passe" (French contraction of "de le"). */
-const ofThe = (what: string) => what.replace(/^le /, 'du ').replace(/^la /, 'de la ').replace(/^les /, 'des ').replace(/^l[’']/, 'de l’');
-
 export function SecretField({ label, hint, state = {}, has, value, onChange, what }: SecretProps) {
+  const t = useT(messages).fields.secret;
   const [show, setShow] = useState(false);
   const locked = !!state.lockedBy;
   let status: ReactNode;
-  if (value.remove) status = <span className={cx('badge', s.badgeRemove)}>sera retiré</span>;
-  else if (value.value) status = <span className="badge">{has ? 'sera remplacé' : 'nouveau'}</span>;
-  else if (has) status = <span className="badge badge--ok">défini</span>;
-  else status = <span className={cx('badge', s.badgeNone)}>aucun</span>;
+  if (value.remove) status = <span className={cx('badge', s.badgeRemove)}>{t.willRemove}</span>;
+  else if (value.value) status = <span className="badge">{has ? t.willReplace : t.isNew}</span>;
+  else if (has) status = <span className="badge badge--ok">{t.isSet}</span>;
+  else status = <span className={cx('badge', s.badgeNone)}>{t.none}</span>;
 
   return (
     <Field label={label} hint={hint} state={{ ...state, modified: false }} aside={status}>
@@ -275,15 +279,7 @@ export function SecretField({ label, hint, state = {}, has, value, onChange, wha
             spellCheck={false}
             disabled={locked || value.remove}
             value={value.remove ? '' : value.value}
-            placeholder={
-              locked
-                ? 'Non modifiable ici'
-                : value.remove
-                  ? 'Sera retiré à l’enregistrement'
-                  : has
-                    ? 'Laisse vide pour ne pas changer'
-                    : 'Aucun : laisse vide si inutile'
-            }
+            placeholder={locked ? t.locked : value.remove ? t.removing : has ? t.keep : t.empty}
             onChange={(e) => onChange({ value: e.target.value, remove: false })}
           />
           <button
@@ -291,8 +287,8 @@ export function SecretField({ label, hint, state = {}, has, value, onChange, wha
             className={cx('btn btn--icon btn--ghost', s.eye)}
             onClick={() => setShow((v) => !v)}
             aria-pressed={show}
-            aria-label={show ? `Masquer la saisie (${what})` : `Afficher la saisie (${what})`}
-            title={show ? 'Masquer la saisie' : 'Afficher la saisie'}
+            aria-label={show ? t.hideWhat(what) : t.showWhat(what)}
+            title={show ? t.hide : t.show}
             disabled={locked || value.remove}
           >
             <IconEye off={show} />
@@ -302,9 +298,9 @@ export function SecretField({ label, hint, state = {}, has, value, onChange, wha
               type="button"
               className={cx('btn btn--small', value.remove ? 'btn--ghost' : 'btn--danger', s.secretBtn)}
               onClick={() => onChange({ value: '', remove: !value.remove })}
-              aria-label={value.remove ? `Annuler le retrait ${ofThe(what)}` : `Retirer ${what}`}
+              aria-label={value.remove ? t.undoWhat(what) : t.removeWhat(what)}
             >
-              {value.remove ? 'Annuler le retrait' : 'Retirer'}
+              {value.remove ? t.undo : t.remove}
             </button>
           )}
         </div>
@@ -328,6 +324,7 @@ interface ToggleProps {
 }
 
 export function Toggle({ label, hint, checked, onChange, modified, inert, disabled }: ToggleProps) {
+  const t = useT(messages).fields;
   const id = useId();
   return (
     <label className={cx(s.toggle, modified && s.modified, !!inert && s.inert)} htmlFor={id}>
@@ -336,7 +333,7 @@ export function Toggle({ label, hint, checked, onChange, modified, inert, disabl
           <span id={`${id}-l`}>{label}</span>
           {modified && (
             <span className={s.modTag} aria-hidden="true">
-              modifié
+              {t.modified}
             </span>
           )}
         </span>
@@ -363,8 +360,8 @@ export function Toggle({ label, hint, checked, onChange, modified, inert, disabl
         onChange={(e) => onChange(e.target.checked)}
       />
       <span className={s.track} aria-hidden="true">
-        <span className={s.trackOn}>oui</span>
-        <span className={s.trackOff}>non</span>
+        <span className={s.trackOn}>{t.yes}</span>
+        <span className={s.trackOff}>{t.no}</span>
         <span className={s.knob} />
       </span>
     </label>
@@ -387,6 +384,7 @@ interface SliderProps {
 }
 
 export function Slider({ label, hint, value, onChange, min, max, step = 1, format, modified, presets }: SliderProps) {
+  const t = useT(messages).fields;
   const id = useId();
   const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
   return (
@@ -395,7 +393,7 @@ export function Slider({ label, hint, value, onChange, min, max, step = 1, forma
         <label htmlFor={id} className={s.label}>
           {label}
         </label>
-        {modified && <span className={s.modTag}>modifié</span>}
+        {modified && <span className={s.modTag}>{t.modified}</span>}
         <output htmlFor={id} className={s.value}>
           {format(value)}
         </output>
@@ -414,7 +412,7 @@ export function Slider({ label, hint, value, onChange, min, max, step = 1, forma
         onChange={(e) => onChange(Number(e.target.value))}
       />
       {presets && (
-        <div className={s.presets} role="group" aria-label="Valeurs suggérées">
+        <div className={s.presets} role="group" aria-label={t.suggested}>
           {presets.map((p) => (
             <button
               key={p.value}

@@ -1,8 +1,9 @@
 // Model of the settings form: editable draft, conversion to the API, change detection and
 // validation (same rules as the bot, src/config.rs).
 
-import { isLang, type Lang } from '@/lib/i18n';
+import { fmtNumber, isLang, type Lang } from '@/lib/i18n';
 import type { ConfigEdit, ConfigView } from '@/lib/types';
+import { messages } from './messages';
 
 /** Password / secret: never displayed. Empty = unchanged; `remove` = to be deleted. */
 export interface Secret {
@@ -280,85 +281,84 @@ export const LIMITS = {
   session_hours: [1, 24 * 90],
 } as const;
 
-function checkInt(v: string, [min, max]: readonly [number, number], what: string): string | null {
-  if (!/^\s*\d+\s*$/.test(v)) return `${what} : un nombre entier est attendu.`;
+function checkInt(lang: Lang, v: string, [min, max]: readonly [number, number], what: string): string | null {
+  const t = messages[lang].validation;
+  if (!/^\s*\d+\s*$/.test(v)) return t.intExpected(what);
   const n = int(v);
-  if (n < min || n > max) return `${what} : entre ${min.toLocaleString('fr-FR')} et ${max.toLocaleString('fr-FR')}.`;
+  if (n < min || n > max) return t.between(what, fmtNumber(lang, min), fmtNumber(lang, max));
   return null;
 }
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
-/** Blocking errors, per field. */
-export function validate(d: Draft, cfg: ConfigView): Map<FieldKey, string> {
+/** Blocking errors, per field, in the viewer's language. */
+export function validate(lang: Lang, d: Draft, cfg: ConfigView): Map<FieldKey, string> {
+  const t = messages[lang].validation;
   const e = new Map<FieldKey, string>();
   const put = (k: FieldKey, msg: string | null) => {
     if (msg && !e.has(k)) e.set(k, msg);
   };
 
   const address = d.server.address.trim();
-  if (/\s/.test(address)) put('server.address', "L'adresse ne doit pas contenir d'espace.");
-  if (address.length > 255) put('server.address', 'Adresse trop longue.');
+  if (/\s/.test(address)) put('server.address', t.addressSpace);
+  if (address.length > 255) put('server.address', t.addressLong);
   const nick = [...d.server.nickname.trim()].length;
-  if (nick < 3 || nick > 30) put('server.nickname', 'Le pseudo doit faire entre 3 et 30 caractères (limite TeamSpeak).');
-  if ([...d.server.channel.trim()].length > 255) put('server.channel', 'Nom de canal trop long.');
+  if (nick < 3 || nick > 30) put('server.nickname', t.nickname);
+  if ([...d.server.channel.trim()].length > 255) put('server.channel', t.channelLong);
   for (const k of ['password', 'channel_password'] as const) {
     const v = d.server[k].value;
-    if (v.length > 255 || CONTROL.test(v)) put(`server.${k}`, 'Mot de passe invalide ou trop long.');
+    if (v.length > 255 || CONTROL.test(v)) put(`server.${k}`, t.password);
   }
 
   const prefix = [...d.bot.command_prefix.trim()].length;
-  if (prefix < 1 || prefix > 5) put('bot.command_prefix', 'Le préfixe doit faire entre 1 et 5 caractères.');
-  put('bot.max_queue', checkInt(d.bot.max_queue, LIMITS.max_queue, "Taille de la file"));
-  put('bot.max_playlist', checkInt(d.bot.max_playlist, LIMITS.max_playlist, 'Titres par playlist'));
+  if (prefix < 1 || prefix > 5) put('bot.command_prefix', t.prefix);
+  put('bot.max_queue', checkInt(lang, d.bot.max_queue, LIMITS.max_queue, t.queueSize));
+  put('bot.max_playlist', checkInt(lang, d.bot.max_playlist, LIMITS.max_playlist, t.playlistTracks));
   const admins = lines(d.bot.admins);
-  if (admins.length > 100) put('bot.admins', "Trop d'administrateurs (100 maximum).");
-  if (admins.some((a) => a.length > 100)) put('bot.admins', 'Un identifiant ne peut pas dépasser 100 caractères.');
+  if (admins.length > 100) put('bot.admins', t.tooManyAdmins);
+  if (admins.some((a) => a.length > 100)) put('bot.admins', t.adminLong);
 
   for (const k of ['stop_when_alone_minutes', 'return_home_minutes', 'away_minutes'] as const) {
-    put(`idle.${k}`, checkInt(d.idle[k], LIMITS.idle, 'Durée'));
+    put(`idle.${k}`, checkInt(lang, d.idle[k], LIMITS.idle, t.delay));
   }
 
   const cookies = d.tools.cookies_file.trim();
   if (cookies && cookies !== cfg.tools.cookies_file) {
     const simple = cookies.length <= 100 && !cookies.startsWith('.') && /^[A-Za-z0-9._-]+$/.test(cookies);
     if (RESERVED_FILES.includes(cookies.toLowerCase())) {
-      put('tools.cookies_file', `« ${cookies} » est un fichier du bot : choisis un autre nom (ex. cookies.txt).`);
+      put('tools.cookies_file', t.cookiesReserved(cookies));
     } else if (!simple || !cookies.toLowerCase().endsWith('.txt')) {
-      put('tools.cookies_file', 'Indique juste un nom de fichier « .txt » placé dans le dossier data/ (ex. cookies.txt).');
+      put('tools.cookies_file', t.cookiesName);
     }
   }
   const proxy = d.tools.proxy.trim();
   if (proxy && proxy !== cfg.tools.proxy) {
     const okScheme = /^(https?|socks4a?|socks5h?):\/\//i.test(proxy);
-    if (!okScheme || /\s/.test(proxy) || proxy.length > 300) put('tools.proxy', 'Proxy invalide (ex. socks5://127.0.0.1:1080).');
+    if (!okScheme || /\s/.test(proxy) || proxy.length > 300) put('tools.proxy', t.proxy);
   }
   const args = lines(d.tools.ytdlp_args);
-  if (args.join('\n') !== cfg.tools.ytdlp_args.join('\n')) put('tools.ytdlp_args', checkYtdlp(args, cfg.allowed_ytdlp_options));
+  if (args.join('\n') !== cfg.tools.ytdlp_args.join('\n')) put('tools.ytdlp_args', checkYtdlp(lang, args, cfg.allowed_ytdlp_options));
 
-  if (d.spotify.client_id.trim().length > 100) put('spotify.client_id', 'Identifiant trop long.');
+  if (d.spotify.client_id.trim().length > 100) put('spotify.client_id', t.clientIdLong);
   const secret = d.spotify.client_secret.value;
-  if (secret.length > 255 || CONTROL.test(secret)) put('spotify.client_secret', 'Secret invalide ou trop long.');
+  if (secret.length > 255 || CONTROL.test(secret)) put('spotify.client_secret', t.secret);
 
   const nets = lines(d.dashboard.allowed_networks);
-  if (nets.length === 0) put('dashboard.allowed_networks', 'Il faut au moins un réseau autorisé.');
-  else if (nets.length > 50) put('dashboard.allowed_networks', 'Trop de réseaux (50 maximum).');
+  if (nets.length === 0) put('dashboard.allowed_networks', t.noNetwork);
+  else if (nets.length > 50) put('dashboard.allowed_networks', t.tooManyNetworks);
   const bad = nets.find((n) => !parseNet(n));
-  if (bad) put('dashboard.allowed_networks', `« ${bad.slice(0, 60)} » n'est pas un réseau valide (ex. 192.168.1.0/24).`);
+  if (bad) put('dashboard.allowed_networks', t.badNetwork(bad.slice(0, 60), '192.168.1.0/24'));
   // The bot refuses a save that would cut off access for the address sending it (same computation).
   if (nets.length && parseIp(cfg.your_ip) && !coveringNet(d.dashboard.allowed_networks, cfg.your_ip)) {
-    put(
-      'dashboard.allowed_networks',
-      `Aucun de ces réseaux ne contient ton adresse (${cfg.your_ip}) : le bot refuserait l'enregistrement.`,
-    );
+    put('dashboard.allowed_networks', t.lockout(cfg.your_ip));
   }
-  put('dashboard.session_hours', checkInt(d.dashboard.session_hours, LIMITS.session_hours, 'Durée de session'));
+  put('dashboard.session_hours', checkInt(lang, d.dashboard.session_hours, LIMITS.session_hours, t.sessionLength));
   // Trusted proxies: same grammar as the allowed networks, empty list allowed.
   const proxies = lines(d.dashboard.trusted_proxies);
-  if (proxies.length > 50) put('dashboard.trusted_proxies', 'Trop de proxys (50 maximum).');
+  if (proxies.length > 50) put('dashboard.trusted_proxies', t.tooManyProxies);
   const badProxy = proxies.find((n) => !parseNet(n));
   if (badProxy) {
-    put('dashboard.trusted_proxies', `« ${badProxy.slice(0, 60)} » n'est pas un réseau valide (ex. 172.17.0.1/32).`);
+    put('dashboard.trusted_proxies', t.badNetwork(badProxy.slice(0, 60), '172.17.0.1/32'));
   }
   return e;
 }
@@ -436,27 +436,28 @@ export function ytdlpToggle(text: string, option: string): string {
 }
 
 /** Same logic as `check_ytdlp_args` (src/panel_config.rs): option alone or option + value on the next line. */
-function checkYtdlp(args: string[], allowed: string[]): string | null {
-  if (args.length > 40) return "Trop d'arguments (40 maximum).";
+function checkYtdlp(lang: Lang, args: string[], allowed: string[]): string | null {
+  const t = messages[lang].validation;
+  if (args.length > 40) return t.tooManyArgs;
   const flags = YTDLP_FLAGS;
   let i = 0;
   while (i < args.length) {
     const a = args[i];
-    if (a.length > 500 || CONTROL.test(a)) return 'Argument invalide.';
+    if (a.length > 500 || CONTROL.test(a)) return t.badArg;
     const eq = a.indexOf('=');
     const inline = a.startsWith('--') && eq > 0;
     const name = inline ? a.slice(0, eq) : a;
     if (!allowed.includes(name)) {
-      return `Option « ${name.slice(0, 60)} » non autorisée depuis le tableau de bord (les autres se mettent dans config.toml).`;
+      return t.optionNotAllowed(name.slice(0, 60));
     }
     if (flags.has(name)) {
-      if (inline) return `L'option « ${name} » ne prend pas de valeur.`;
+      if (inline) return t.optionNoValue(name);
       i += 1;
     } else if (inline) {
       i += 1;
     } else {
       const v = args[i + 1];
-      if (v === undefined || v.startsWith('-')) return `L'option « ${name} » attend une valeur sur la ligne suivante.`;
+      if (v === undefined || v.startsWith('-')) return t.optionNeedsValue(name);
       i += 2;
     }
   }
@@ -476,29 +477,26 @@ export const ENV_VAR: Record<string, string> = {
   'dashboard.password': 'DASHBOARD_PASSWORD',
 };
 
-/** Table of contents sections, in page order. */
+/** Table of contents sections, in page order. The ids are the page anchors (/settings#securite)
+ *  and stay unchanged in every language; the names are in messages.ts (`sections`). */
 export const SECTIONS = [
-  { id: 'serveur', label: 'Serveur TeamSpeak', short: 'Serveur', draft: 'server' },
-  { id: 'chat', label: 'Chat et commandes', short: 'Chat', draft: 'bot' },
-  { id: 'audio', label: 'Audio', short: 'Audio', draft: 'audio' },
-  { id: 'automatismes', label: 'Comportements automatiques', short: 'Automatismes', draft: 'idle' },
-  { id: 'sources', label: 'YouTube et sources', short: 'Sources', draft: 'tools' },
-  { id: 'spotify', label: 'Spotify', short: 'Spotify', draft: 'spotify' },
-  { id: 'acces', label: 'Accès au tableau de bord', short: 'Accès', draft: 'dashboard' },
-  { id: 'securite', label: 'Mot de passe', short: 'Mot de passe', draft: null },
-  { id: 'saison', label: 'Décor de saison', short: 'Saison', draft: null },
-  { id: 'animations', label: 'Animations', short: 'Animations', draft: null },
-  { id: 'danger', label: 'Zone dangereuse', short: 'Danger', draft: null },
-] as const satisfies readonly { id: string; label: string; short: string; draft: SectionKey | null }[];
+  { id: 'serveur', draft: 'server' },
+  { id: 'chat', draft: 'bot' },
+  { id: 'audio', draft: 'audio' },
+  { id: 'automatismes', draft: 'idle' },
+  { id: 'sources', draft: 'tools' },
+  { id: 'spotify', draft: 'spotify' },
+  { id: 'acces', draft: 'dashboard' },
+  { id: 'securite', draft: null },
+  { id: 'saison', draft: null },
+  { id: 'animations', draft: null },
+  { id: 'danger', draft: null },
+] as const satisfies readonly { id: string; draft: SectionKey | null }[];
 
 export type SectionId = (typeof SECTIONS)[number]['id'];
 
-/** Readable duration in hours: "7 jours", "36 h". */
-export function fmtSessionHours(h: number): string {
+/** Readable duration in hours: "7 days", "36 h" (en); "7 jours", "36 h" (fr). */
+export function fmtSessionHours(lang: Lang, h: number): string {
   if (!Number.isFinite(h) || h <= 0) return '';
-  if (h % 24 === 0) {
-    const d = h / 24;
-    return d === 1 ? '1 jour' : `${d} jours`;
-  }
-  return h < 24 ? `${h} h` : `${Math.floor(h / 24)} j ${h % 24} h`;
+  return messages[lang].sessionHours(h);
 }

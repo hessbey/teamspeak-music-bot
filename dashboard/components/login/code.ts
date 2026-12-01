@@ -1,6 +1,9 @@
 // Pure functions of the TeamSpeak sign-in page (tested by code.test.ts): code input, countdowns,
 // wait delays and the part of the nickname to show in bold.
 
+import type { Lang } from '../../lib/i18n/core.ts';
+import { messages } from './messages.ts';
+
 /** Length of a sign-in code. */
 export const CODE_LENGTH = 6;
 
@@ -37,24 +40,36 @@ export function fmtWait(secs: number): string {
   return s < 60 ? `${s} s` : `${Math.ceil(s / 60)} min`;
 }
 
-/** Duration written in a bot message: "28 s", "15 minute(s)", "2 h", "quelques minutes". */
-const STATED_DELAY = /\d+\s*(?:s|sec|secondes?|min|minutes?|h|heures?)(?![\p{L}\p{N}])|\bquelques\s+(?:secondes|minutes|instants)\b/iu;
+/** Duration written in a bot message, in either language: "28 s", "15 minute(s)", "2 h",
+ *  "quelques minutes", "15 minutes", "2 hours", "a few minutes". */
+const STATED_DELAY =
+  /\d+\s*(?:s|sec|secs|secondes?|seconds?|min|mins|minutes?|h|heures?|hours?)(?![\p{L}\p{N}])|\bquelques\s+(?:secondes|minutes|instants)\b|\ba\s+few\s+(?:seconds|minutes|moments)\b/iu;
 
-/** Error message completed with the wait delay ("Trop d'essais. Réessaie dans 15 min.").
- *  The bot does not write the duration in its messages: the caller passes the remaining time,
- *  for a delay that counts down. A message that already gives one is left as is, so as not to
- *  repeat it. */
-export function withWait(message: string, retryIn: number | undefined): string {
+/** Error message completed with the wait delay ("Trop d'essais. Réessaie dans 15 min.",
+ *  "Too many attempts. Try again in 15 min."). The bot does not write the duration in its
+ *  messages: the caller passes the remaining time, for a delay that counts down. A message that
+ *  already gives one is left as is, so as not to repeat it. */
+export function withWait(lang: Lang, message: string, retryIn: number | undefined): string {
   if (retryIn === undefined || retryIn <= 0 || STATED_DELAY.test(message)) return message;
   const base = message.trim();
   const sep = base === '' || /[.!?…]$/.test(base) ? ' ' : '. ';
-  return `${base}${sep}Réessaie dans ${fmtWait(retryIn)}.`.trim();
+  return `${base}${sep}${messages[lang].retryIn(fmtWait(retryIn))}`.trim();
 }
 
 /** No-break spaces before ": ; ! ?" and after "«" (and before "»"): a bot message does not
  *  wrap right before its punctuation. */
 export function frenchSpaces(text: string): string {
   return text.replace(/ ([:;!?»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
+}
+
+/** A bot message as displayed: French typography in French, unchanged otherwise. */
+export function botText(lang: Lang, text: string): string {
+  switch (lang) {
+    case 'fr':
+      return frenchSpaces(text);
+    case 'en':
+      return text;
+  }
 }
 
 /** Folding of a character, the way the bot compares nicknames: lowercase, no accents, ligatures

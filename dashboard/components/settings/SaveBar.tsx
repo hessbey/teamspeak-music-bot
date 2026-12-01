@@ -1,11 +1,13 @@
-// "Enregistrer / Annuler" bar, stuck to the bottom of the settings column as long as there are
+// "Save / Cancel" bar, stuck to the bottom of the settings column as long as there are
 // changes left. It lifts up when a notification shows at the bottom of the screen.
 import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useState, type CSSProperties } from 'react';
 
 import { stepsEase } from '@/components/fx/PageTransition';
 import { useBot } from '@/lib/bot';
+import { useT } from '@/lib/i18n';
 import { Ico, IconCheck, IconUndo, IconWarn } from './icons';
+import { messages } from './messages';
 import st from './Settings.module.css';
 
 interface Props {
@@ -45,10 +47,12 @@ function useToastLift(): number {
 
 export default function SaveBar({ visible, changes, errors, saving, saved, serverError, formId, onCancel, onShowErrors }: Props) {
   const { motion: level } = useBot();
+  const t = useT(messages).saveBar;
   const lift = useToastLift();
+  const unsaved = t.unsaved(changes);
 
   // Announcement for screen readers: only on state changes, not on every keystroke.
-  const announce = saved ? saved : saving ? 'Enregistrement en cours…' : serverError ? '' : visible ? 'Des réglages sont modifiés et pas encore enregistrés.' : '';
+  const announce = saved ? saved : saving ? t.savingStatus : serverError ? '' : visible ? t.unsavedStatus : '';
 
   return (
     <>
@@ -63,7 +67,7 @@ export default function SaveBar({ visible, changes, errors, saving, saved, serve
               key="barre"
               className={`card--parchemin ${st.bar} ${saved ? st.barSaved : ''}`}
               role="region"
-              aria-label="Enregistrement des réglages"
+              aria-label={t.region}
               initial={{ y: 24, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 24, opacity: 0 }}
@@ -85,15 +89,12 @@ export default function SaveBar({ visible, changes, errors, saving, saved, serve
                   <strong>{saved}</strong>
                 ) : (
                   <>
-                    <strong>
-                      {changes} modification{changes > 1 ? 's' : ''}
-                    </strong>{' '}
-                    <span className={st.barSub}>non enregistrée{changes > 1 ? 's' : ''}</span>
+                    <strong>{unsaved.count}</strong> <span className={st.barSub}>{unsaved.rest}</span>
                   </>
                 )}
                 {!saved && errors > 0 && (
                   <button type="button" className={`link-btn ${st.barErrors}`} onClick={onShowErrors}>
-                    {errors} champ{errors > 1 ? 's' : ''} à corriger
+                    {t.toFix(errors)}
                   </button>
                 )}
                 {!saved && serverError && (
@@ -105,10 +106,10 @@ export default function SaveBar({ visible, changes, errors, saving, saved, serve
               {!saved && (
                 <div className={st.barActions}>
                   <button type="button" className="btn btn--ghost" onClick={onCancel} disabled={saving}>
-                    <IconUndo /> Annuler
+                    <IconUndo /> {t.cancel}
                   </button>
                   <button type="submit" form={formId} className={`btn btn--primary ${st.saveBtn}`} disabled={saving} aria-keyshortcuts="Control+S">
-                    {saving ? 'Enregistrement…' : 'Enregistrer'}
+                    {saving ? t.saving : t.save}
                   </button>
                 </div>
               )}

@@ -1,24 +1,26 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 
 import { ApiError, hasCode } from '@/lib/api';
+import { commonMessages, useLang, useT } from '@/lib/i18n';
 import type { CodeChallenge, VerifyBody } from '@/lib/types';
-import { CODE_LENGTH, codeDigits, fmtClock, fmtWait, frenchSpaces, isCompleteCode, sanitizeCode, secondsLeft } from './code';
+import { botText, CODE_LENGTH, codeDigits, fmtClock, fmtWait, isCompleteCode, sanitizeCode, secondsLeft } from './code';
 import styles from './CodeStep.module.css';
+import { messages } from './messages';
 import WaitText from './WaitText';
 
 /** Attempts allowed per code (beyond that, the bot cancels it). */
 const MAX_ATTEMPTS = 3;
 
 interface Props {
-  /** "web": code requested from this page; "ts": code received by typing !connexion. */
+  /** "web": code requested from this page; "ts": code received by typing !login (!connexion). */
   mode: 'web' | 'ts';
   /** Chosen nickname (the one the bot recognised for a code requested here). */
   name: string;
-  /** Code requested here; null in !connexion mode. */
+  /** Code requested here; null in !login (!connexion) mode. */
   challenge: CodeChallenge | null;
   /** Arrival time of the bot's response (ms): start of the countdowns. */
   receivedAt: number;
-  /** This code replaces a previous one ("Renvoyer le code"). */
+  /** This code replaces a previous one ("Resend the code"). */
   resent: boolean;
   botName: string;
   onVerify: (body: VerifyBody) => Promise<void>;
@@ -26,12 +28,15 @@ interface Props {
   onResend: () => Promise<void>;
   /** Back to the nickname choice, with the message to show there. */
   onBack: (message?: string) => void;
-  /** Switches to !connexion mode for the same nickname. */
+  /** Switches to !login (!connexion) mode for the same nickname. */
   onUseTsCode: () => void;
 }
 
 /** Step 2: entering the code received as a private message in TeamSpeak. */
 export default function CodeStep({ mode, name, challenge, receivedAt, resent, botName, onVerify, onResend, onBack, onUseTsCode }: Props) {
+  const { lang } = useLang();
+  const t = useT(messages);
+  const common = useT(commonMessages);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -87,7 +92,7 @@ export default function CodeStep({ mode, name, challenge, receivedAt, resent, bo
       await onVerify(web ? { challenge: challenge.challenge, code: digits } : { name, code: digits });
       // Signed in: the sign-in page goes away.
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erreur';
+      const msg = e instanceof Error ? e.message : common.error;
       if (hasCode(e, 'expired')) {
         onBack(msg);
         return;
@@ -109,7 +114,7 @@ export default function CodeStep({ mode, name, challenge, receivedAt, resent, bo
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!isCompleteCode(code)) {
-      setError(`Le code a ${CODE_LENGTH} chiffres.`);
+      setError(t.codeDigits(CODE_LENGTH));
       return;
     }
     void verify(code);
@@ -121,7 +126,7 @@ export default function CodeStep({ mode, name, challenge, receivedAt, resent, bo
     try {
       await onResend();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erreur';
+      const msg = e instanceof Error ? e.message : common.error;
       if (hasCode(e, 'locked_out', 'rate_limited')) wait(msg, e.retryIn);
       else {
         if (e instanceof ApiError && e.retryIn) setWaitUntil(Date.now() + e.retryIn * 1000);
@@ -140,8 +145,8 @@ export default function CodeStep({ mode, name, challenge, receivedAt, resent, bo
   }, [code]);
 
   let status = '';
-  if (exhausted) status = web ? 'Trois codes faux : ce code est annulé, demande-en un nouveau.' : 'Trois codes faux : ce code est annulé. Tape !connexion au bot pour en recevoir un autre.';
-  else if (expired) status = 'Code expiré : demande un nouveau code.';
+  if (exhausted) status = web ? t.exhaustedWeb : t.exhaustedTs;
+  else if (expired) status = t.expired;
 
   const pct = web && expiresIn !== null ? Math.round((expiresIn / Math.max(1, challenge.expires_in)) * 100) : 0;
 
@@ -150,10 +155,11 @@ export default function CodeStep({ mode, name, challenge, receivedAt, resent, bo
       <p className={styles.lead}>
         {web ? (
           <>
-            {resent ? 'Nouveau code envoyé ! ' : ''}Le bot t&apos;a envoyé un code en message privé dans TeamSpeak.
+            {resent ? t.newCodeSent : ''}
+            {t.codeSent}
           </>
         ) : (
-          'Tape le code reçu avec !connexion.'
+          t.typeTsCode
         )}
       </p>
       <p className={styles.who}>
@@ -162,12 +168,12 @@ export default function CodeStep({ mode, name, challenge, receivedAt, resent, bo
           {name}
         </span>
         <button type="button" className="link-btn" onClick={() => onBack()}>
-          Changer de pseudo
+          {t.changeNickname}
         </button>
       </p>
 
       <label className={`field ${styles.field}`}>
-        <span>Code de connexion</span>
+        <span>{t.codeLabel}</span>
         <input
           ref={inputRef}
           className={`input ${styles.code}`}
@@ -193,7 +199,7 @@ export default function CodeStep({ mode, name, challenge, receivedAt, resent, bo
         <div className={styles.timer}>
           <span className="px-progress" style={{ '--pct': `${pct}%` } as CSSProperties} aria-hidden="true" />
           <span className={`small ${expired ? 'error' : 'muted'}`}>
-            <span aria-hidden="true" className="px-icon px-icon--s px-icon--horloge" /> {expired ? 'Expiré' : `Expire dans ${fmtClock(expiresIn)}`}
+            <span aria-hidden="true" className="px-icon px-icon--s px-icon--horloge" /> {expired ? t.expiredShort : t.expiresIn(fmtClock(expiresIn))}
           </span>
         </div>
       )}
@@ -202,28 +208,30 @@ export default function CodeStep({ mode, name, challenge, receivedAt, resent, bo
         {!error && waitMsg && waitIn > 0 ? (
           <WaitText message={waitMsg.text} first={waitMsg.secs} left={waitIn} />
         ) : (
-          frenchSpaces(error || status)
+          botText(lang, error || status)
         )}
       </p>
 
       <button type="submit" className={`btn btn--primary ${styles.submit}`} disabled={busy || blocked || !isCompleteCode(code)}>
-        {busy ? 'Vérification…' : waitIn > 0 ? `Patiente (${fmtWait(waitIn)})` : 'Entrer'}
+        {busy ? t.checking : waitIn > 0 ? t.waitIn(fmtWait(waitIn)) : t.enter}
       </button>
       {web && (
         <button type="button" className={`btn btn--ghost ${styles.resend}`} onClick={resend} disabled={sending || busy || resendIn > 0 || waitIn > 0}>
-          {sending ? 'Envoi…' : resendIn > 0 ? `Renvoyer (${resendIn} s)` : 'Renvoyer le code'}
+          {sending ? t.sending : resendIn > 0 ? t.resendIn(resendIn) : t.resend}
         </button>
       )}
 
       <details className={styles.help}>
-        <summary>Le code n&apos;arrive pas ?</summary>
+        <summary>{t.noCode}</summary>
         <p>
-          Envoie <code>!connexion</code> au bot « {botName} » en message privé dans TeamSpeak : il te répond avec un code valable 5 minutes.
+          {t.helpBefore}
+          <code>{t.helpCommand}</code>
+          {t.helpMiddle(botName)}
         </p>
         {web && (
           <p>
             <button type="button" className="link-btn" onClick={onUseTsCode}>
-              J&apos;ai reçu un code par !connexion
+              {t.gotCode}
             </button>
           </p>
         )}
