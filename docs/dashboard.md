@@ -1,0 +1,164 @@
+[Back to README](../README.md)
+
+# Dashboard
+
+The web dashboard controls playback, the queue, the playlist library, the statistics, the blind
+test and every setting. It is in French: labels are quoted as they appear on screen, with an
+English gloss.
+
+- [Pages](#pages)
+- [Logging in](#logging-in)
+- [Permissions](#permissions)
+- [Playlists](#playlists)
+- [Statistics](#statistics)
+- [Listening time](#listening-time)
+- [Christmas theme](#christmas-theme)
+
+## Pages
+
+The dashboard is available on port **8080**, from a computer or a phone on the local network.
+
+| Page | Contents |
+|---|---|
+| **Musique** (Music) | Current track, controls, volume, queue (drag and drop), channels, karaoke lyrics |
+| **Playlists** | Import one or more links, library, playback, refresh |
+| **Blind test** | Start a game, lobby, answers, live scoreboard, podium (see [Blind test](blind-test.md)) |
+| **Statistiques** (Statistics) | Key figures, listening by day and by hour, top charts, members, blind test hall of fame, recent plays |
+| **Réglages** (Settings) | Server, chat and commands, audio, automation, sources, Spotify, access, password, seasonal decoration, animations, danger zone |
+
+<p>
+  <img src="images/screenshot-playlists.jpg" alt="Playlists page" width="49%">
+  <img src="images/screenshot-stats.jpg" alt="Statistics page: member leaderboard" width="49%">
+</p>
+
+**Karaoke lyrics**: the line being sung follows the music. Clicking a line of the lyrics (or
+pressing Enter on the line selected with the keyboard) moves playback to that line, without
+resuming playback if paused. It needs the same rights as pausing, and is not available during a
+blind test or on live streams. Lyrics come from [LRCLIB](https://lrclib.net).
+
+**Animations** are on by default; the button at the top right reduces or disables them.
+
+## Logging in
+
+The login page offers two methods:
+
+- **Through TeamSpeak**: type your TeamSpeak nickname (connected nicknames are suggested), then
+  the 6-digit code the bot sends you as a private message. The code is valid for 5 minutes, for
+  a single login, with 3 attempts, and is only sent to someone connected to the server. If it does
+  not arrive, send `!connexion` to the bot in a private message, then choose « J'ai reçu un code
+  par !connexion » (I received a code through !connexion).
+- **Administrator password**: full access, including the settings and the dashboard password.
+  It also works when the bot is not connected to TeamSpeak.
+
+A TeamSpeak session follows the person's identity, not their nickname. It ends about fifteen
+seconds after they leave the server, or after one minute if the bot can no longer check their
+presence (bot disconnected). Every session lasts at most `dashboard.session_hours` (168 hours by
+default).
+
+To appear in the nickname list, a person must be in a channel the bot can subscribe to (see
+[Recommended TeamSpeak permissions](configuration.md#recommended-teamspeak-permissions)).
+The lockouts that protect both methods are described in
+[Deployment and security](deployment.md#security-model).
+
+> [!NOTE]
+> Exposing the dashboard to the Internet makes the connected nicknames visible on the login page.
+
+## Permissions
+
+There are three roles. Click your name at the top of the dashboard to see yours (with your
+TeamSpeak identifier and a button to copy it):
+
+- **Member**: anyone logged in through TeamSpeak who is not an administrator.
+- **Bot administrator**: someone whose identifier is listed in
+  **Réglages › Chat et commandes › Administrateurs** (see
+  [Administrators](configuration.md#administrators)).
+- **Administrator password**: logged in with the dashboard password.
+
+| Action | Member | Bot administrator | Administrator password |
+|---|---|---|---|
+| See playback, the queue, playlists, statistics, lyrics | ✓ | ✓ | ✓ |
+| Play, pause, skip, seek, shuffle, reorder the queue, add a playlist to the queue | ✓ ¹ | ✓ ¹ | ✓ |
+| Start a blind test, play in it | ✓ ¹ | ✓ ¹ | ✓ |
+| Stop, clear the queue, set the volume, replace the queue with a playlist | | ✓ ¹ | ✓ |
+| Bring the bot over | | to their own channel | to any channel |
+| Add playlists to the library (import links, save the queue) | ✓ ³ | ✓ | ✓ |
+| Refresh, rename, delete a playlist | the ones they added | ✓ | ✓ |
+| Bot settings (server, chat, audio, automation, sources, access, Christmas theme) | | ✓ ² | ✓ |
+| Reset the statistics and the blind test leaderboard | | ✓ ² | ✓ |
+| Change the dashboard password | | | ✓ |
+
+¹ From the bot's channel in TeamSpeak, like the [chat commands](commands.md#who-may-use-which-command).
+Outside the channel, the dashboard stays available read-only.<br>
+² An administrator cannot remove their own identifier from the administrator list (only the
+password can). The settings safeguards apply to everyone: you cannot remove your own address from
+the allowed networks, and fields forced by an environment variable cannot be changed.<br>
+³ From any channel, like `!import`: adding a playlist does not touch the music. For a member: at
+most 5 links per import, one member import at a time (administrator imports are not limited),
+at most 20 playlists in their name, and the last 20 slots of the library (200 playlists) are kept
+for administrators.
+
+The bot remembers who added each playlist (« Ajoutée par … », added by …, on its card). Playlists
+added before it remembered this, or with the administrator password, can only be changed by
+administrators.
+
+When the administrator list is **empty**, everyone has the "Bot administrator" rights for music
+and playlists, but not for the settings or the resets: log in once with the administrator
+password and add the identifiers in **Réglages › Chat et commandes › Administrateurs**.
+
+## Playlists
+
+- The library holds up to 200 playlists, of up to 5000 tracks each. YouTube, Spotify, Apple Music
+  and SoundCloud playlists can be imported from the **Playlists** page or with `!import`, and
+  replayed in one click (or with `!playlist`).
+- A `youtube.com/watch?v=…&list=…` link imports the whole playlist from the **Playlists** page or
+  with `!import`; with `!play`, only the video is played.
+- A playlist can be refreshed from its card. A list that could only be read partly never replaces
+  a longer list already saved.
+- The current queue can be saved as a playlist.
+- How many tracks a playlist or an album adds to the queue is limited by `bot.max_playlist` (300
+  by default), and the queue itself by `bot.max_queue` (1000 by default); see the
+  [configuration file](configuration.md#configuration-file).
+
+## Statistics
+
+- Every play is appended to `data/history.jsonl`; the dashboard and `!stats` compute the figures
+  on demand (`!stats` covers the last 30 days).
+- The **Statistiques** page shows the most played tracks, activity by day and hour, and a member
+  leaderboard: who listens the longest, who adds the most music, who skips the most.
+- Statistics can be reset from **Réglages › Zone dangereuse** (Danger zone); a copy is kept as
+  `history.jsonl.bak`.
+- The blind test hall of fame is described in [Blind test](blind-test.md#scoring-and-hall-of-fame).
+
+## Listening time
+
+A member's listening time is the music actually played (pauses excluded) while they are in the
+bot's channel, with their sound on, not marked away, and while the bot is allowed to speak. A
+muted microphone does not prevent listening.
+
+Muting the bot for oneself only is not reported to the bot. While it plays, the bot asks the
+server, about every 5 seconds, how much audio each client receives, and does not count anyone who
+receives less than half of it, once the voice of the other people in the channel (which the bot
+receives too) is set aside. When someone talks almost non-stop, the bot cannot decide and keeps
+its last decision: a mute that starts at that moment is only noticed once that person stops
+talking. This requires the server to let the bot read client connection information (see
+[Recommended TeamSpeak permissions](configuration.md#recommended-teamspeak-permissions));
+otherwise that time still counts. Only lowering the bot's volume in one's own client remains
+invisible.
+
+The listener count stored in the history and the « avec … » (with …) list on the **Musique** page
+follow the same rule.
+
+## Christmas theme
+
+**Réglages › Décor de saison › Thème de Noël** (Seasonal decoration, Christmas theme) dresses up
+the whole dashboard for the holidays: falling snow, string lights under the header, holly next to
+the titles, snow on the cards, a decorated village and turntable, red, fir green and gold colours.
+
+- The choice applies to everyone, login page included: as soon as it changes, every open page
+  switches without reloading, within a second (half a minute at most on the login page).
+- Snow falls behind cards and text, never over them.
+- The theme is off by default and never turns on by itself (`ui.noel` in the configuration file).
+- Only the administrator password and the bot administrators can change it; members see the
+  switch greyed out.
+- Snow follows the animation setting: it falls with full animations, slower and sparser with
+  reduced animations, and stays still when animations are off.
