@@ -1,6 +1,7 @@
 // Model of the settings form: editable draft, conversion to the API, change detection and
 // validation (same rules as the bot, src/config.rs).
 
+import { isLang, type Lang } from '@/lib/i18n';
 import type { ConfigEdit, ConfigView } from '@/lib/types';
 
 /** Password / secret: never displayed. Empty = unchanged; `remove` = to be deleted. */
@@ -19,6 +20,7 @@ export interface Draft {
     max_queue: string;
     max_playlist: string;
     admins: string;
+    language: Lang;
   };
   audio: { volume: number; max_volume: number; bitrate_kbps: number; normalize: boolean; buffer_seconds: number };
   tools: { cookies_file: string; ytdlp_args: string; proxy: string; soundcloud_fallback: boolean; youtube_music: boolean };
@@ -50,6 +52,8 @@ export function fromConfig(c: ConfigView): Draft {
       max_queue: String(c.bot.max_queue),
       max_playlist: String(c.bot.max_playlist),
       admins: c.bot.admins.join('\n'),
+      // Always sent by the bot; English for an older bot without the setting.
+      language: isLang(c.bot.language) ? c.bot.language : 'en',
     },
     audio: { ...c.audio },
     tools: {
@@ -105,6 +109,7 @@ export function toEdit(d: Draft): ConfigEdit {
       max_queue: int(d.bot.max_queue),
       max_playlist: int(d.bot.max_playlist),
       admins: lines(d.bot.admins),
+      language: d.bot.language,
     },
     audio: {
       volume: Math.min(d.audio.volume, d.audio.max_volume),

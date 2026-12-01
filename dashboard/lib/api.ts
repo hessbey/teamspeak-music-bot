@@ -24,6 +24,33 @@ import type {
   StatsView,
   VerifyBody,
 } from './types';
+import { initialLang, type Catalog, type Lang } from './i18n/core.ts';
+
+const en = {
+  timeout: 'The response took too long.',
+  unreachable: 'Dashboard unreachable.',
+  status: (status: number) => `Error ${status}`,
+};
+type Messages = typeof en;
+const fr: Messages = {
+  timeout: 'Délai de réponse dépassé.',
+  unreachable: 'Tableau de bord injoignable.',
+  status: (status) => `Erreur ${status}`,
+};
+const messages: Catalog<Messages> = { en, fr };
+
+/** Language sent with every request (`Accept-Language`): the bot answers in it. Set by the
+ *  language provider (lib/i18n/react.tsx); until then, what the browser alone can tell. */
+let apiLang: Lang | null = null;
+
+export function setApiLang(l: Lang): void {
+  apiLang = l;
+}
+
+function requestLang(): Lang {
+  apiLang ??= initialLang();
+  return apiLang;
+}
 
 export class ApiError extends Error {
   /** HTTP status; 0 for a network error or a timeout. */
@@ -52,9 +79,9 @@ export function hasCode(e: unknown, ...codes: ErrorCode[]): e is ApiError & { co
 export const UNAUTHORIZED_EVENT = 'tsmb:unauthorized';
 
 /** Parses the error JSON: message, plus code and retry delay when present. */
-function apiError(data: unknown, status: number): ApiError {
+function apiError(data: unknown, status: number, lang: Lang): ApiError {
   const d = (data && typeof data === 'object' ? data : {}) as ApiMessage;
-  const msg = typeof d.error === 'string' && d.error ? d.error : `Erreur ${status}`;
+  const msg = typeof d.error === 'string' && d.error ? d.error : messages[lang].status(status);
   const code = typeof d.code === 'string' ? d.code : undefined;
   const retryIn = typeof d.retry_in === 'number' && Number.isFinite(d.retry_in) && d.retry_in >= 0 ? d.retry_in : undefined;
   return new ApiError(msg, status, code, retryIn);
@@ -63,7 +90,9 @@ function apiError(data: unknown, status: number): ApiError {
 /** `timeoutMs`: abort the request if the full response has not arrived in time (otherwise, on a
  *  stalled network, the request would stay pending without ever failing). */
 async function request<T>(path: string, body?: unknown, timeoutMs?: number): Promise<T> {
-  const init: RequestInit = { credentials: 'same-origin', headers: {} };
+  const lang = requestLang();
+  const t = messages[lang];
+  const init: RequestInit = { credentials: 'same-origin', headers: { 'Accept-Language': lang } };
   if (timeoutMs) init.signal = AbortSignal.timeout(timeoutMs);
   if (body !== undefined) {
     init.method = 'POST';
@@ -74,19 +103,19 @@ async function request<T>(path: string, body?: unknown, timeoutMs?: number): Pro
   try {
     res = await fetch(path, init);
   } catch {
-    if (init.signal?.aborted) throw new ApiError('Délai de réponse dépassé.', 0);
-    throw new ApiError('Tableau de bord injoignable.', 0);
+    if (init.signal?.aborted) throw new ApiError(t.timeout, 0);
+    throw new ApiError(t.unreachable, 0);
   }
   let data: unknown = null;
   try {
     data = await res.json();
   } catch {
     // Body cut short by the timeout: this is not an empty response.
-    if (init.signal?.aborted && res.status !== 401) throw new ApiError('Délai de réponse dépassé.', 0);
+    if (init.signal?.aborted && res.status !== 401) throw new ApiError(t.timeout, 0);
     /* response without JSON */
   }
   if (!res.ok) {
-    const err = apiError(data, res.status);
+    const err = apiError(data, res.status, lang);
     // Login routes answer the login page themselves (wrong password…): only the other routes
     // signal a lost session.
     if (res.status === 401 && !path.startsWith('/api/login')) {

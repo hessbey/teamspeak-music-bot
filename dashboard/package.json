@@ -12,7 +12,7 @@
     "build": "NEXT_TELEMETRY_DISABLED=1 next build --webpack",
     "typecheck": "next typegen && node node_modules/@typescript/native/bin/tsc --noEmit",
     "lint": "eslint .",
-    "test": "node --no-warnings --test lib/*.test.ts components/*.test.ts components/*/*.test.ts"
+    "test": "node --no-warnings --test lib/*.test.ts lib/*/*.test.ts components/*.test.ts components/*/*.test.ts"
   },
   "dependencies": {
     "@react-three/fiber": "9.8.2",

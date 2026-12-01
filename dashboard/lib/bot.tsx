@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { api, ApiError, hasCode, UNAUTHORIZED_EVENT, type Action } from './api';
+import { isLang, useLang } from './i18n';
 import type { Snapshot, VerifyBody } from './types';
 
 export type AuthState = 'checking' | 'out' | 'in';
@@ -76,6 +77,7 @@ function readMotion(): MotionLevel {
 }
 
 export function BotProvider({ children }: { children: ReactNode }) {
+  const { setBotLang } = useLang();
   const [auth, setAuth] = useState<AuthState>('checking');
   const [state, setState] = useState<Snapshot | null>(null);
   const [offline, setOffline] = useState<string | null>(null);
@@ -244,7 +246,12 @@ export function BotProvider({ children }: { children: ReactNode }) {
     const load = () =>
       api
         .loginInfo()
-        .then((i) => live && setPublicNoel(!!i.noel))
+        .then((i) => {
+          if (!live) return;
+          setPublicNoel(!!i.noel);
+          // Bot language: the default for a visitor who has not picked one (lib/i18n).
+          if (isLang(i.lang)) setBotLang(i.lang);
+        })
         .catch(() => {});
     load();
     const t = setInterval(load, SAISON_PUBLIC_MS);
@@ -252,7 +259,7 @@ export function BotProvider({ children }: { children: ReactNode }) {
       live = false;
       clearInterval(t);
     };
-  }, [auth]);
+  }, [auth, setBotLang]);
   const known = auth === 'in' ? (state ? !!state.noel : null) : auth === 'out' ? publicNoel : null;
   const noel = known ?? cached;
   useEffect(() => {
@@ -270,6 +277,12 @@ export function BotProvider({ children }: { children: ReactNode }) {
       /* storage unavailable */
     }
   }, [known]);
+
+  // Bot language, followed live while signed in (the default of viewers without a choice).
+  const stateLang = state?.lang;
+  useEffect(() => {
+    if (isLang(stateLang)) setBotLang(stateLang);
+  }, [stateLang, setBotLang]);
 
   // The level is also set on <html data-motion="…"> for the stylesheets to hook onto
   // (styles/globals.css: "off" disables CSS animations and transitions, "reduced" the loops).

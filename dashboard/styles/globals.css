@@ -411,6 +411,10 @@ dialog::backdrop { background: rgba(10, 6, 14, 0.66); }
     var(--px-fine) 0 0 0 var(--b-line);
 }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* EN/FR switch (lib/i18n/react.tsx): two small buttons side by side, the current language lit. */
+.lang-switch { display: inline-flex; gap: 2px; flex: none; }
+.lang-switch__option { min-width: 40px; padding-inline: 8px; font-variant-numeric: tabular-nums; }
 .btn--primary {
   --b-face: var(--primary-face);
   --b-hi: var(--primary-hi);

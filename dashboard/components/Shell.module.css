@@ -193,3 +193,9 @@
   0%, 49% { background-image: var(--guirlande-a); }
   50%, 100% { background-image: var(--guirlande-b); }
 }
+
+/* EN/FR switch on the login screen (signed out): top right corner, above the landscape. */
+.langCorner { position: fixed; top: var(--s-3); right: var(--s-3); z-index: 20; }
+@media (max-width: 1160px) and (min-width: 900.02px) {
+  .tools :global(.lang-switch__option) { min-width: 32px; padding-inline: 4px; }
+}

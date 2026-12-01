@@ -5,7 +5,7 @@ import { beforeEach, test } from 'node:test';
 
 // Load the source file directly: Node runs it with the types stripped.
 const mod: typeof import('./api') = await import('./api' + '.ts');
-const { api, ApiError, hasCode, UNAUTHORIZED_EVENT } = mod;
+const { api, ApiError, hasCode, setApiLang, UNAUTHORIZED_EVENT } = mod;
 
 interface Call {
   url: string;
@@ -30,6 +30,8 @@ const json = (status: number, body: unknown) =>
 beforeEach(() => {
   calls = [];
   events = [];
+  // The assertions below check the French texts; see the language tests at the end.
+  setApiLang('fr');
 });
 
 test('an error keeps the message, the code and the retry delay', async () => {
@@ -112,4 +114,26 @@ test('paths, methods and bodies of the new calls', async () => {
   ]);
   // The blind test poll aborts a stalled request.
   assert.ok(calls[4].init.signal instanceof AbortSignal);
+});
+
+test('every request carries the viewer language, and local errors follow it', async () => {
+  reply = () => new Response('panne', { status: 502 });
+  setApiLang('en');
+  const e = await api.stats(7).catch((x: unknown) => x);
+  assert.ok(e instanceof ApiError);
+  assert.equal(e.message, 'Error 502');
+  await api.blindStop().catch(() => {});
+  setApiLang('fr');
+  await api.state().catch(() => {});
+  const langs = calls.map((c) => (c.init.headers as Record<string, string>)['Accept-Language']);
+  assert.deepEqual(langs, ['en', 'en', 'fr']);
+  // POST requests keep their JSON content type.
+  assert.equal((calls[1].init.headers as Record<string, string>)['Content-Type'], 'application/json');
+  globalThis.fetch = async () => {
+    throw new TypeError('network');
+  };
+  setApiLang('en');
+  assert.equal(((await api.state().catch((x: unknown) => x)) as Error).message, 'Dashboard unreachable.');
+  setApiLang('fr');
+  assert.equal(((await api.state().catch((x: unknown) => x)) as Error).message, 'Tableau de bord injoignable.');
 });

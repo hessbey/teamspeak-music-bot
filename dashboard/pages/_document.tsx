@@ -6,7 +6,8 @@ const ICON =
 
 export default function Document() {
   return (
-    <Html lang="fr">
+    // Static HTML in English; the language provider (lib/i18n) sets the viewer's language on load.
+    <Html lang="en">
       <Head>
         <meta name="robots" content="noindex, nofollow" />
         <meta name="color-scheme" content="dark light" />

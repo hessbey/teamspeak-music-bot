@@ -1,6 +1,8 @@
 // Types of the bot's API responses (see src/web/, src/access.rs, src/login.rs, src/panel_config.rs,
 // src/library.rs, src/stats.rs, src/blindtest/).
 
+import type { Lang } from './i18n/core';
+
 /** Code attached to API errors (`code` field), to react without comparing messages. */
 export type ErrorCode =
   | 'auth_required'
@@ -50,6 +52,9 @@ export interface LoginInfo {
   bot_name: string;
   /** Christmas theme (a bot setting, the same for everyone). */
   noel?: boolean;
+  /** Bot language: the dashboard default for visitors who have not picked one (missing from an
+   *  older bot). */
+  lang?: Lang;
 }
 
 /** GET /api/login/names?q=: nicknames of the people connected to the TeamSpeak server. */
@@ -178,6 +183,9 @@ export interface Snapshot {
   blindtest: BlindBrief | null;
   /** Christmas theme, chosen for everyone in Réglages (missing from an older bot: disabled). */
   noel?: boolean;
+  /** Bot language: the dashboard default for viewers who have not picked one (missing from an
+   *  older bot). */
+  lang?: Lang;
   /** The logged-in person and their permissions, recomputed on every request. */
   me: Me;
 }
@@ -190,6 +198,9 @@ export interface BotConfig {
   max_queue: number;
   max_playlist: number;
   admins: string[];
+  /** Language of the chat replies, also the dashboard default (always sent by the bot; optional
+   *  when sent back, for older bots). */
+  language?: Lang;
 }
 
 export interface AudioConfig {

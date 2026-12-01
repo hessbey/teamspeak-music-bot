@@ -339,7 +339,7 @@ function FullSettings({ me }: { me: Me }) {
     };
   }, [cfg]);
 
-  // Arriving on /reglages#securite: the section only exists once the configuration is loaded.
+  // Arriving on /settings#securite: the section only exists once the configuration is loaded.
   const loaded = !!cfg;
   useEffect(() => {
     if (!loaded) return;

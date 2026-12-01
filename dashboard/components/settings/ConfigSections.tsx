@@ -3,9 +3,11 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { safeHref } from '@/lib/api';
 import { useBot } from '@/lib/bot';
+import { LANG_NAMES, LANGS, isLang, useT } from '@/lib/i18n';
 import type { ConfigView } from '@/lib/types';
 import {
   Chip,
+  Field,
   Grid,
   LinesField,
   Note,
@@ -33,6 +35,7 @@ import {
   type FieldKey,
   type SectionKey,
 } from './model';
+import { messages } from './messages';
 import Section from './Section';
 import st from './Settings.module.css';
 
@@ -156,6 +159,7 @@ function channelPaths(list: { name: string; depth: number }[]): string[] {
 
 export function ChatSection({ f }: { f: FormApi }) {
   const { d, update, fs } = f;
+  const t = useT(messages);
   const prefix = d.bot.command_prefix.trim() || '!';
   return (
     <Section id="chat" changes={f.count('bot')} intro="Comment le bot parle dans TeamSpeak et qui peut le commander.">
@@ -189,6 +193,26 @@ export function ChatSection({ f }: { f: FormApi }) {
           hint="Accepte aussi les commandes tapées dans le chat du serveur, en plus du chat de son canal et des messages privés."
         />
       </Toggles>
+      <Grid>
+        <Field label={t.language.label} hint={t.language.hint} state={fs('bot.language')}>
+          {(a) => (
+            <select
+              {...a}
+              className="select"
+              value={d.bot.language}
+              onChange={(e) => {
+                if (isLang(e.target.value)) update('bot', { language: e.target.value });
+              }}
+            >
+              {LANGS.map((l) => (
+                <option key={l} value={l} lang={l}>
+                  {LANG_NAMES[l]}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      </Grid>
       <Grid cols={3}>
         <TextField
           label="Préfixe des commandes"

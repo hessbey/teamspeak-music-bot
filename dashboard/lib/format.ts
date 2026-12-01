@@ -1,4 +1,5 @@
-// Display formatting (French locale).
+// Display formatting (French locale). Being replaced by the language-aware helpers of
+// lib/i18n/format.ts: new code uses those; the French ones below stay until every caller has moved.
 
 export function fmtDuration(secs: number | null | undefined): string {
   if (secs == null || !Number.isFinite(secs)) return '';
