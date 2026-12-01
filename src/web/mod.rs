@@ -147,40 +147,7 @@ pub async fn start(shared: WebShared) {
 		blind_store,
 	});
 
-	let app = Router::new()
-		.route("/api/login", post(login))
-		.route("/api/login/info", get(login_info))
-		.route("/api/login/names", get(login_names))
-		.route("/api/login/code", post(login_code))
-		.route("/api/login/verify", post(login_verify))
-		.route("/api/logout", post(logout))
-		.route("/api/state", get(state_handler))
-		.route("/api/action", post(action))
-		.route("/api/lyrics", get(lyrics_handler))
-		.route("/api/config", get(config_get).post(config_post))
-		.route("/api/password", post(password_post))
-		.route("/api/playlists", get(playlists_list))
-		.route("/api/playlists/import", post(playlists_import))
-		.route("/api/playlists/from-queue", post(playlist_from_queue))
-		.route("/api/playlists/:id", get(playlist_get))
-		.route("/api/playlists/:id/sync", post(playlist_sync))
-		.route("/api/playlists/:id/rename", post(playlist_rename))
-		.route("/api/playlists/:id/delete", post(playlist_delete))
-		.route("/api/playlists/:id/play", post(playlist_play))
-		.route("/api/stats", get(stats_get))
-		.route("/api/stats/reset", post(stats_reset))
-		.route("/api/blindtest", get(blind_get))
-		.route("/api/blindtest/start", post(blind_start))
-		.route("/api/blindtest/join", post(blind_join))
-		.route("/api/blindtest/guess", post(blind_guess))
-		.route("/api/blindtest/skip", post(blind_skip))
-		.route("/api/blindtest/stop", post(blind_stop))
-		.route("/api/blindtest/leaderboard", get(blind_leaderboard))
-		.route("/api/blindtest/leaderboard/reset", post(blind_leaderboard_reset))
-		.fallback(get(static_file))
-		.layer(middleware::from_fn_with_state(state.clone(), guard))
-		.layer(middleware::from_fn(security_headers))
-		.with_state(state.clone());
+	let app = router(state.clone());
 
 	// Session sweep: expiries, people leaving the TeamSpeak server, bot unreachable.
 	tokio::spawn(async move {
@@ -207,6 +174,44 @@ pub async fn start(shared: WebShared) {
 	if let Err(e) = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await {
 		tracing::error!("Dashboard stopped: {}", e);
 	}
+}
+
+/// Every dashboard route, with the security layers.
+fn router(state: St) -> Router {
+	Router::new()
+		.route("/api/login", post(login))
+		.route("/api/login/info", get(login_info))
+		.route("/api/login/names", get(login_names))
+		.route("/api/login/code", post(login_code))
+		.route("/api/login/verify", post(login_verify))
+		.route("/api/logout", post(logout))
+		.route("/api/state", get(state_handler))
+		.route("/api/action", post(action))
+		.route("/api/lyrics", get(lyrics_handler))
+		.route("/api/config", get(config_get).post(config_post))
+		.route("/api/password", post(password_post))
+		.route("/api/playlists", get(playlists_list))
+		.route("/api/playlists/import", post(playlists_import))
+		.route("/api/playlists/from-queue", post(playlist_from_queue))
+		.route("/api/playlists/{id}", get(playlist_get))
+		.route("/api/playlists/{id}/sync", post(playlist_sync))
+		.route("/api/playlists/{id}/rename", post(playlist_rename))
+		.route("/api/playlists/{id}/delete", post(playlist_delete))
+		.route("/api/playlists/{id}/play", post(playlist_play))
+		.route("/api/stats", get(stats_get))
+		.route("/api/stats/reset", post(stats_reset))
+		.route("/api/blindtest", get(blind_get))
+		.route("/api/blindtest/start", post(blind_start))
+		.route("/api/blindtest/join", post(blind_join))
+		.route("/api/blindtest/guess", post(blind_guess))
+		.route("/api/blindtest/skip", post(blind_skip))
+		.route("/api/blindtest/stop", post(blind_stop))
+		.route("/api/blindtest/leaderboard", get(blind_leaderboard))
+		.route("/api/blindtest/leaderboard/reset", post(blind_leaderboard_reset))
+		.fallback(get(static_file))
+		.layer(middleware::from_fn_with_state(state.clone(), guard))
+		.layer(middleware::from_fn(security_headers))
+		.with_state(state)
 }
 
 /// Session sweep interval.

@@ -1185,3 +1185,43 @@ async fn polling_under_load() {
 	}
 	bot.await.unwrap();
 }
+
+/// The real router, served over HTTP: path parameters reach their handlers, other paths fall
+/// back to the dashboard pages (route syntax errors would panic when the router is built).
+#[tokio::test]
+async fn router_paths() {
+	let (st, _rx) = test_state("router");
+	let tok = "e".repeat(64);
+	open(&st, &tok, SessionKind::Password);
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let base = format!("http://{}", listener.local_addr().unwrap());
+	let app = router(st.clone()).into_make_service_with_connect_info::<SocketAddr>();
+	let server = tokio::spawn(async move { axum::serve(listener, app).await });
+	let http = reqwest::Client::builder().no_proxy().build().unwrap();
+	let auth = format!("{}={}", COOKIE, tok);
+	let get = |path: &str| http.get(format!("{}{}", base, path)).header("cookie", &auth).send();
+
+	let res = get("/api/playlists/ffffffffffff").await.unwrap();
+	assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND);
+	assert_eq!(res.json::<serde_json::Value>().await.unwrap()["error"], "Playlist introuvable.");
+	let res = http
+		.post(format!("{}/api/playlists/ffffffffffff/rename", base))
+		.header("cookie", &auth)
+		.json(&serde_json::json!({ "name": "x" }))
+		.send()
+		.await
+		.unwrap();
+	assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND);
+	assert_eq!(res.json::<serde_json::Value>().await.unwrap()["ok"], false);
+	// Wrong method on a route with a parameter.
+	assert_eq!(get("/api/playlists/ffffffffffff/sync").await.unwrap().status(), reqwest::StatusCode::METHOD_NOT_ALLOWED);
+	// No route: the dashboard fallback answers with an empty 404 for the API.
+	let res = get("/api/playlists/a/b").await.unwrap();
+	assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND);
+	assert_eq!(res.text().await.unwrap(), "");
+	let res = get("/").await.unwrap();
+	assert_eq!(res.status(), reqwest::StatusCode::OK);
+	assert_eq!(res.headers()["x-frame-options"], "DENY");
+	assert_eq!(get("/api/stats?days=7").await.unwrap().status(), reqwest::StatusCode::OK);
+	server.abort();
+}
