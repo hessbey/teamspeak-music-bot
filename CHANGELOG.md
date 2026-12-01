@@ -17,6 +17,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The minimum supported Rust version is now 1.95 (required by `parking_lot` 0.13).
 - Dashboard tooling: ESLint 10 and TypeScript 7 for `npm run typecheck`; the TypeScript 6 API
   stays installed for typescript-eslint and the Next.js build.
+- Dependencies: axum 0.8, reqwest 0.13, toml 1, base64 0.23, sha2 0.11, rand 0.10, argon2 0.6
+  (existing dashboard password hashes keep working) and parking_lot 0.13. `config.toml` now
+  also accepts TOML 1.1 syntax. The English details at the end of some error messages are
+  worded differently (configuration syntax errors, invalid query strings in the web API,
+  network errors).
+- Docker image: based on Ubuntu 26.04 (ffmpeg 8, Python 3.14) with Deno 2.9.8; the dashboard is
+  built with Node.js 26.
 
 ## [1.8.0] - 2026-11-30
 
