@@ -66,7 +66,10 @@ test.
   must pass without warnings. Prefer small, focused functions and keep `unwrap()` away from data
   that comes from the network, the user or the disk.
 - **Dashboard**: TypeScript in strict mode, 2-space indentation, single quotes. Keep the tests that
-  `node --test` runs free of runtime imports from Next.js or React.
+  `node --test` runs free of runtime imports from Next.js or React. `npm run typecheck` uses the
+  TypeScript 7 compiler (installed as `@typescript/native`), while the `typescript` package is the
+  official TypeScript 6 compatibility package (`@typescript/typescript6`) because typescript-eslint
+  and the Next.js build still need the TypeScript 6 API.
 - [`.editorconfig`](.editorconfig) sets indentation and line endings for every file type.
 
 ### Language
