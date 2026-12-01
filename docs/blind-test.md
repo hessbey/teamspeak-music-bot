@@ -1,6 +1,6 @@
-[Back to README](../README.md)
-
 # Blind test
+
+[Back to README](https://github.com/hessbey/teamspeak-music-bot/blob/main/README.md)
 
 A blind test is a music quiz played on the dashboard: the bot plays excerpts from library
 playlists in its TeamSpeak channel, and players type their answers on the website. Points depend

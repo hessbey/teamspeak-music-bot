@@ -1,7 +1,7 @@
 # Third-party notices
 
-ts-music is released under the [MIT License](LICENSE). It includes, links to or runs the
-third-party software listed below, which remains under its own license.
+TeamSpeak Music Bot is released under the [MIT License](LICENSE). It includes, links to or runs
+the third-party software listed below, which remains under its own license.
 
 ## Included in this repository
 

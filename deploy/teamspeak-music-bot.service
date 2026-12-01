@@ -1,0 +1,21 @@
+# systemd service for an installation without Docker in /opt/teamspeak-music-bot
+# (binary, yt-dlp venv and data directory). Copy this file to /etc/systemd/system/, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now teamspeak-music-bot
+[Unit]
+Description=TeamSpeak Music Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=musicbot
+WorkingDirectory=/opt/teamspeak-music-bot
+ExecStartPre=-/opt/teamspeak-music-bot/venv/bin/pip install -q -U yt-dlp[default]
+ExecStart=/opt/teamspeak-music-bot/teamspeak-music-bot --config /opt/teamspeak-music-bot/config.toml
+Environment=PATH=/opt/teamspeak-music-bot/venv/bin:/usr/local/bin:/usr/bin:/bin
+Environment=RUST_LOG=info
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

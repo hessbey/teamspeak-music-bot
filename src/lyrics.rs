@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::i18n::Lang;
 
 const API: &str = "https://lrclib.net/api/search";
-const USER_AGENT: &str = concat!("ts-music-bot/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"), " (", env!("CARGO_PKG_REPOSITORY"), ")");
 
 pub struct Lyrics {
 	pub artist: String,

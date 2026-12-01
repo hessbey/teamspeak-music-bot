@@ -33,8 +33,8 @@ use tracing_subscriber::EnvFilter;
 
 fn usage() -> ! {
 	println!(
-		"ts-music-bot {}\n\n\
-		 Usage: ts-music-bot [-c|--config <file>]\n\n\
+		"teamspeak-music-bot {}\n\n\
+		 Usage: teamspeak-music-bot [-c|--config <file>]\n\n\
 		 By default the configuration file is ./config.toml (or $CONFIG).\n\
 		 See config.example.toml.",
 		env!("CARGO_PKG_VERSION")
@@ -55,14 +55,14 @@ async fn main() -> Result<()> {
 		match a.as_str() {
 			"-c" | "--config" => config_path = PathBuf::from(args.next().unwrap_or_else(|| usage())),
 			"-V" | "--version" => {
-				println!("ts-music-bot {}", env!("CARGO_PKG_VERSION"));
+				println!("teamspeak-music-bot {}", env!("CARGO_PKG_VERSION"));
 				return Ok(());
 			}
 			_ => usage(),
 		}
 	}
 
-	tracing::info!("ts-music-bot version {}", env!("CARGO_PKG_VERSION"));
+	tracing::info!("teamspeak-music-bot version {}", env!("CARGO_PKG_VERSION"));
 	let had_config_file = config_path.exists();
 	let base = config::Config::load_file(&config_path)?;
 	let settings_path = settings::path_for(&base.server.identity_file);

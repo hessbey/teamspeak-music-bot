@@ -7,10 +7,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-01
+
 ### Added
 
-- Ready-made Docker image published to `ghcr.io/hessbey/ts-music` after every successful build
-  of `main` (`latest`) and of each version tag, so installing and updating need no compilation.
+- Ready-made Docker image published to `ghcr.io/hessbey/teamspeak-music-bot` after every
+  successful build of `main` (`latest`) and of each version tag, so installing and updating need
+  no compilation.
 - English and French: the bot and the dashboard speak both languages, English by default.
   The bot language (chat replies and announcements) is set in **Settings › Chat and commands ›
   Bot language** or with `bot.language` in `config.toml`. An install that existed before this
@@ -20,9 +23,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `!login` is the main name of the login code command (`!connexion` and `!code` still work).
   `!loop` also accepts `track` and `queue`, and `!playlist` also accepts `shuffle` and `random`;
   every French argument still works.
+- Documentation website built from [`docs/`](docs) with GitHub Pages:
+  <https://hessbey.github.io/teamspeak-music-bot/>.
 
 ### Changed
 
+- The project is now called TeamSpeak Music Bot and the repository moves to
+  `hessbey/teamspeak-music-bot` (the old address redirects there). The Docker image is now
+  `ghcr.io/hessbey/teamspeak-music-bot`, formerly `ghcr.io/hessbey/ts-music`: in an existing
+  Docker Compose install, run `git pull`, then `docker compose pull` and `docker compose up -d`,
+  since `docker-compose.yml` now points to the new image. The `data/` folder, the Compose service
+  and container names, the settings files and the environment variables are unchanged.
+- The binary is renamed from `ts-music-bot` to `teamspeak-music-bot`, and the systemd unit from
+  `deploy/ts-music-bot.service` to `deploy/teamspeak-music-bot.service` (installed in
+  `/opt/teamspeak-music-bot`). For an install without Docker, copy the new binary and unit, then
+  disable the old one with `sudo systemctl disable --now ts-music-bot`.
 - The settings page moves from `/reglages` to `/settings`; `/reglages` redirects there.
 - The minimum supported Rust version is now 1.95 (required by `parking_lot` 0.13).
 - Dashboard tooling: ESLint 10 and TypeScript 7 for `npm run typecheck`; the TypeScript 6 API
@@ -79,5 +94,6 @@ First public release.
 - Docker image and Docker Compose file, systemd unit for installations without Docker, and an
   end-to-end test scenario against a TeamSpeak 6 server.
 
-[Unreleased]: https://github.com/hessbey/ts-music/compare/v1.8.0...HEAD
-[1.8.0]: https://github.com/hessbey/ts-music/releases/tag/v1.8.0
+[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.8.0...v1.9.0
+[1.8.0]: https://github.com/hessbey/teamspeak-music-bot/releases/tag/v1.8.0

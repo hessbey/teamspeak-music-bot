@@ -23,16 +23,16 @@ COPY Cargo.toml Cargo.lock build.rs ./
 COPY patches ./patches
 COPY src ./src
 COPY --from=dashboard /dashboard/out ./dashboard/out
-RUN cargo build --release --locked && strip target/release/ts-music-bot
+RUN cargo build --release --locked && strip target/release/teamspeak-music-bot
 
 # ---------- Deno (JavaScript runtime required by yt-dlp for YouTube) ----------
 FROM denoland/deno:bin-2.9.8 AS deno
 
 # ---------- Final image ----------
 FROM ubuntu:26.04
-LABEL org.opencontainers.image.title="ts-music-bot" \
+LABEL org.opencontainers.image.title="teamspeak-music-bot" \
       org.opencontainers.image.description="Music bot for TeamSpeak 3 and TeamSpeak 6 with a web dashboard" \
-      org.opencontainers.image.source="https://github.com/hessbey/ts-music" \
+      org.opencontainers.image.source="https://github.com/hessbey/teamspeak-music-bot" \
       org.opencontainers.image.licenses="MIT"
 RUN apt-get -o Acquire::Retries=3 update --error-on=any \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -45,7 +45,7 @@ RUN apt-get -o Acquire::Retries=3 update --error-on=any \
  && chown -R bot:bot /opt/yt-dlp \
  && mkdir -p /data && chown bot:bot /data
 COPY --from=deno /deno /usr/local/bin/deno
-COPY --from=build /src/target/release/ts-music-bot /usr/local/bin/ts-music-bot
+COPY --from=build /src/target/release/teamspeak-music-bot /usr/local/bin/teamspeak-music-bot
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 755 /usr/local/bin/entrypoint.sh
 ENV PATH=/opt/yt-dlp/bin:$PATH \

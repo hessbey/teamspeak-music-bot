@@ -1,6 +1,6 @@
-[Back to README](../README.md)
-
 # Configuration
+
+[Back to README](https://github.com/hessbey/teamspeak-music-bot/blob/main/README.md)
 
 Everything is set from the dashboard, on the **Settings** page: no file needs editing.
 This page describes the data folder, the administrator list, the TeamSpeak permissions the bot
@@ -22,7 +22,7 @@ Settings are read in this order, the first one found wins:
 
 1. environment variables;
 2. the dashboard (`data/settings.json`);
-3. `data/config.toml` (optional, see [`config.example.toml`](../config.example.toml)).
+3. `data/config.toml` (optional, see [`config.example.toml`](https://github.com/hessbey/teamspeak-music-bot/blob/main/config.example.toml)).
 
 A value forced by an environment variable is locked in the dashboard.
 
@@ -120,7 +120,7 @@ A `$` in a value is written `$$`. An empty value is ignored.
 
 ## Configuration file
 
-`data/config.toml` is optional. Copy [`config.example.toml`](../config.example.toml), which
+`data/config.toml` is optional. Copy [`config.example.toml`](https://github.com/hessbey/teamspeak-music-bot/blob/main/config.example.toml), which
 documents every key, and keep only the lines you want to change. Keys marked "file only" cannot be
 changed from the dashboard.
 
@@ -166,4 +166,4 @@ changed from the dashboard.
 
 ## Command line
 
-`ts-music-bot [-c|--config <file>]`, and `ts-music-bot --version`.
+`teamspeak-music-bot [-c|--config <file>]`, and `teamspeak-music-bot --version`.

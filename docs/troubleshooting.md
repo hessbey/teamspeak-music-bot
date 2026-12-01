@@ -1,6 +1,6 @@
-[Back to README](../README.md)
-
 # Troubleshooting
+
+[Back to README](https://github.com/hessbey/teamspeak-music-bot/blob/main/README.md)
 
 Solutions to the most common problems. The bot's log (`docker compose logs musicbot`) usually
 says what went wrong; set `RUST_LOG=debug` for more detail (see
@@ -44,4 +44,4 @@ searches and plays tracks through SoundCloud for the next 30 minutes.
 | Dashboard is read-only | Join the bot's channel in TeamSpeak, or log in with the password |
 | Settings refused to an administrator logged in through TeamSpeak | The administrator list is probably empty (everyone is then an administrator for commands, but not for the settings). Log in once with the password and add your identifier (shown by clicking your name at the top of the dashboard) in **Settings › Chat and commands › Administrators** |
 | Blind test stopped: "Not enough readable tracks left" | YouTube is probably rejecting the machine: see [YouTube blocks the bot](#youtube-blocks-the-bot) (with the SoundCloud fallback enabled, excerpts come from SoundCloud) |
-| Dashboard password lost | `docker compose down`, then `sudo sed -i '/"dashboard_password_hash"/d' data/settings.json`, then `docker compose up -d` and repeat step 2 of the [quick start](../README.md#quick-start) |
+| Dashboard password lost | `docker compose down`, then `sudo sed -i '/"dashboard_password_hash"/d' data/settings.json`, then `docker compose up -d` and repeat step 2 of the [quick start](https://github.com/hessbey/teamspeak-music-bot/blob/main/README.md#quick-start) |

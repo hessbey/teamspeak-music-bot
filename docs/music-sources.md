@@ -1,6 +1,6 @@
-[Back to README](../README.md)
-
 # Where the music comes from
+
+[Back to README](https://github.com/hessbey/teamspeak-music-bot/blob/main/README.md)
 
 The bot plays YouTube and YouTube Music, Spotify and Apple Music (tracks, albums, playlists),
 SoundCloud and anything else [yt-dlp](https://github.com/yt-dlp/yt-dlp) can read. This page
@@ -51,4 +51,4 @@ route relies on unofficial, undocumented web-player endpoints that may stop work
 any time. You are responsible for complying with the terms of service of the platforms you use
 and with copyright law where you live, in particular for what you play to others. If you use the
 YouTube cookies option, use a secondary account, at your own risk. The software is provided "as
-is", without warranty of any kind (see [LICENSE](../LICENSE)).
+is", without warranty of any kind (see [LICENSE](https://github.com/hessbey/teamspeak-music-bot/blob/main/LICENSE)).

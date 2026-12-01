@@ -1,6 +1,6 @@
-[Back to README](../README.md)
-
 # Chat commands
+
+[Back to README](https://github.com/hessbey/teamspeak-music-bot/blob/main/README.md)
 
 The full list of chat commands, with every alias and the rules that decide who may use them. The
 bot answers in English or French (**Settings › Chat and commands › Bot language**,

@@ -1,6 +1,6 @@
-[Back to README](../README.md)
-
 # Dashboard
+
+[Back to README](https://github.com/hessbey/teamspeak-music-bot/blob/main/README.md)
 
 The web dashboard controls playback, the queue, the playlist library, the statistics, the blind
 test and every setting. It is in English or French: each visitor picks a language with the EN/FR

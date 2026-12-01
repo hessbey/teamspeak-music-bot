@@ -11,10 +11,10 @@ Please **do not** open a public issue for a security problem.
 
 Report it privately through GitHub instead: on the repository page, open the **Security** tab and
 choose **Report a vulnerability**
-([direct link](https://github.com/hessbey/ts-music/security/advisories/new)). Include:
+([direct link](https://github.com/hessbey/teamspeak-music-bot/security/advisories/new)). Include:
 
-- the affected version (`ts-music-bot --version`) and how the bot is deployed (Docker or not,
-  reverse proxy or not);
+- the affected version (`teamspeak-music-bot --version`) and how the bot is deployed (Docker or
+  not, reverse proxy or not);
 - the steps to reproduce, and what an attacker gains;
 - any proof of concept, logs or suggested fix.
 

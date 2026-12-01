@@ -3,10 +3,11 @@ services:
   musicbot:
     # Ready-made image, rebuilt on every change to main. `docker compose up -d --build` builds it
     # from this folder's source instead.
-    image: ghcr.io/hessbey/ts-music:latest
+    image: ghcr.io/hessbey/teamspeak-music-bot:latest
     build:
       context: .
       network: host
+    # Name kept from earlier versions so that existing reverse proxy setups keep working.
     container_name: ts-music-bot
     restart: unless-stopped
     ports:

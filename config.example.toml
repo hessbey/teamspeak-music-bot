@@ -1,4 +1,4 @@
-# Optional ts-music configuration.
+# Optional TeamSpeak Music Bot configuration.
 #
 # All of these settings are normally made from the dashboard (http://<ip>:8080); this file is
 # only useful to set base values in advance. To use it, copy it to data/config.toml and keep only

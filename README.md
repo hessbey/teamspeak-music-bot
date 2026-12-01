@@ -1,47 +1,45 @@
 <div align="center">
 
-# WEJDENE
+# TeamSpeak Music Bot
 
-**A music bot for TeamSpeak 3 and TeamSpeak 6, with a web dashboard**
+**A self-hosted music bot for TeamSpeak 6 and TeamSpeak 3: it plays YouTube, Spotify and Apple
+Music in your channel, with a pixel-art web dashboard, playlists, listening stats and a blind test.**
 
-<sub>ts-music: WEJDENE is the bot's default nickname</sub>
-
-Paste a YouTube, Spotify or Apple Music link in the chat and the bot plays it in your channel.<br>
-Everything can be controlled from TeamSpeak or from a pixel-art web dashboard.
-
-[![CI](https://github.com/hessbey/ts-music/actions/workflows/ci.yml/badge.svg)](https://github.com/hessbey/ts-music/actions/workflows/ci.yml)
-![TeamSpeak 3 | 6](https://img.shields.io/badge/TeamSpeak-3%20%7C%206-2580c3)
-![Docker](https://img.shields.io/badge/Docker-Compose-2496ed?logo=docker&logoColor=white)
+[![CI](https://github.com/hessbey/teamspeak-music-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/hessbey/teamspeak-music-bot/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/hessbey/teamspeak-music-bot)](https://github.com/hessbey/teamspeak-music-bot/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Docker image](https://img.shields.io/badge/ghcr.io-teamspeak--music--bot-2496ed?logo=docker&logoColor=white)](https://github.com/hessbey/teamspeak-music-bot/pkgs/container/teamspeak-music-bot)
+![TeamSpeak 6 | 3](https://img.shields.io/badge/TeamSpeak-6%20%7C%203-2580c3)
 
 **English** · [Français](README.fr.md)
 
-[Quick start](#quick-start) · [Commands](#chat-commands) · [Language](#language) · [Updating](#updating) · [Documentation](#documentation)
+[Quick start](#quick-start) · [Commands](#chat-commands) · [Language](#language) · [Updating](#updating) · [Documentation](#documentation) · [Website](https://hessbey.github.io/teamspeak-music-bot/)
 
-<img src="docs/images/screenshot-music.jpg" alt="Dashboard: the track currently playing" width="100%">
+<img src="docs/images/screenshot-music.jpg" alt="TeamSpeak Music Bot web dashboard: the track currently playing" width="100%">
 
 </div>
 
-WEJDENE joins your TeamSpeak server and plays music in its channel: YouTube links, searches,
-Spotify and Apple Music tracks, albums and playlists. Members control it from the chat or from a
-web dashboard they log in to with a code the bot sends them in TeamSpeak. It keeps a playlist
-library and listening statistics, and runs blind tests. It ships as a Docker image and is
-configured entirely from the dashboard.
+Paste a YouTube, Spotify or Apple Music link in the TeamSpeak chat and the bot plays it in your
+channel. Members control it from the chat or from a web dashboard they log in to with a code the
+bot sends them in TeamSpeak. It runs on your own machine from a Docker image, and everything is
+configured from the dashboard. Its default nickname is WEJDENE; change it in the settings.
 
 ## Features
 
+- **TeamSpeak 6 and TeamSpeak 3**: joins as a regular client, no server plugin needed.
 - **Sources**: YouTube, YouTube Music, Spotify, Apple Music, SoundCloud and anything
-  [yt-dlp](https://github.com/yt-dlp/yt-dlp) can read.
+  [yt-dlp](https://github.com/yt-dlp/yt-dlp) can read; tracks, albums and playlists.
 - **Playback**: queue, gapless transitions, volume, shuffle, repeat, optional loudness normalisation.
 - **Karaoke lyrics**: the line being sung follows the music; click a line to jump to it.
 - **Library**: import YouTube, Spotify, Apple Music and SoundCloud playlists, replay them in one click.
 - **Statistics**: top tracks, activity by day and hour, member leaderboard.
-- **Blind test**: games on library playlists, answers typed on the website, all-time leaderboard.
+- **Blind test**: music quiz games on library playlists, answers typed on the website, all-time leaderboard.
 - **Pixel-art dashboard**: members log in with a TeamSpeak code; the password stays the admin access.
 - **Automation**: pause when the channel is empty, stop after a delay, go back to the home channel.
 - **Quiet mode**: public chat messages can be turned off; the bot then answers privately.
 - **Christmas theme**: optional seasonal decoration for the whole dashboard.
 - **English and French**: the bot and the dashboard speak both; each visitor picks EN or FR in the header.
+- **Self-hosted**: ready-made Docker image, no account or API key required, MIT licensed.
 
 ## Requirements
 
@@ -68,12 +66,12 @@ configured entirely from the dashboard.
 **1. Start the bot**
 
 ```bash
-git clone https://github.com/hessbey/ts-music.git
-cd ts-music
+git clone https://github.com/hessbey/teamspeak-music-bot.git
+cd teamspeak-music-bot
 docker compose up -d
 ```
 
-This downloads the ready-made image (`ghcr.io/hessbey/ts-music`, Linux x86-64), so there is
+This downloads the ready-made image (`ghcr.io/hessbey/teamspeak-music-bot`, Linux x86-64), so there is
 nothing to compile. On an ARM machine (Raspberry Pi, many NAS), build it from source instead with
 `docker compose up -d --build` (10 to 30 minutes the first time, longer on slower machines).
 
@@ -159,10 +157,13 @@ docker compose up -d
 
 The `data/` folder is kept. On an ARM machine, or to build the image from source, run `git pull`
 then `docker compose up -d --build` instead: `docker compose pull` only fetches the x86-64 image.
+The same commands move an install from before 1.9.0 to the new image name
+(`ghcr.io/hessbey/teamspeak-music-bot`, formerly `ghcr.io/hessbey/ts-music`).
 
 ## Documentation
 
-The detailed documentation is in [`docs/`](docs):
+The detailed documentation is in [`docs/`](docs), also published as a
+[website](https://hessbey.github.io/teamspeak-music-bot/):
 
 - [Chat commands](docs/commands.md): every command and alias, and who may use them.
 - [Dashboard](docs/dashboard.md): logging in, permissions, playlists, statistics, listening time, Christmas theme.

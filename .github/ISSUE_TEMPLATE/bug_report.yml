@@ -27,7 +27,7 @@ body:
     id: version
     attributes:
       label: Bot version
-      description: Shown by `ts-music-bot --version`, or at the top of the log on startup.
+      description: Shown by `teamspeak-music-bot --version`, or at the top of the log on startup.
       placeholder: "1.8.0"
     validations:
       required: true

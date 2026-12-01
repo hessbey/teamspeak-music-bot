@@ -1,11 +1,12 @@
 [package]
-name = "ts-music-bot"
-version = "1.8.0"
+name = "teamspeak-music-bot"
+version = "1.9.0"
 edition = "2021"
 rust-version = "1.95"
 authors = ["hessbey"]
 description = "Music bot for TeamSpeak 3 and TeamSpeak 6 with a web dashboard (YouTube, Spotify, Apple Music, SoundCloud)"
-repository = "https://github.com/hessbey/ts-music"
+repository = "https://github.com/hessbey/teamspeak-music-bot"
+homepage = "https://hessbey.github.io/teamspeak-music-bot/"
 license = "MIT"
 readme = "README.md"
 keywords = ["teamspeak", "music-bot", "youtube", "spotify", "bot"]

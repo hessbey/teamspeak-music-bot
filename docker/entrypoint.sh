@@ -21,4 +21,4 @@ if [ "$YTDLP_AUTO_UPDATE" = "1" ]; then
 		|| echo "Could not update yt-dlp, continuing with the installed version."
 fi
 
-exec ts-music-bot --config "$CONFIG"
+exec teamspeak-music-bot --config "$CONFIG"

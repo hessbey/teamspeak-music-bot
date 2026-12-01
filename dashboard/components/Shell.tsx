@@ -196,7 +196,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       </main>
       <footer className={styles.footer}>
         <span className={`px-herbe ${styles.ground}`} aria-hidden="true" />
-        <span className={styles.version}>ts-music {state?.version}</span>
+        <span className={styles.version}>TeamSpeak Music Bot {state?.version}</span>
       </footer>
       <Toasts />
     </>

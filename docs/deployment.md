@@ -1,9 +1,9 @@
-[Back to README](../README.md)
-
 # Deployment and security
 
+[Back to README](https://github.com/hessbey/teamspeak-music-bot/blob/main/README.md)
+
 How the dashboard is protected, how to expose it safely (published port, reverse proxy), and how
-to run the bot without Docker. To report a vulnerability, see [SECURITY.md](../SECURITY.md).
+to run the bot without Docker. To report a vulnerability, see [SECURITY.md](https://github.com/hessbey/teamspeak-music-bot/blob/main/SECURITY.md).
 
 - [Security model](#security-model)
 - [Restricting the published port](#restricting-the-published-port)
@@ -109,7 +109,7 @@ python3 -m venv .venv && .venv/bin/pip install -U "yt-dlp[default]"
 (cd dashboard && npm ci && npm run build)   # dashboard, embedded into the binary
 cargo build --release
 mkdir -p data
-PATH="$PWD/.venv/bin:$PATH" ./target/release/ts-music-bot --config data/config.toml
+PATH="$PWD/.venv/bin:$PATH" ./target/release/teamspeak-music-bot --config data/config.toml
 ```
 
 The initial dashboard password is printed in the terminal. Outside Docker, the bot does not update
@@ -118,7 +118,10 @@ often.
 
 ## Automatic startup with systemd
 
-A systemd unit for an installation in `/opt/ts-music-bot` is provided:
-[`deploy/ts-music-bot.service`](../deploy/ts-music-bot.service). It expects a `musicbot` user, and
-the binary, a yt-dlp venv in `venv/` and `config.toml` in `/opt/ts-music-bot`; adjust the paths if
-you install elsewhere. The unit updates yt-dlp in that venv before each start.
+A systemd unit for an installation in `/opt/teamspeak-music-bot` is provided:
+[`deploy/teamspeak-music-bot.service`](https://github.com/hessbey/teamspeak-music-bot/blob/main/deploy/teamspeak-music-bot.service).
+It expects a `musicbot` user, and the binary, a yt-dlp venv in `venv/` and `config.toml` in
+`/opt/teamspeak-music-bot`; adjust the paths if you install elsewhere. The unit updates yt-dlp in
+that venv before each start. Up to version 1.8.0 the binary and the unit were called
+`ts-music-bot`: when updating such an install, copy the new binary and unit, then disable the old
+unit (`sudo systemctl disable --now ts-music-bot`).

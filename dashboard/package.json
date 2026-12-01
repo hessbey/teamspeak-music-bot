@@ -1,8 +1,8 @@
 {
-  "name": "ts-music-dashboard",
-  "version": "1.8.0",
+  "name": "teamspeak-music-bot-dashboard",
+  "version": "1.9.0",
   "private": true,
-  "description": "Web dashboard of ts-music-bot, exported as static files and embedded into the bot binary",
+  "description": "Web dashboard of teamspeak-music-bot, exported as static files and embedded into the bot binary",
   "license": "MIT",
   "engines": {
     "node": ">=22.18"

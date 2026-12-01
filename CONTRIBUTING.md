@@ -4,7 +4,7 @@ Thanks for your interest in the project. Bug reports, ideas and pull requests ar
 
 ## Before you start
 
-- For a bug, open an issue with the bug report template: version (`ts-music-bot --version`),
+- For a bug, open an issue with the bug report template: version (`teamspeak-music-bot --version`),
   TeamSpeak 3 or 6, Docker or not, and the relevant log lines.
 - For a new feature or a larger change, open an issue first so that we can agree on the approach
   before you spend time on it.
@@ -66,7 +66,7 @@ patches/             vendored and patched tsproto / tsproto-types crates
 examples/            TeamSpeak test client used by the end-to-end scenario
 deploy/              systemd unit and end-to-end test script
 docker/              container entrypoint
-docs/                user documentation (English) and screenshots
+docs/                user documentation (English), screenshots and the GitHub Pages site
 ```
 
 ## Checks
@@ -176,7 +176,10 @@ still redirects there.
 - Update [CHANGELOG.md](CHANGELOG.md) under "Unreleased" for user-visible changes, and the
   documentation when you change documented behaviour: the relevant page in [`docs/`](docs)
   (English only), and both [README.md](README.md) and [README.fr.md](README.fr.md) when the change
-  touches what they cover (requirements, quick start, essential commands, updating).
+  touches what they cover (requirements, quick start, essential commands, updating). The pages
+  in `docs/` are also published as the project website with GitHub Pages
+  ([`docs/_config.yml`](docs/_config.yml), landing page [`docs/index.md`](docs/index.md)): link
+  between them with relative `.md` links, and to files outside `docs/` with full GitHub URLs.
 
 ## Releases
 
