@@ -11,6 +11,11 @@ lang: en
 author: hessbey
 theme: jekyll-theme-cayman
 
+# The page title comes from its first heading, shown in the banner; strip it from the content
+# so that it does not appear twice.
+titles_from_headings:
+  strip_title: true
+
 plugins:
   - jekyll-seo-tag
   - jekyll-sitemap

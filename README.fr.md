@@ -149,8 +149,9 @@ Le bot et le tableau de bord sont en anglais par défaut et parlent aussi franç
   les deux langues.
 - **Tableau de bord** : chaque visiteur passe de EN à FR avec le bouton en haut de la page ; le
   choix est gardé dans son navigateur. Sans choix, le tableau de bord suit la langue du bot.
-- **Installations existantes** : une installation qui avait déjà un `settings.json` ou un
-  `config.toml` avant ce réglage reste en français ; une nouvelle installation démarre en anglais.
+- **Installations existantes** : une installation qui a déjà tourné avant ce réglage (un
+  `config.toml`, ou un `settings.json` ou `identity.json` dans son dossier de données) reste en
+  français ; une nouvelle installation démarre en anglais.
 
 Détails : [Language](docs/configuration.md#language) (en anglais).
 
@@ -175,7 +176,7 @@ La documentation détaillée est en anglais, dans [`docs/`](docs), et aussi en l
 - [Chat commands](docs/commands.md) : toutes les commandes et leurs alias, et qui peut les utiliser.
 - [Dashboard](docs/dashboard.md) : connexion, droits, playlists, statistiques, temps d'écoute, thème de Noël.
 - [Blind test](docs/blind-test.md) : lancer une partie, réponses, points et tableau d'honneur.
-- [Configuration](docs/configuration.md) : dossier de données, administrateurs, permissions TeamSpeak, variables d'environnement, fichier de configuration.
+- [Configuration](docs/configuration.md) : dossier de données, administrateurs, permissions TeamSpeak, langue, variables d'environnement, fichier de configuration.
 - [Deployment and security](docs/deployment.md) : sécurité, publication du port, reverse proxy, installation sans Docker, systemd.
 - [Where the music comes from](docs/music-sources.md) : YouTube, Spotify, Apple Music, SoundCloud, paroles, avertissement.
 - [Troubleshooting](docs/troubleshooting.md) : YouTube qui bloque le bot et autres problèmes courants.

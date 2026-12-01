@@ -62,8 +62,7 @@ To appear in the nickname list, a person must be in a channel the bot can subscr
 The lockouts that protect both methods are described in
 [Deployment and security](deployment.md#security-model).
 
-> [!NOTE]
-> Exposing the dashboard to the Internet makes the connected nicknames visible on the login page.
+> **Note:** Exposing the dashboard to the Internet makes the connected nicknames visible on the login page.
 
 ## Permissions
 

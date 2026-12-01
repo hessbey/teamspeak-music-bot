@@ -71,9 +71,11 @@ The bot and the dashboard speak English and French. English is the default.
   login page). The choice is kept in that browser only. A visitor who has not picked one sees the
   dashboard in the bot language. Confirmations and error messages from the bot follow the
   visitor's language.
-- **Existing installs**: when no language is set anywhere, a new install (no `config.toml` and no
-  `settings.json` in the data folder) starts in English, and an install that already had one of
-  these files keeps French, as before this setting existed. The result is saved in
+- **Existing installs**: when no language is set anywhere, a new install starts in English, and an
+  install that already ran keeps French, as before this setting existed. An install counts as
+  existing when `config.toml` exists, or when the data folder already holds `settings.json`,
+  `identity.json` (created on every start, so an install configured only with environment
+  variables has it too), `history.jsonl` or `library.json`. The result is saved in
   `data/settings.json` on the first start, so it never changes on its own afterwards: switch to
   English (or back to French) from the settings page at any time.
 
@@ -132,7 +134,7 @@ changed from the dashboard.
 | | `channel`, `channel_password` | `""` | Channel joined on startup; empty = default channel |
 | | `identity_file` | `"identity.json"` | File only; relative to the configuration folder |
 | | `identity_level` | `8` | File only; identity security level (max 20) |
-| `[bot]` | `language` | see note | Chat language and the dashboard's default: `"en"` or `"fr"`. When set nowhere, English for a new install and French for an install that already had a `config.toml` or a `settings.json`; the result is saved in `settings.json` |
+| `[bot]` | `language` | see note | Chat language and the dashboard's default: `"en"` or `"fr"`. When set nowhere, English for a new install and French for an install that already ran (see [Language](#language)); the result is saved in `settings.json`. The example file sets `"en"` |
 | | `command_prefix` | `"!"` | 1 to 5 characters |
 | | `listen_server_chat` | `false` | Also read commands from the server chat |
 | | `public_messages` | `true` | `false`: never write in the channel or server chat, answer privately |

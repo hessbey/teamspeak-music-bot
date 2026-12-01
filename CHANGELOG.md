@@ -20,9 +20,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   setting keeps French. Each dashboard visitor can switch between EN and FR in the header; the
   dashboard's answers follow the visitor's language. Dates, numbers, durations and plurals are
   formatted for each language. See [Language](docs/configuration.md#language).
-- `!login` is the main name of the login code command (`!connexion` and `!code` still work).
-  `!loop` also accepts `track` and `queue`, and `!playlist` also accepts `shuffle` and `random`;
-  every French argument still works.
+- `!login` is now the main name of the login code command (`!connexion` and `!code` still work);
+  `!loop` also accepts `none` and `!playlist` also accepts `random`; help and usage messages show
+  the English arguments (`off|track|queue`, `shuffle`), and every French argument still works.
 - Documentation website built from [`docs/`](docs) with GitHub Pages:
   <https://hessbey.github.io/teamspeak-music-bot/>.
 
@@ -36,8 +36,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and container names, the settings files and the environment variables are unchanged.
 - The binary is renamed from `ts-music-bot` to `teamspeak-music-bot`, and the systemd unit from
   `deploy/ts-music-bot.service` to `deploy/teamspeak-music-bot.service` (installed in
-  `/opt/teamspeak-music-bot`). For an install without Docker, copy the new binary and unit, then
-  disable the old one with `sudo systemctl disable --now ts-music-bot`.
+  `/opt/teamspeak-music-bot`, formerly `/opt/ts-music-bot`). For an install without Docker, stop
+  and disable the old unit, move `/opt/ts-music-bot` to `/opt/teamspeak-music-bot` with its data
+  files, put the new binary there, recreate the yt-dlp venv and install the new unit: see
+  [Automatic startup with systemd](docs/deployment.md#automatic-startup-with-systemd).
 - The settings page moves from `/reglages` to `/settings`; `/reglages` redirects there.
 - The minimum supported Rust version is now 1.95 (required by `parking_lot` 0.13).
 - Dashboard tooling: ESLint 10 and TypeScript 7 for `npm run typecheck`; the TypeScript 6 API

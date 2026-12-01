@@ -142,8 +142,9 @@ The bot and the dashboard are in English by default and also speak French.
   and announcements (or `bot.language` in `config.toml`). Commands work in both languages.
 - **Dashboard**: each visitor switches between EN and FR in the header; the choice is kept in
   their browser. Until then, the dashboard follows the bot language.
-- **Existing installs** keep French: an install that already had a `settings.json` or a
-  `config.toml` before this setting existed starts in French, a new one in English.
+- **Existing installs** keep French: an install that already ran before this setting existed
+  (a `config.toml`, or a `settings.json` or `identity.json` in its data folder) starts in French, a
+  new one in English.
 
 Details: [Language](docs/configuration.md#language).
 
@@ -168,7 +169,7 @@ The detailed documentation is in [`docs/`](docs), also published as a
 - [Chat commands](docs/commands.md): every command and alias, and who may use them.
 - [Dashboard](docs/dashboard.md): logging in, permissions, playlists, statistics, listening time, Christmas theme.
 - [Blind test](docs/blind-test.md): starting a game, answers, scoring and the hall of fame.
-- [Configuration](docs/configuration.md): data folder, administrators, TeamSpeak permissions, environment variables, configuration file.
+- [Configuration](docs/configuration.md): data folder, administrators, TeamSpeak permissions, language, environment variables, configuration file.
 - [Deployment and security](docs/deployment.md): security model, port publishing, reverse proxy, running without Docker, systemd.
 - [Where the music comes from](docs/music-sources.md): YouTube, Spotify, Apple Music, SoundCloud, lyrics, disclaimer.
 - [Troubleshooting](docs/troubleshooting.md): YouTube blocking the bot and other common problems.

@@ -33,8 +33,7 @@ network where that is acceptable.
 
 ## Restricting the published port
 
-> [!WARNING]
-> `allowed_networks` is a second layer behind the password, not a firewall. With the default
+> **Warning:** `allowed_networks` is a second layer behind the password, not a firewall. With the default
 > `docker-compose.yml`, Docker publishes port 8080 on every interface, and connections relayed by
 > Docker (IPv6 clients in particular) can reach the container with the Docker gateway as source
 > address, which belongs to the allowed `172.16.0.0/12` range. Docker's published ports also
@@ -80,8 +79,7 @@ cookie is then marked `Secure`). Nginx Proxy Manager, Traefik and Caddy do this 
 ### Trusted proxies
 
 Then enter the proxy's address in **Settings › Dashboard access › Trusted proxies (CIDR)**
-(Settings › Dashboard access › Trusted proxies; `dashboard.trusted_proxies`, in CIDR notation,
-for example the proxy's Docker network). The bot then reads the visitor's address from
+(`dashboard.trusted_proxies`, in CIDR notation, for example the proxy's Docker network). The bot then reads the visitor's address from
 `X-Forwarded-For`, and the network filter applies to it.
 
 The proxy must append its client's address to this header (or replace it), never pass it through
@@ -90,8 +88,7 @@ configuration needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for
 is not read: behind a proxy that only sets that header, a visitor could choose their address by
 sending their own `X-Forwarded-For`.
 
-> [!NOTE]
-> Without this setting, the bot sees the proxy's address instead of the visitors': every limit
+> **Note:** Without this setting, the bot sees the proxy's address instead of the visitors': every limit
 > (password, TeamSpeak codes, nickname suggestions) then targets the proxy's address, and so all
 > visitors at once. If the dashboard can be reached from the Internet, protect it at the proxy
 > level too (access list, VPN).
@@ -122,6 +119,26 @@ A systemd unit for an installation in `/opt/teamspeak-music-bot` is provided:
 [`deploy/teamspeak-music-bot.service`](https://github.com/hessbey/teamspeak-music-bot/blob/main/deploy/teamspeak-music-bot.service).
 It expects a `musicbot` user, and the binary, a yt-dlp venv in `venv/` and `config.toml` in
 `/opt/teamspeak-music-bot`; adjust the paths if you install elsewhere. The unit updates yt-dlp in
-that venv before each start. Up to version 1.8.0 the binary and the unit were called
-`ts-music-bot`: when updating such an install, copy the new binary and unit, then disable the old
-unit (`sudo systemctl disable --now ts-music-bot`).
+that venv before each start.
+
+Up to version 1.8.0 the binary, the unit and the folder were called `ts-music-bot`
+(`/opt/ts-music-bot`). To update such an install, move the whole folder, so that `config.toml`,
+`settings.json`, `identity.json` and the other data files come along (otherwise the bot starts as
+a new install, with a new TeamSpeak identity), and recreate the venv, since a moved venv keeps its
+old paths. From the folder that holds the new binary and unit:
+
+```bash
+sudo systemctl disable --now ts-music-bot
+sudo mv /opt/ts-music-bot /opt/teamspeak-music-bot
+sudo rm -rf /opt/teamspeak-music-bot/venv /opt/teamspeak-music-bot/ts-music-bot
+sudo cp teamspeak-music-bot /opt/teamspeak-music-bot/
+sudo python3 -m venv /opt/teamspeak-music-bot/venv
+sudo /opt/teamspeak-music-bot/venv/bin/pip install -U "yt-dlp[default]"
+sudo chown -R musicbot: /opt/teamspeak-music-bot
+sudo rm /etc/systemd/system/ts-music-bot.service
+sudo cp teamspeak-music-bot.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now teamspeak-music-bot
+```
+
+To keep the old folder instead, edit the paths of the new unit so that they point to
+`/opt/ts-music-bot` and to the new binary name.
