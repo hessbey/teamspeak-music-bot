@@ -57,7 +57,15 @@ configured entirely from the dashboard.
 
 > [!TIP]
 > YouTube often blocks rented servers (VPS). The bot works best on a machine at home (NAS, mini
-> PC). See [YouTube blocks the bot](docs/troubleshooting.md#youtube-blocks-the-bot).
+> PC). If the bot says « YouTube refuse ce serveur » (YouTube rejects this server) or mentions
+> `tools.proxy`, see [YouTube blocks the bot](docs/troubleshooting.md#youtube-blocks-the-bot)
+> (proxy option `tools.proxy`, cookies, SoundCloud fallback).
+
+> [!WARNING]
+> The default `docker-compose.yml` publishes port 8080 on every interface, and Docker's published
+> ports bypass firewalls such as ufw. On a machine reachable from the Internet, restrict the port
+> before the first start: see
+> [Restricting the published port](docs/deployment.md#restricting-the-published-port).
 
 ## Quick start
 
@@ -70,7 +78,8 @@ docker compose up -d
 ```
 
 This downloads the ready-made image (`ghcr.io/hessbey/ts-music`, Linux x86-64), so there is
-nothing to compile.
+nothing to compile. On an ARM machine (Raspberry Pi, many NAS), build it from source instead with
+`docker compose up -d --build` (10 to 30 minutes the first time, longer on slower machines).
 
 **2. Get the dashboard password**
 
@@ -85,7 +94,12 @@ changed.
 
 **3. Connect the bot to TeamSpeak**
 
-Open `http://<machine-ip>:8080`, log in, then in **Réglages** (Settings):
+Open `http://<machine-ip>:8080` from the machine's local network, or over Tailscale or a VPN:
+other addresses get « Accès refusé depuis cette adresse » (Access denied from this address). On a
+remote server, use an SSH tunnel (`ssh -L 8080:localhost:8080 <server>`, then open
+`http://localhost:8080`); see [Deployment and security](docs/deployment.md).
+
+Log in, then in **Réglages** (Settings):
 
 - **Serveur TeamSpeak** (TeamSpeak server): the server address (and its password, if it has
   one), and optionally the channel to join;
@@ -133,8 +147,8 @@ docker compose pull
 docker compose up -d
 ```
 
-The `data/` folder is kept. To build the image from source instead, run `git pull` then
-`docker compose up -d --build` (10 to 30 minutes the first time).
+The `data/` folder is kept. On an ARM machine, or to build the image from source, run `git pull`
+then `docker compose up -d --build` instead: `docker compose pull` only fetches the x86-64 image.
 
 ## Documentation
 

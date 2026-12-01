@@ -32,7 +32,7 @@ blind tests. Il est livré sous forme d'image Docker et tout se règle depuis le
 
 - **Sources** : YouTube, YouTube Music, Spotify, Apple Music, SoundCloud et tout ce que lit
   [yt-dlp](https://github.com/yt-dlp/yt-dlp).
-- **Lecture** : file d'attente, enchaînement sans blanc, volume, mélange, répétition, égalisation du volume.
+- **Lecture** : file d'attente, enchaînement sans blanc, volume, mélange, répétition, égalisation du volume en option.
 - **Paroles en karaoké** : la ligne chantée suit la musique ; un clic sur une ligne y déplace la lecture.
 - **Bibliothèque** : playlists YouTube, Spotify, Apple Music et SoundCloud à rejouer en un clic.
 - **Statistiques** : titres les plus joués, activité par jour et par heure, classement des membres.
@@ -52,8 +52,16 @@ blind tests. Il est livré sous forme d'image Docker et tout se règle depuis le
 
 > [!TIP]
 > YouTube bloque souvent les serveurs loués (VPS). Le bot fonctionne mieux sur une machine
-> installée à domicile (NAS, mini-PC). Voir
-> [YouTube blocks the bot](docs/troubleshooting.md#youtube-blocks-the-bot) (en anglais).
+> installée à domicile (NAS, mini-PC). Si le bot affiche « YouTube refuse ce serveur » ou parle de
+> l'option `tools.proxy`, voir
+> [YouTube blocks the bot](docs/troubleshooting.md#youtube-blocks-the-bot) (en anglais : option
+> proxy `tools.proxy`, cookies, repli SoundCloud).
+
+> [!WARNING]
+> Le `docker-compose.yml` par défaut publie le port 8080 sur toutes les interfaces, et les ports
+> publiés par Docker contournent les pare-feu comme ufw. Sur une machine joignable depuis
+> Internet, restreindre le port avant le premier démarrage : voir
+> [Restricting the published port](docs/deployment.md#restricting-the-published-port) (en anglais).
 
 ## Installation
 
@@ -66,6 +74,8 @@ docker compose up -d
 ```
 
 L'image toute prête (`ghcr.io/hessbey/ts-music`, Linux x86-64) est téléchargée : rien à compiler.
+Sur une machine ARM (Raspberry Pi, beaucoup de NAS), la construire à partir du code source avec
+`docker compose up -d --build` (10 à 30 minutes la première fois, plus sur une machine lente).
 
 **2. Récupérer le mot de passe du tableau de bord**
 
@@ -80,7 +90,12 @@ changé.
 
 **3. Connecter le bot à TeamSpeak**
 
-Ouvrir `http://<ip-de-la-machine>:8080`, se connecter, puis dans **Réglages** :
+Ouvrir `http://<ip-de-la-machine>:8080` depuis le réseau local de la machine, ou via Tailscale
+ou un VPN : depuis une autre adresse, la page affiche « Accès refusé depuis cette adresse ». Sur
+un serveur distant, passer par un tunnel SSH (`ssh -L 8080:localhost:8080 <serveur>`, puis ouvrir
+`http://localhost:8080`) ; voir [Deployment and security](docs/deployment.md) (en anglais).
+
+Se connecter, puis dans **Réglages** :
 
 - **Serveur TeamSpeak** : adresse du serveur (et son mot de passe s'il en a un), et si besoin le
   canal à rejoindre ;
@@ -128,8 +143,9 @@ docker compose pull
 docker compose up -d
 ```
 
-Le dossier `data/` est conservé. Pour construire l'image à partir du code source : `git pull` puis
-`docker compose up -d --build` (10 à 30 minutes la première fois).
+Le dossier `data/` est conservé. Sur une machine ARM, ou pour construire l'image à partir du code
+source : `git pull` puis `docker compose up -d --build` (`docker compose pull` ne récupère que
+l'image x86-64).
 
 ## Documentation
 

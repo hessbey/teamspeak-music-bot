@@ -16,7 +16,7 @@ On the **Blind test** page of the dashboard, choose:
 - the lobby duration (2 minutes by default, so that others have time to open the website).
 
 The bot announces the game in its channel and everyone joins with the nickname of their choice.
-The person who started the game can begin early with **C'est parti** (Let's go).
+The person who started the game can begin early with **C’est parti** (Let's go).
 
 Starting a game and playing in it requires being in the bot's channel in TeamSpeak, like the
 other music actions (see [Permissions](dashboard.md#permissions)).

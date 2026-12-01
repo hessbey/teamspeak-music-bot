@@ -29,9 +29,9 @@ gloss.
 
 | Command | Effect |
 |---|---|
-| `!play <link or search>` | Plays, or adds to the queue. Without an argument: resumes playback |
+| `!play <link or search>` | Plays, or adds to the queue. Without an argument: resumes playback if paused |
 | `!playnext <link or search>` | Adds to the front of the queue |
-| `!skip [n]` | Skips to the next track, or skips *n* tracks ¹ |
+| `!skip [n]` | Skips to the next track; with *n*, skips *n* tracks at once ¹ |
 | `!pause` · `!resume` | Pauses · resumes |
 | `!queue` · `!np` | Shows the queue · the current track |
 | `!shuffle` | Shuffles the queue |
@@ -43,7 +43,7 @@ gloss.
 | `!stats` | Statistics for the last 30 days |
 | `!stop` | Stops and clears the queue ¹ |
 | `!clear` | Clears the queue, keeping the current track ¹ |
-| `!volume [0-100\|+10\|-10]` | Without an argument, shows the volume; otherwise sets it ¹ (capped by `audio.max_volume`) |
+| `!volume [0-100\|+10\|-10]` | Shows the volume without an argument, otherwise sets it (capped by `audio.max_volume`) ¹ |
 | `!join` | Brings the bot to your channel ¹ |
 | `!import <links…>` | Imports playlists into the library ² |
 | `!uid` | Shows your TeamSpeak identifier (to add to the administrator list) |
@@ -51,8 +51,8 @@ gloss.
 | `!help` | Lists the commands |
 
 ¹ Reserved for administrators when an administrator list is set (see
-[Administrators](configuration.md#administrators)). Skipping several tracks at once (`!skip 3`) is
-also reserved for administrators.<br>
+[Administrators](configuration.md#administrators)). For `!skip`, only skipping several tracks at
+once (`!skip 3`) is reserved; a plain `!skip` is open to everyone.<br>
 ² Open to everyone, from any channel (at most 5 links at a time for a member). A link that was
 already imported only updates its playlist for administrators and for the person who added it
 (see [Permissions](dashboard.md#permissions)).
@@ -104,12 +104,15 @@ Every alias follows the same rules as the main command name.
   administrator list is set, `!stop`, `!clear`, `!volume` and `!join`, as well as skipping several
   tracks at once, are reserved for the listed administrators (see
   [Administrators](configuration.md#administrators)). Others get « Cette commande est réservée aux
-  administrateurs du bot. » (This command is reserved for the bot administrators.)
+  administrateurs du bot. » (This command is reserved for the bot administrators.), or, for
+  `!skip n`, « Sauter plusieurs titres est réservé aux administrateurs du bot. » (Skipping several
+  tracks is reserved for the bot administrators.)
 - **Being in the bot's channel**: commands that act on the music (`!play`, `!playnext`, `!skip`,
   `!pause`, `!resume`, `!stop`, `!clear`, `!shuffle`, `!remove`, `!loop`, `!playlist`,
   `!volume <n>`, and a link pasted in a private message) require being in the bot's channel,
-  administrators included. The others work from any channel, including `!volume` without an
-  argument. Outside the channel, the bot answers « Tu dois être dans mon canal « … » pour contrôler
+  administrators included. The others work from any channel. `!volume` without an argument is
+  exempt from this rule only: it stays reserved for administrators once a list is set. Outside
+  the channel, the bot answers « Tu dois être dans mon canal « … » pour contrôler
   la musique. » (You must be in my channel to control the music), and suggests `!join` to
   administrators.
 - The same rules apply on the dashboard: see [Permissions](dashboard.md#permissions).

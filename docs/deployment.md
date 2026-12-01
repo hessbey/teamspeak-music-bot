@@ -79,7 +79,7 @@ cookie is then marked `Secure`). Nginx Proxy Manager, Traefik and Caddy do this 
 
 ### Trusted proxies
 
-Then enter the proxy's address in **Réglages › Accès au tableau de bord › Proxys de confiance**
+Then enter the proxy's address in **Réglages › Accès au tableau de bord › Proxys de confiance (CIDR)**
 (Settings › Dashboard access › Trusted proxies; `dashboard.trusted_proxies`, in CIDR notation,
 for example the proxy's Docker network). The bot then reads the visitor's address from
 `X-Forwarded-For`, and the network filter applies to it.
