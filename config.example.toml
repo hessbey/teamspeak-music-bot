@@ -24,7 +24,8 @@ identity_level = 8
 
 [bot]
 # Language of the chat replies and announcements: "en" (English) or "fr" (French). It is also the
-# dashboard language for visitors who have not picked one. Can be changed from the dashboard.
+# dashboard language for visitors who have not picked one. Can be changed from the dashboard
+# (Settings › Chat and commands › Bot language).
 # When unset: English for a new install, French for an install that existed before this setting.
 # language = "en"
 # Command prefix (!play, !skip, ...).
@@ -109,7 +110,7 @@ session_hours = 168
 trusted_proxies = []
 
 [ui]
-# Dashboard appearance, the same for everyone. Can also be changed from the dashboard's
-# seasonal decoration setting (the choice made there takes precedence over this file).
+# Dashboard appearance, the same for everyone. Can also be changed from the dashboard
+# (Settings › Seasonal decor; the choice made there takes precedence over this file).
 # Christmas theme: falling snow, string lights and festive colours.
 noel = false

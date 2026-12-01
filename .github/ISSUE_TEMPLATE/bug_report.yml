@@ -51,6 +51,14 @@ body:
         - Built from source
     validations:
       required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Bot language
+      description: Settings › Chat and commands › Bot language. Paste messages in that language.
+      options:
+        - English
+        - French
   - type: input
     id: host
     attributes:

@@ -16,7 +16,7 @@ Tout se pilote depuis TeamSpeak ou depuis un tableau de bord web en pixel art.
 
 [English](README.md) · **Français**
 
-[Installation](#installation) · [Commandes](#commandes) · [Mise à jour](#mise-à-jour) · [Documentation](#documentation)
+[Installation](#installation) · [Commandes](#commandes) · [Langue](#langue) · [Mise à jour](#mise-à-jour) · [Documentation](#documentation)
 
 <img src="docs/images/screenshot-music.jpg" alt="Tableau de bord : titre en cours de lecture" width="100%">
 
@@ -133,11 +133,26 @@ le canal du bot.
 | `!queue` · `!np` | Affiche la file · le titre en cours |
 | `!volume [0-100]` | Affiche ou règle le volume (réservé aux administrateurs s'il y en a) |
 | `!playlist <n° ou nom>` | Ajoute une playlist enregistrée à la file |
-| `!connexion` | Envoie un code de connexion au tableau de bord (en message privé uniquement) |
+| `!login` · `!connexion` | Envoie un code de connexion au tableau de bord (en message privé uniquement) |
 | `!help` | Liste des commandes |
 
 Toutes les commandes, leurs alias français (`!joue`, `!suivant`, `!aide`…) et les règles d'accès :
 [docs/commands.md](docs/commands.md) (en anglais).
+
+## Langue
+
+Le bot et le tableau de bord sont en anglais par défaut et parlent aussi français.
+
+- **Bot** : **Réglages › Chat et commandes › Langue du bot** (**Settings › Chat and commands ›
+  Bot language** tant que le tableau de bord est en anglais) choisit la langue de ses réponses et
+  annonces dans TeamSpeak (ou `bot.language` dans `config.toml`). Les commandes fonctionnent dans
+  les deux langues.
+- **Tableau de bord** : chaque visiteur passe de EN à FR avec le bouton en haut de la page ; le
+  choix est gardé dans son navigateur. Sans choix, le tableau de bord suit la langue du bot.
+- **Installations existantes** : une installation qui avait déjà un `settings.json` ou un
+  `config.toml` avant ce réglage reste en français ; une nouvelle installation démarre en anglais.
+
+Détails : [Language](docs/configuration.md#language) (en anglais).
 
 ## Mise à jour
 

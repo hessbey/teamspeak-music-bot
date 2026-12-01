@@ -16,7 +16,7 @@ On the **Blind test** page of the dashboard, choose:
 - the lobby duration (2 minutes by default, so that others have time to open the website).
 
 The bot announces the game in its channel and everyone joins with the nickname of their choice.
-The person who started the game can begin early with **C’est parti** (Let's go).
+The person who started the game can begin early with **Let's go**.
 
 Starting a game and playing in it requires being in the bot's channel in TeamSpeak, like the
 other music actions (see [Permissions](dashboard.md#permissions)).
@@ -35,10 +35,10 @@ shown at the end of the round.
 - Points: 100 for the title, 80 for the artist, 80 shared between the featured artists.
 - The value drops to half by the end of the round, and a bonus rewards the fastest players when
   several play against each other.
-- The hall of fame (**Statistiques** page) only counts games with two players or more; solo games
+- The hall of fame (**Statistics** page) only counts games with two players or more; solo games
   are listed separately, and a game where nobody scored gives no win and no podium.
 - Games are saved in `data/blindtest.jsonl`. The hall of fame can be reset from the
-  **Statistiques** page (a copy is kept as `blindtest.jsonl.bak`).
+  **Statistics** page (a copy is kept as `blindtest.jsonl.bak`).
 
 ## Skipping a round or stopping the game
 

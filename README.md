@@ -16,7 +16,7 @@ Everything can be controlled from TeamSpeak or from a pixel-art web dashboard.
 
 **English** · [Français](README.fr.md)
 
-[Quick start](#quick-start) · [Commands](#chat-commands) · [Updating](#updating) · [Documentation](#documentation)
+[Quick start](#quick-start) · [Commands](#chat-commands) · [Language](#language) · [Updating](#updating) · [Documentation](#documentation)
 
 <img src="docs/images/screenshot-music.jpg" alt="Dashboard: the track currently playing" width="100%">
 
@@ -135,6 +135,19 @@ channel.
 
 Every command, its French aliases (`!joue`, `!suivant`, `!aide`…) and the permission rules:
 [docs/commands.md](docs/commands.md).
+
+## Language
+
+The bot and the dashboard are in English by default and also speak French.
+
+- **Bot**: **Settings › Chat and commands › Bot language** sets the language of its chat replies
+  and announcements (or `bot.language` in `config.toml`). Commands work in both languages.
+- **Dashboard**: each visitor switches between EN and FR in the header; the choice is kept in
+  their browser. Until then, the dashboard follows the bot language.
+- **Existing installs** keep French: an install that already had a `settings.json` or a
+  `config.toml` before this setting existed starts in French, a new one in English.
+
+Details: [Language](docs/configuration.md#language).
 
 ## Updating
 

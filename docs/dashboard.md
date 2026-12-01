@@ -44,12 +44,12 @@ blind test or on live streams. Lyrics come from [LRCLIB](https://lrclib.net).
 
 The login page offers two methods:
 
-- **Through TeamSpeak**: type your TeamSpeak nickname (connected nicknames are suggested), then
+- **With TeamSpeak**: type your TeamSpeak nickname (connected nicknames are suggested), then
   the 6-digit code the bot sends you as a private message. The code is valid for 5 minutes, for
   a single login, with 3 attempts, and is only sent to someone connected to the server. If it does
   not arrive, send `!login` to the bot in a private message, then choose "I got a code with
   !login".
-- **Administrator password**: full access, including the settings and the dashboard password.
+- **Password** (the administrator password): full access, including the settings and the dashboard password.
   It also works when the bot is not connected to TeamSpeak.
 
 A TeamSpeak session follows the person's identity, not their nickname. It ends about fifteen

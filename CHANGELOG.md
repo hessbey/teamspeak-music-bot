@@ -16,7 +16,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Bot language** or with `bot.language` in `config.toml`. An install that existed before this
   setting keeps French. Each dashboard visitor can switch between EN and FR in the header; the
   dashboard's answers follow the visitor's language. Dates, numbers, durations and plurals are
-  formatted for each language.
+  formatted for each language. See [Language](docs/configuration.md#language).
 - `!login` is the main name of the login code command (`!connexion` and `!code` still work).
   `!loop` also accepts `track` and `queue`, and `!playlist` also accepts `shuffle` and `random`;
   every French argument still works.

@@ -10,6 +10,7 @@ and a configuration file.
 - [Precedence](#precedence)
 - [Data folder](#data-folder)
 - [Administrators](#administrators)
+- [Language](#language)
 - [Recommended TeamSpeak permissions](#recommended-teamspeak-permissions)
 - [Environment variables](#environment-variables)
 - [Configuration file](#configuration-file)
@@ -56,6 +57,25 @@ By default, everyone can use every command. To reserve the sensitive commands:
 The same rights apply on the dashboard with the TeamSpeak login, and listed administrators can
 also open the settings there (see [Permissions](dashboard.md#permissions)). The commands reserved
 for administrators are listed in [Chat commands](commands.md#who-may-use-which-command).
+
+## Language
+
+The bot and the dashboard speak English and French. English is the default.
+
+- **Bot language**: the language of the chat replies, the channel announcements and the private
+  messages the bot sends. Change it in **Settings › Chat and commands › Bot language**, or with
+  `language = "en"` or `language = "fr"` in the `[bot]` section of `data/config.toml`. Command
+  names and arguments work in both languages whatever the setting (see
+  [Chat commands](commands.md#aliases)).
+- **Dashboard language**: each visitor picks EN or FR with the switch in the header (or on the
+  login page). The choice is kept in that browser only. A visitor who has not picked one sees the
+  dashboard in the bot language. Confirmations and error messages from the bot follow the
+  visitor's language.
+- **Existing installs**: when no language is set anywhere, a new install (no `config.toml` and no
+  `settings.json` in the data folder) starts in English, and an install that already had one of
+  these files keeps French, as before this setting existed. The result is saved in
+  `data/settings.json` on the first start, so it never changes on its own afterwards: switch to
+  English (or back to French) from the settings page at any time.
 
 ## Recommended TeamSpeak permissions
 
