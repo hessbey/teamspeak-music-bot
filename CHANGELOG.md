@@ -24,6 +24,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   network errors).
 - Docker image: based on Ubuntu 26.04 (ffmpeg 8, Python 3.14) with Deno 2.9.8; the dashboard is
   built with Node.js 26.
+- Documentation: the README now covers installation and the essentials; the detailed guides
+  (commands, dashboard, configuration, deployment, blind test, music sources, troubleshooting)
+  are in [`docs/`](docs), and the French README is a short summary.
 
 ## [1.8.0] - 2026-11-30
 

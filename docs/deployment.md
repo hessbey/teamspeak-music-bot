@@ -98,7 +98,7 @@ sending their own `X-Forwarded-For`.
 
 ## Running without Docker
 
-Build and run on Linux. Requirements: [Rust](https://rustup.rs) 1.88 or newer (installed with
+Build and run on Linux. Requirements: [Rust](https://rustup.rs) 1.95 or newer (installed with
 rustup), [Node.js](https://nodejs.org) 22.18 or newer, and [Deno](https://deno.com) in the `PATH`
 (used by yt-dlp for YouTube). Everything else comes from apt:
 
