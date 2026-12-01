@@ -112,7 +112,7 @@ le canal du bot.
 | `!skip` | Passe au titre suivant |
 | `!pause` · `!resume` | Met en pause · reprend |
 | `!queue` · `!np` | Affiche la file · le titre en cours |
-| `!volume [0-100]` | Affiche ou règle le volume (administrateurs) |
+| `!volume [0-100]` | Affiche ou règle le volume (réservé aux administrateurs s'il y en a) |
 | `!playlist <n° ou nom>` | Ajoute une playlist enregistrée à la file |
 | `!connexion` | Envoie un code de connexion au tableau de bord (en message privé uniquement) |
 | `!help` | Liste des commandes |
