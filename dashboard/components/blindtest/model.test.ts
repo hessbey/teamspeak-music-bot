@@ -153,6 +153,12 @@ const STANDINGS: BlindStanding[] = [
   { id: 'k', name: 'Karadoc', score: 10, rank: 4, titles: 0, artists: 1, feats: 0, rounds_played: 2, is_me: false },
 ];
 
+test('a password session player is shown under its translated name', () => {
+  const owner: BlindStanding[] = [{ ...STANDINGS[1], name: 'Administrateur' }];
+  assert.equal(podiumEntries('en', owner)[0].title, 'Administrator');
+  assert.equal(podiumEntries('fr', owner)[0].title, 'Administrateur');
+});
+
 test('final podium', () => {
   const p = podiumEntries('fr', STANDINGS);
   assert.deepEqual(

@@ -26,7 +26,7 @@ function subtitle(lang: Lang, view: BlindView | null): string {
   if (view.phase === 'finished') return t.finished;
   if (view.phase === 'lobby') return t.lobby;
   const s = view.settings;
-  return s ? t.running(s.rounds, s.round_secs, view.launcher) : t.inProgress;
+  return s ? t.running(s.rounds, s.round_secs, view.launcher && shownName(lang, view.launcher)) : t.inProgress;
 }
 
 export default function BlindTestPage() {

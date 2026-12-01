@@ -66,7 +66,10 @@ export default function Login() {
       live = false;
       clearTimeout(t);
     };
-  }, []);
+    // Asked again when the viewer's language changes: the unavailability reason is written by the
+    // bot in the language of the request (the first request may leave before the language is
+    // known, and the EN/FR switch changes it).
+  }, [lang]);
 
   const tsOff = info !== null && !info.ts_login;
   const tab: Tab | null = info === null ? null : tsOff ? 'password' : (chosen ?? 'ts');

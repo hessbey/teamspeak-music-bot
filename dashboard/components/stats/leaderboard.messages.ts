@@ -27,7 +27,7 @@ const en = {
   lastGame: (when: string) => `Last game: ${when}`,
   card: {
     title: 'Blind test — hall of fame',
-    loadFailed: "Couldn't load the hall of fame.",
+    loadFailed: 'Could not load the hall of fame.',
     stale: ' The leaderboard shown is from the last successful load.',
     retry: 'Retry',
     loading: 'Unrolling the parchment',

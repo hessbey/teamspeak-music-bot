@@ -2,8 +2,11 @@
 //
 // The static HTML is rendered in English (DEFAULT_LANG). On the client, the language is resolved
 // before the first paint of the hydrated page (layout effect): viewer's choice, then the bot
-// language (last known value, then the live one), then the browser. Until then `ready` is false,
-// and the few texts shown before it (loading screen) wait for it, so no other language flashes.
+// language, then the browser. The bot writes its language into every page it serves
+// (`<html data-bot-lang>`, see src/web/assets.rs), so it is known from the start; the last known
+// value (browser storage) serves when the page comes from elsewhere (`npm run dev`), and the live
+// one (state, login info) follows changes. Until then `ready` is false, and the few texts shown
+// before it (loading screen) wait for it, so no other language flashes.
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 
@@ -15,6 +18,7 @@ import {
   LANG_KEY,
   LANG_NAMES,
   LANGS,
+  isLang,
   readStored,
   resolveLang,
   writeStored,
@@ -37,6 +41,12 @@ interface LangContext {
 
 const Ctx = createContext<LangContext | null>(null);
 
+/** Bot language written into the page by the bot (`<html data-bot-lang="fr">`), if any. */
+function pageBotLang(): Lang | null {
+  const v = document.documentElement.dataset.botLang;
+  return isLang(v) ? v : null;
+}
+
 // Layout effect in the browser (before paint), plain effect during the static export.
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -48,7 +58,7 @@ export function LangProvider({ children }: { children: ReactNode }) {
 
   useIsoLayoutEffect(() => {
     setChoice(readStored(LANG_KEY));
-    setBot(readStored(BOT_LANG_KEY));
+    setBot(pageBotLang() ?? readStored(BOT_LANG_KEY));
     setBrowser(browserLang(navigator.languages ?? [navigator.language]));
     setReady(true);
   }, []);

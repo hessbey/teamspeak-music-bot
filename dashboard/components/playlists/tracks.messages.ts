@@ -2,7 +2,7 @@
 // (messages.test.ts): runtime imports keep a relative path and their `.ts` extension.
 
 import type { Catalog } from '../../lib/i18n/core.ts';
-import { plural } from '../../lib/i18n/format.ts';
+import { fmtNumber, plural } from '../../lib/i18n/format.ts';
 
 const en = {
   tracks: (n: number) => plural('en', n, 'track', 'tracks'),
@@ -23,7 +23,7 @@ const en = {
   noMatch: (query: string) => `No track contains "${query}".`,
   empty: 'This playlist is empty.',
   found: (n: number) => plural('en', n, 'track found', 'tracks found'),
-  more: (n: number, left: number) => `Show ${n} more tracks (${left} left)`,
+  more: (n: number, left: number) => `Show ${plural('en', n, 'more track', 'more tracks')} (${fmtNumber('en', left)} left)`,
   unknownDuration: 'unknown duration',
   openTrack: (title: string) => `Open "${title}" (new tab)`,
   failed: 'Could not load the tracks.',

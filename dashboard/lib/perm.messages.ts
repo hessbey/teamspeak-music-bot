@@ -17,7 +17,7 @@ const en = {
   settingsOpenList: 'Empty administrator list: reserved for the administrator password login.',
   botOffline: 'The bot is not connected to TeamSpeak.',
   tsAbsent: 'TeamSpeak no longer sees you on the server.',
-  ownChannelOnly: 'You can only bring the bot into your own channel.',
+  ownChannelOnly: 'You can only bring the bot to your own channel.',
   notSeekable: 'Cannot seek in a live stream or in a track of unknown length.',
   /** `channel`: name of the bot's channel, or null when unknown. */
   joinChannel: (channel: string | null) =>

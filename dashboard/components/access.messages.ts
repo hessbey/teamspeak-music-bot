@@ -5,7 +5,7 @@ import type { Catalog } from '../lib/i18n/core.ts';
 
 const en = {
   lyricsInGame: 'No lyrics during a blind test.',
-  playlistInGame: 'Playlist used by the current blind test.',
+  playlistInGame: 'Playlist used by the running blind test.',
   queueSetAside: 'The queue is set aside during the blind test.',
   /** Where the bot's administrator list is found (Settings page, section and field names). */
   adminListPlace: 'Settings › Chat and commands › Administrators',

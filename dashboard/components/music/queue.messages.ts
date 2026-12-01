@@ -12,7 +12,7 @@ const en = {
   clear: 'Clear',
   tracks: (n: number) => plural('en', n, 'track', 'tracks'),
   unknownDuration: 'unknown duration',
-  unknownExtra: (n: number) => ` (+ ${plural('en', n, 'unknown duration', 'unknown durations')})`,
+  unknownExtra: (n: number) => ` (+ ${plural('en', n, 'track', 'tracks')} of unknown duration)`,
   endsAt: (time: string) => ` · ends around ${time}`,
   readOnly: (why: string) => `Queue is read-only: ${why}`,
   help: 'Drag the handle to move a track, or select a row, press Space, move it with the arrow keys and press Space again. Escape cancels.',
@@ -32,8 +32,8 @@ const en = {
   saveTitle: 'Save as playlist',
   saveText: 'The current track and the whole queue will be kept in your playlists.',
   saveLabel: 'Playlist name',
-  /** Default name of the saved playlist: "Queue of December 1". */
-  saveDefault: (day: string) => `Queue of ${day}`,
+  /** Default name of the saved playlist: "Queue from December 1". */
+  saveDefault: (day: string) => `Queue from ${day}`,
   save: 'Save',
   item: {
     /** Keyboard hints while a row is grabbed: "↑ ↓ move · Space drop · Esc cancel". */

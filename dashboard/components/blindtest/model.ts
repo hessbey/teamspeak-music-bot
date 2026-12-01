@@ -4,7 +4,7 @@
 
 import type { Lang } from '../../lib/i18n/core.ts';
 import { fmtNumber, isPlural } from '../../lib/i18n/format.ts';
-import { ordinal } from '../stats/locale.ts';
+import { ordinal, shownName } from '../stats/locale.ts';
 import { messages } from './messages.ts';
 import type {
   BlindPhase,
@@ -259,7 +259,7 @@ export function podiumEntries(lang: Lang, standings: BlindStanding[]) {
   return sortStandings(standings)
     .slice(0, 3)
     .map((s) => ({
-      title: s.name,
+      title: shownName(lang, s.name),
       plays: s.score,
       caption: pointsText(lang, s.score),
       rank: s.rank,

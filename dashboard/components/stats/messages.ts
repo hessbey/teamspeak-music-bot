@@ -25,8 +25,8 @@ const en = {
     source: 'Source',
     /** "12 plays". */
     playCount: (n: number) => plural('en', n, 'play', 'plays'),
-    /** "3 h 05 of listening". */
-    ofListening: (time: string) => `${time} of listening`,
+    /** "3 h 05 listened". */
+    ofListening: (time: string) => `${time} listened`,
     /** "12% of plays". */
     ofPlays: (p: string) => `${p} of plays`,
     noPlays: 'No plays',
@@ -52,7 +52,7 @@ const en = {
     boardReset: 'Leaderboard reset.',
     statsReset: 'Statistics reset.',
     updating: 'Updating',
-    loadFailed: "Couldn't load the statistics.",
+    loadFailed: 'Could not load the statistics.',
     previousPeriod: ' The numbers shown are from the previous period.',
     loading: 'Leafing through the ledger',
     emptyTitle: 'The ledger is still blank',

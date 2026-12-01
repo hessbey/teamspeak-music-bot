@@ -6,7 +6,7 @@ import Podium from '@/components/stats/Podium';
 import type { MotionLevel } from '@/lib/bot';
 import { fmtDate, fmtNumber, useLang, useT } from '@/lib/i18n';
 import type { BlindFinal } from '@/lib/types';
-import { TIME_OPTS } from '@/components/stats/locale';
+import { shownName, TIME_OPTS } from '@/components/stats/locale';
 import styles from './BlindTest.module.css';
 import { messages } from './messages';
 import { bestFinder, featLine, foundSummary, plusPoints, podiumEntries, pointsText, rankLabel, revealHeadline, sortStandings } from './model';
@@ -94,7 +94,7 @@ export default function FinalPodium({ result, motion, onNew }: Props) {
                         )}
                       </td>
                       <th scope="row">
-                        {s.name}
+                        {shownName(lang, s.name)}
                         {s.is_me && <span className="visually-hidden">{t.you}</span>}
                       </th>
                       <td className={styles.num}>{fmtNumber(lang, s.score)}</td>
@@ -126,8 +126,8 @@ export default function FinalPodium({ result, motion, onNew }: Props) {
                       <strong>{revealHeadline(r)}</strong>
                       {feat && <span className={styles.recapFeat}>{feat}</span>}
                       <span className={styles.recapBest}>
-                        {best ? t.best(best.name, plusPoints(lang, best.points)) : msgs.reveal.nobody}
-                        {r.skipped_by && t.skippedBy(r.skipped_by)}
+                        {best ? t.best(shownName(lang, best.name), plusPoints(lang, best.points)) : msgs.reveal.nobody}
+                        {r.skipped_by && t.skippedBy(shownName(lang, r.skipped_by))}
                       </span>
                     </span>
                   </li>

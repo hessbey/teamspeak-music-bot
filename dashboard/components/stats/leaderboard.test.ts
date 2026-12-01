@@ -134,6 +134,16 @@ test('card subtitle', () => {
   assert.equal(summary('fr', board()), '');
 });
 
+test('a password session winner is shown under its translated name', () => {
+  const owner = game({ winner: 'Administrateur' });
+  assert.equal(plain(winnerText('fr', owner) ?? ''), 'Administrateur · 1 240 pts');
+  assert.equal(plain(winnerText('en', owner) ?? ''), 'Administrator · 1,240 pts');
+  const b = board({ games: 3, entries: [entry({ name: 'Administrateur', best_game: 900 })] });
+  assert.match(summary('en', b), /\(Administrator\)/);
+  assert.match(summary('fr', b), /\(Administrateur\)/);
+  assertEnglish(summary('en', b));
+});
+
 test('last games: players, rounds, winner, playlists', () => {
   assert.equal(playersText('fr', game({ solo: true, players: 1 })), 'en solo');
   assert.equal(plain(playersText('fr', game({ players: 3 }))), '3 joueurs');

@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { memo, useMemo } from 'react';
 
 import { STEPS_4 } from '@/components/music/motion';
+import { shownName } from '@/components/stats/locale';
 import type { MotionLevel } from '@/lib/bot';
 import { fmtNumber, useLang, useT } from '@/lib/i18n';
 import type { BlindPlayer, SlotKind } from '@/lib/types';
@@ -53,8 +54,8 @@ function Scoreboard({ players, motion: level, showRound, title }: Props) {
                 {p.rank}
               </span>
               <span className={styles.boardName}>
-                <span className={styles.boardNameText} title={p.name}>
-                  {p.name}
+                <span className={styles.boardNameText} title={shownName(lang, p.name)}>
+                  {shownName(lang, p.name)}
                 </span>
                 {p.is_me && <span className="visually-hidden">{t.you}</span>}
                 {p.is_launcher && (

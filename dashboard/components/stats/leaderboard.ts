@@ -5,7 +5,7 @@
 import type { Lang } from '../../lib/i18n/core.ts';
 import { fmtNumber, isPlural } from '../../lib/i18n/format.ts';
 import type { LeaderEntry, LeaderGame, Leaderboard } from '../../lib/types';
-import { dayAt, fmtDay, ordinal, TIME_OPTS, TODAY_AT } from './locale.ts';
+import { dayAt, fmtDay, ordinal, shownName, TIME_OPTS, TODAY_AT } from './locale.ts';
 import { messages } from './leaderboard.messages.ts';
 
 /** Anchor of the card: /stats#tableau-d-honneur leads straight to it (kept in both languages:
@@ -112,7 +112,7 @@ export function summary(lang: Lang, board: Leaderboard): string {
   if (board.entries.length) parts.push(count(lang, board.entries.length, t.rankedPlayers));
   if (board.games > 0) parts.push(count(lang, board.games, t.games));
   const best = record(board.entries);
-  if (best) parts.push(t.record(fmtPts(lang, best.points), best.name));
+  if (best) parts.push(t.record(fmtPts(lang, best.points), shownName(lang, best.name)));
   return parts.join(' · ');
 }
 
@@ -137,7 +137,7 @@ export function roundsText(lang: Lang, g: LeaderGame): string {
 
 /** Winner of a game: "Arthur · 1 240 pts", or null if there is none. */
 export function winnerText(lang: Lang, g: LeaderGame): string | null {
-  return g.winner ? `${g.winner} · ${fmtPts(lang, g.winner_points)}` : null;
+  return g.winner ? `${shownName(lang, g.winner)} · ${fmtPts(lang, g.winner_points)}` : null;
 }
 
 /** "Vainqueur" column for a game without a winner: nobody scored a single point (the bot then

@@ -13,8 +13,8 @@ const en = {
     none: 'No lyrics found for this track (instrumental?).',
     changed: 'The track just changed: lyrics unavailable.',
     unavailable: 'Lyrics unavailable.',
-    syncedOf: (title: string) => `Synced lyrics of "${title}"`,
-    lyricsOf: (title: string) => `Lyrics of "${title}"`,
+    syncedOf: (title: string) => `Synced lyrics for "${title}"`,
+    lyricsOf: (title: string) => `Lyrics for "${title}"`,
   },
   big: {
     paused: 'Paused',

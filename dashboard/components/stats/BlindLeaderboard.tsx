@@ -4,6 +4,7 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { fmtNumber, useLang, useT } from '@/lib/i18n';
 import type { Leaderboard } from '@/lib/types';
 import lb from './BlindLeaderboard.module.css';
+import { shownName } from './locale';
 import {
   BOARD_ANCHOR,
   emptyText,
@@ -210,7 +211,7 @@ function BlindLeaderboard({ board, error, stale, animated, resetDenied, onRetry,
                             </span>
                           </td>
                           <th scope="row" className={lb.cellName} title={lastPlayedText(lang, e, board.now) || undefined}>
-                            {e.name}
+                            {shownName(lang, e.name)}
                             {r.tied && <span className={lb.tied}>{t.tied}</span>}
                           </th>
                           <td className={`${styles.num} ${lb.cellPoints}`} data-label={t.points}>

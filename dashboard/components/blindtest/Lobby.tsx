@@ -64,7 +64,7 @@ export default function Lobby({ view, remaining, share, serverNow, motion, denie
                 {view.launcher && (
                   <li>
                     {t.startedBy}
-                    <strong>{view.launcher}</strong>
+                    <strong>{shownName(lang, view.launcher)}</strong>
                   </li>
                 )}
               </ul>
@@ -79,7 +79,7 @@ export default function Lobby({ view, remaining, share, serverNow, motion, denie
           {view.me && !renaming && (
             <p className={styles.lobbyMe}>
               {t.playingAs}
-              <strong>{t.quoted(view.me.name)}</strong>
+              <strong>{t.quoted(shownName(lang, view.me.name))}</strong>
               {t.end}{' '}
               <button type="button" className="link-btn" onClick={() => setRenaming(true)}>
                 {t.rename}
@@ -91,7 +91,7 @@ export default function Lobby({ view, remaining, share, serverNow, motion, denie
         {!view.me && <JoinCard suggested={shownName(lang, view.suggested_name)} mode="join" denied={denied} onDone={poke} />}
         {view.me && renaming && (
           <JoinCard
-            suggested={view.me.name}
+            suggested={shownName(lang, view.me.name)}
             mode="rename"
             denied={denied}
             onDone={() => {

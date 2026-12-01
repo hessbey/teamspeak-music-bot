@@ -269,7 +269,7 @@ test('links per import: 5 for a member, 20 for an administrator', () => {
 test('English reasons', () => {
   const outside = snap(ts('admin', { in_channel: false, channel_id: 8, channel_name: 'Dungeon', can: { control: false, admin: true, library: true, settings: true } }));
   assert.equal(disabledReason('en', outside, 'control'), 'Join the bot\'s channel "Taverne" to interact.');
-  assert.equal(joinChannelReason('en', outside, 5), 'You can only bring the bot into your own channel.');
+  assert.equal(joinChannelReason('en', outside, 5), 'You can only bring the bot to your own channel.');
   const member = snap(ts('member'));
   assert.equal(disabledReason('en', member, 'admin'), 'Reserved for bot administrators.');
   assert.equal(disabledReason('en', snap(OWNER, GAME), 'control'), 'Blind test in progress.');

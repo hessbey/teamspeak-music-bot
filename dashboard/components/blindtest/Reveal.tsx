@@ -2,6 +2,7 @@
 // what). Reduced version above the plates during the next countdown.
 import { memo } from 'react';
 
+import { shownName } from '@/components/stats/locale';
 import { safeHref } from '@/lib/api';
 import { useLang, useT } from '@/lib/i18n';
 import type { BlindReveal } from '@/lib/types';
@@ -28,7 +29,7 @@ function Reveal({ reveal, compact = false }: { reveal: BlindReveal; compact?: bo
         <span className={styles.prevBest}>
           {best ? (
             <>
-              <span className="px-icon px-icon--couronne px-icon--s" aria-hidden="true" /> {best.name} ({plusPoints(lang, best.points)})
+              <span className="px-icon px-icon--couronne px-icon--s" aria-hidden="true" /> {shownName(lang, best.name)} ({plusPoints(lang, best.points)})
             </>
           ) : (
             t.nobody
@@ -56,7 +57,7 @@ function Reveal({ reveal, compact = false }: { reveal: BlindReveal; compact?: bo
           </a>
         )}
       </p>
-      {reveal.skipped_by && <p className={styles.revealSkip}>{t.skipped(reveal.skipped_by)}</p>}
+      {reveal.skipped_by && <p className={styles.revealSkip}>{t.skipped(shownName(lang, reveal.skipped_by))}</p>}
       {reveal.finds.length === 0 ? (
         <p className={styles.revealNone}>{t.nobodyThisTime}</p>
       ) : (
@@ -79,7 +80,7 @@ function Reveal({ reveal, compact = false }: { reveal: BlindReveal; compact?: bo
             <tbody>
               {reveal.finds.map((f, i) => (
                 <tr key={`${f.player_id}-${f.kind}-${f.index}-${i}`}>
-                  <th scope="row">{f.name}</th>
+                  <th scope="row">{shownName(lang, f.name)}</th>
                   <td>{slotLabel(lang, f.kind, f.index, feats)}</td>
                   <td>{rankLabel(lang, f.rank)}</td>
                   <td className={styles.num}>{fmtAnswerTime(lang, f.ms)}</td>

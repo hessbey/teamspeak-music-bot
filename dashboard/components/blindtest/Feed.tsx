@@ -2,13 +2,17 @@
 // politely to screen readers.
 import { memo } from 'react';
 
-import { fmtDate, useLang, useT } from '@/lib/i18n';
+import { fmtDate, useLang, useT, type Lang } from '@/lib/i18n';
 import type { BlindFeedItem } from '@/lib/types';
 import styles from './BlindTest.module.css';
 import { messages } from './messages';
 
 const SHOWN = 12;
-const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit' };
+/** "9:05:07 AM" (en), "09:05:07" (fr). */
+const TIME: Record<Lang, Intl.DateTimeFormatOptions> = {
+  en: { hour: 'numeric', minute: '2-digit', second: '2-digit' },
+  fr: { hour: '2-digit', minute: '2-digit', second: '2-digit' },
+};
 
 function Feed({ items }: { items: BlindFeedItem[] }) {
   const { lang } = useLang();
@@ -24,7 +28,7 @@ function Feed({ items }: { items: BlindFeedItem[] }) {
         {rows.map((f, i) => (
           <li key={`${f.t}-${f.text}`} className={`${styles.feedItem} ${i === 0 ? styles.feedNew : ''}`}>
             <time className={styles.feedTime} dateTime={new Date(f.t).toISOString()}>
-              {fmtDate(lang, f.t / 1000, TIME)}
+              {fmtDate(lang, f.t / 1000, TIME[lang])}
             </time>
             <span>{f.text}</span>
           </li>

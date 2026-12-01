@@ -131,7 +131,7 @@ const en = {
     started: 'Blind test started.',
     title: 'Start a game',
     legend: 'Playlists to draw from',
-    libFailed: (error: string) => `Couldn't load the playlists: ${error}`,
+    libFailed: (error: string) => `Could not load the playlists: ${error}`,
     retry: 'Retry',
     libLoading: 'Reading the library…',
     libEmpty: 'The library is empty: import a playlist first (YouTube, Spotify, Apple Music…).',
@@ -145,7 +145,7 @@ const en = {
     /** A playlist name in quotes. */
     quote: (name: string) => `“${name}”`,
     /** `list`: quoted names joined by commas; `n`: how many. */
-    outdated: ((list: string) => `${list}: imported before version 1.8. “Update” in `) as (list: string, n: number) => string,
+    outdated: ((list: string) => `${list}: imported before version 1.8. “Resync from the source” in `) as (list: string, n: number) => string,
     outdatedLink: 'Playlists',
     outdatedAfter: ' improves the answers.',
     nickname: 'Your game nickname',
@@ -170,7 +170,7 @@ const en = {
     settings: 'Game settings',
     rounds: ' rounds',
     perRound: ' per round',
-    answerShown: 'Answer shown ',
+    answerShown: 'Answer shown for ',
     startedBy: 'Started by ',
     playingAs: 'You play as ',
     quoted: (name: string) => `“${name}”`,
@@ -179,7 +179,7 @@ const en = {
     signedUp: (n: number) => `Signed up (${n})`,
   },
   reveal: {
-    label: (round: number) => `Answer of round ${round}`,
+    label: (round: number) => `Round ${round} answer`,
     round: (round: number) => `Round ${round}`,
     nobody: 'Nobody found it',
     kicker: 'The answer',
