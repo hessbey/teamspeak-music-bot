@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 
-import SourceCrest, { sourceLabel } from '@/components/playlists/SourceCrest';
+import SourceCrest, { sourceName } from '@/components/playlists/SourceCrest';
 import { api } from '@/lib/api';
 import { useBot } from '@/lib/bot';
 import { commonMessages, useLang, useT, type Lang } from '@/lib/i18n';
@@ -204,7 +204,7 @@ export default function Launch({ suggestedName, denied, onStarted, onBack }: Pro
                         </span>
                         <span className={styles.pickCount}>
                           {t.tracks(p.count)}
-                          <span className="visually-hidden"> · {sourceLabel(p.source)}</span>
+                          <span className="visually-hidden"> · {sourceName(lang, p.source)}</span>
                         </span>
                       </label>
                     </li>

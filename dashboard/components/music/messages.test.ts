@@ -64,4 +64,6 @@ test('the dashboard requester is shown in the viewer language', () => {
   assert.equal(music.en.requester(DASHBOARD_REQUESTER), 'Dashboard');
   assert.equal(music.fr.requester(DASHBOARD_REQUESTER), 'Tableau de bord');
   assert.equal(music.en.requester('Merlin'), 'Merlin');
+  assert.equal(music.en.requester('Administrateur'), 'Administrator');
+  assert.equal(music.fr.requester('Administrateur'), 'Administrateur');
 });

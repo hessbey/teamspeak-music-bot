@@ -3,7 +3,7 @@
 import { AnimatePresence } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { playlistInGame, QUEUE_SET_ASIDE } from '@/components/access';
+import { playlistInGame, queueSetAside } from '@/components/access';
 import { api } from '@/lib/api';
 import { useBot } from '@/lib/bot';
 import { fmtNumber, useLang } from '@/lib/i18n';
@@ -97,11 +97,11 @@ export default function PlaylistsView() {
   // Permissions: play (add, next), replace the queue, add to the library (everyone), edit a
   // playlist (administrators and the person who added it). Refused controls stay visible,
   // disabled, with the reason in a tooltip.
-  const playDenied = state ? disabledReason(state, 'control') : null;
-  const replaceDenied = state ? disabledReason(state, 'admin') : null;
-  const addDenied = state ? disabledReason(state, 'library') : null;
-  const saveDenied = addDenied ?? (state?.blindtest ? QUEUE_SET_ASIDE : null);
-  const editDenied = (p: PlaylistSummary) => (state ? playlistEditReason(state, p) : null);
+  const playDenied = state ? disabledReason(lang, state, 'control') : null;
+  const replaceDenied = state ? disabledReason(lang, state, 'admin') : null;
+  const addDenied = state ? disabledReason(lang, state, 'library') : null;
+  const saveDenied = addDenied ?? (state?.blindtest ? queueSetAside(lang) : null);
+  const editDenied = (p: PlaylistSummary) => (state ? playlistEditReason(lang, state, p) : null);
   const game = state?.blindtest ?? null;
 
   const load = useCallback(async () => {

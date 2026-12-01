@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 
-import { PLAYLIST_IN_GAME } from '@/components/access';
+import { playlistInGameText } from '@/components/access';
 import { api, hasCode, safeHref } from '@/lib/api';
 import { fmtDuration } from '@/lib/format';
 import { fmtDate, useLang } from '@/lib/i18n';
@@ -289,7 +289,7 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
           <div className={styles.listWrap}>
             {error ? (
               <p className="error" role="alert">
-                {error.locked ? PLAYLIST_IN_GAME : errorText(t.failed, error.e)}
+                {error.locked ? playlistInGameText(lang) : errorText(t.failed, error.e)}
               </p>
             ) : !data ? (
               <ol className={styles.list} aria-busy="true" aria-label={t.loading}>

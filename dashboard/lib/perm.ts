@@ -3,7 +3,7 @@
 // reason in a tooltip; the bot re-checks every action anyway. Reasons are in the viewer's language
 // (`lang`, first parameter).
 
-import { isLang, type Lang } from './i18n/core.ts';
+import type { Lang } from './i18n/core.ts';
 import { messages } from './perm.messages.ts';
 import type { PlaylistSummary, Snapshot } from './types';
 
@@ -20,21 +20,6 @@ export interface ReasonOptions {
 
 /** Reasons in every language (lib/perm.messages.ts). */
 export { messages as permMessages, type PermMessages } from './perm.messages.ts';
-
-// ---------- Transition ----------
-// Pages not converted yet still call these helpers without the language (former signatures) and
-// get French, as before. Those forms are marked deprecated; once every caller passes the
-// language, delete them, `withLang` and BLIND_TEST_RUNNING: the type check then lists any caller
-// left behind.
-
-/** Arguments with or without the language first; without it, French. */
-type LangArgs<T extends unknown[]> = [Lang, ...T] | T;
-function withLang<T extends unknown[]>(args: LangArgs<T>): [Lang, ...T] {
-  return isLang(args[0]) ? (args as [Lang, ...T]) : ['fr', ...(args as T)];
-}
-
-/** @deprecated Use `permMessages[lang].blindTestRunning`. */
-export const BLIND_TEST_RUNNING = messages.fr.blindTestRunning;
 
 /** Control the music (playback, queue, adding tracks). */
 export const canControl = (s: Snapshot) => s.me.can.control && !s.blindtest;
@@ -77,11 +62,7 @@ function controlReason(lang: Lang, s: Snapshot): string | null {
  * `canAdminMusic` (admin), `me.can.library`, `me.can.settings`; with `duringGame`,
  * a running game is not a reason to refuse (`canSetVolume` for admin).
  */
-export function disabledReason(lang: Lang, s: Snapshot, need: Need, opts?: ReasonOptions): string | null;
-/** @deprecated Pass the viewer's language first: this former form answers in French. */
-export function disabledReason(s: Snapshot, need: Need, opts?: ReasonOptions): string | null;
-export function disabledReason(...args: LangArgs<[Snapshot, Need, ReasonOptions?]>): string | null {
-  const [lang, s, need, opts = {}] = withLang(args);
+export function disabledReason(lang: Lang, s: Snapshot, need: Need, opts: ReasonOptions = {}): string | null {
   const me = s.me;
   const t = messages[lang];
   const game = !opts.duringGame && s.blindtest !== null;
@@ -104,11 +85,7 @@ export function disabledReason(...args: LangArgs<[Snapshot, Need, ReasonOptions?
 
 /** Why seeking in the current track is not possible (karaoke lines not clickable), or null:
  *  same permissions as pause and skip, plus a known duration. */
-export function seekReason(lang: Lang, s: Snapshot): string | null;
-/** @deprecated Pass the viewer's language first: this former form answers in French. */
-export function seekReason(s: Snapshot): string | null;
-export function seekReason(...args: LangArgs<[Snapshot]>): string | null {
-  const [lang, s] = withLang(args);
+export function seekReason(lang: Lang, s: Snapshot): string | null {
   const denied = disabledReason(lang, s, 'control');
   if (denied) return denied;
   const d = s.current?.duration;
@@ -136,11 +113,7 @@ export function canEditPlaylist(s: Snapshot, p: EditablePlaylist): boolean {
 }
 
 /** Why this playlist cannot be edited, or null (see `canEditPlaylist`). */
-export function playlistEditReason(lang: Lang, s: Snapshot, p: EditablePlaylist): string | null;
-/** @deprecated Pass the viewer's language first: this former form answers in French. */
-export function playlistEditReason(s: Snapshot, p: EditablePlaylist): string | null;
-export function playlistEditReason(...args: LangArgs<[Snapshot, EditablePlaylist]>): string | null {
-  const [lang, s, p] = withLang(args);
+export function playlistEditReason(lang: Lang, s: Snapshot, p: EditablePlaylist): string | null {
   if (canEditPlaylist(s, p)) return null;
   return p.added_by ? adderOnly(lang, p.added_by.name) : messages[lang].adminOnly;
 }
@@ -154,11 +127,7 @@ export interface LockedNote {
 /** Several pasted links whose playlist is already in the library and cannot be updated by this
  *  person: warning note, plus the button tooltip when all of them are. `locked`: those playlists
  *  (with or without a known author). */
-export function lockedLinksNote(lang: Lang, locked: Pick<PlaylistSummary, 'added_by'>[]): LockedNote | null;
-/** @deprecated Pass the viewer's language first: this former form answers in French. */
-export function lockedLinksNote(locked: Pick<PlaylistSummary, 'added_by'>[]): LockedNote | null;
-export function lockedLinksNote(...args: LangArgs<[Pick<PlaylistSummary, 'added_by'>[]]>): LockedNote | null {
-  const [lang, locked] = withLang(args);
+export function lockedLinksNote(lang: Lang, locked: Pick<PlaylistSummary, 'added_by'>[]): LockedNote | null {
   const n = locked.length;
   if (n === 0) return null;
   const t = messages[lang].locked;
@@ -172,11 +141,7 @@ export function lockedLinksNote(...args: LangArgs<[Pick<PlaylistSummary, 'added_
 
 /** Why the "bring the bot here" button is disabled for this channel, or null (see
  *  `canJoinChannel`). */
-export function joinChannelReason(lang: Lang, s: Snapshot, channelId: number): string | null;
-/** @deprecated Pass the viewer's language first: this former form answers in French. */
-export function joinChannelReason(s: Snapshot, channelId: number): string | null;
-export function joinChannelReason(...args: LangArgs<[Snapshot, number]>): string | null {
-  const [lang, s, channelId] = withLang(args);
+export function joinChannelReason(lang: Lang, s: Snapshot, channelId: number): string | null {
   const t = messages[lang];
   if (s.blindtest) return t.blindTestRunning;
   if (s.me.role === 'owner') return null;

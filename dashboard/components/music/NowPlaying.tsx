@@ -8,7 +8,7 @@ import { fmtDuration } from '@/lib/format';
 import { useLang } from '@/lib/i18n';
 import { canSetVolume, disabledReason, seekReason } from '@/lib/perm';
 import type { LoopMode, Snapshot } from '@/lib/types';
-import { LYRICS_IN_GAME } from '@/components/access';
+import { lyricsInGame } from '@/components/access';
 import { usePlayClock } from './clock';
 import { ConfirmDialog } from './Dialog';
 import { Icon, type IconName } from './icons';
@@ -81,12 +81,12 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
   }
 
   // Permissions: the control stays visible, disabled, with the reason in a tooltip.
-  const denied = disabledReason(state, 'control');
-  const stopDenied = disabledReason(state, 'admin');
-  const volumeDenied = canSetVolume(state) ? null : disabledReason(state, 'admin', { duringGame: true });
+  const denied = disabledReason(lang, state, 'control');
+  const stopDenied = disabledReason(lang, state, 'admin');
+  const volumeDenied = canSetVolume(state) ? null : disabledReason(lang, state, 'admin', { duringGame: true });
 
   // Go to a karaoke line: pause is kept (the bot seeks and waits for playback to resume).
-  const seekDenied = seekReason(state);
+  const seekDenied = seekReason(lang, state);
   const seekGo = useCallback(
     (id: number, position: number) => act({ action: 'seek', id, position }, { quiet: true }),
     [act],
@@ -236,7 +236,7 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
               className={`btn ${styles.lyricsBtn} ${lyricsOpen ? styles.lyricsBtnOn : ''}`}
               onClick={() => setLyricsOpen((o) => !o)}
               disabled={!cur || game}
-              title={game ? LYRICS_IN_GAME : undefined}
+              title={game ? lyricsInGame(lang) : undefined}
               aria-expanded={lyricsOpen}
               aria-controls={lyricsOpen ? lyricsId : undefined}
             >

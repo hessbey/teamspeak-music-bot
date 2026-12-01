@@ -43,7 +43,7 @@ export default function BlindTestPage() {
   const gameId = view?.last_result?.game_id ?? null;
   useEffect(() => setLaunching(false), [gameId]);
 
-  const denied = view && !view.can_play ? ((state && disabledReason(state, 'control', { duringGame: true })) ?? t.playDenied) : null;
+  const denied = view && !view.can_play ? ((state && disabledReason(lang, state, 'control', { duringGame: true })) ?? t.playDenied) : null;
   const lp = view ? localPhase(view, offset, now) : null;
   const remaining = lp ? phaseRemaining(lp, offset, now) : null;
   const share = lp ? remainingShare(lp, remaining) : null;

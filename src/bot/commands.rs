@@ -715,7 +715,7 @@ impl Bot {
 				let msg = match &from_uid {
 					Some(u) => tr!(l,
 						en: format!(
-							"Your TeamSpeak identifier: [b]{}[/b] (add it in Settings › Chat and commands › Dashboard administrators to become a bot administrator)",
+							"Your TeamSpeak identifier: [b]{}[/b] (add it in Settings › Chat and commands › Administrators to become a bot administrator)",
 							u
 						),
 						fr: format!(

@@ -84,10 +84,10 @@ export default function ImportPanel(props: Props) {
   const maxLinks = state ? importLinkLimit(state) : MAX_LINKS;
   const tooMany = valid.length > maxLinks;
   // Link already imported by someone else: updating it is up to its author and the administrators.
-  const lockReason = (p: PlaylistSummary | undefined) => (p && state ? playlistEditReason(state, p) : null);
+  const lockReason = (p: PlaylistSummary | undefined) => (p && state ? playlistEditReason(lang, state, p) : null);
   const locked = valid.map((l) => byKey.get(l.key)).filter((p): p is PlaylistSummary => !!lockReason(p));
   const allLocked = valid.length > 0 && locked.length === valid.length;
-  const lockedNote = lockedLinksNote(locked);
+  const lockedNote = lockedLinksNote(lang, locked);
   const single = valid.length === 1;
   const singleExisting = single ? byKey.get(valid[0].key) : undefined;
   const singleLocked = lockReason(singleExisting);

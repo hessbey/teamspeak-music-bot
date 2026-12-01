@@ -6,10 +6,11 @@
 import type { Catalog, Lang } from '../../lib/i18n/core.ts';
 import { plural } from '../../lib/i18n/format.ts';
 import type { LoopMode } from '../../lib/types';
+import { shownName } from '../stats/locale.ts';
 
-/** Requester name the bot stores for a password session (src/stats.rs, DASHBOARD_REQUESTER):
- *  stored data, shown translated. */
-export const DASHBOARD_REQUESTER = 'Tableau de bord';
+/** Requester names the bot stores in French ("Tableau de bord", "Administrateur"): stored data,
+ *  shown translated (components/stats/locale.ts). */
+export { DASHBOARD_REQUESTER } from '../stats/locale.ts';
 
 const en = {
   page: {
@@ -122,7 +123,7 @@ const en = {
     saving: 'Saving…',
   },
   /** Requester shown on a track: the name the bot stored for a password session is translated. */
-  requester: (name: string) => (name === DASHBOARD_REQUESTER ? 'Dashboard' : name),
+  requester: (name: string) => shownName('en', name),
 };
 
 export type MusicMessages = typeof en;
@@ -230,7 +231,7 @@ const fr: MusicMessages = {
     cancel: 'Annuler',
     saving: 'Enregistrement…',
   },
-  requester: (name) => name,
+  requester: (name) => shownName('fr', name),
 };
 
 export const messages: Catalog<MusicMessages> = { en, fr };

@@ -293,14 +293,3 @@ test('every English reason is English', () => {
   const s = snap(ts('member', { presence: 'unknown', in_channel: false, can: { control: false, admin: false, library: false, settings: false } }), null, false);
   for (const need of NEEDS) assertEnglish(disabledReason('en', s, need) ?? '');
 });
-
-test('former forms without the language still answer in French (pages not converted yet)', () => {
-  const member = snap(ts('member'));
-  assert.equal(disabledReason(member, 'admin'), 'Réservé aux administrateurs du bot.');
-  assert.equal(joinChannelReason(member, 5), 'Réservé aux administrateurs du bot.');
-  assert.equal(playlistEditReason(member, { added_by: null, mine: false }), 'Réservé aux administrateurs du bot.');
-  assert.equal(lockedLinksNote([]), null);
-  assert.match(lockedLinksNote([{ added_by: null }])!.note, /^Un lien est déjà dans la bibliothèque/);
-  assert.equal(seekReason(snap(OWNER, GAME)), 'Blind test en cours.');
-  assert.equal(perm.BLIND_TEST_RUNNING, 'Blind test en cours.');
-});

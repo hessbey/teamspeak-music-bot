@@ -219,10 +219,3 @@ test('every English output is English, every language has the same texts', () =>
     v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [k, ...keys(x).map((s) => `${k}.${s}`)]) : [];
   for (const l of LANGS) assert.deepEqual(keys(messages[l]), keys(messages.en), `keys of ${l}`);
 });
-
-test('former forms without the language still answer in French (pages not converted yet)', () => {
-  assert.equal(hiddenQueueText(2), '2 titres reprendront après le blind test.');
-  assert.equal(mod.QUEUE_SET_ASIDE, 'La file est mise de côté pendant le blind test.');
-  assert.equal(mod.LYRICS_IN_GAME, 'Pas de paroles pendant un blind test.');
-  assert.equal(mod.PLAYLIST_IN_GAME, 'Playlist utilisée par le blind test en cours.');
-});

@@ -99,7 +99,7 @@ export default function Channels({ state }: { state: Snapshot }) {
             const here = c.id === state.channel_id;
             const home = c.id === state.home_channel_id;
             const you = c.id === mine;
-            const denied = joinChannelReason(state, c.id);
+            const denied = joinChannelReason(lang, state, c.id);
             const others = c.users.filter((u) => u !== state.bot_name);
             // Long name: it takes the whole line (2 lines at most, full name on hover); the badges move
             // below, on the same line as "Venir ici".

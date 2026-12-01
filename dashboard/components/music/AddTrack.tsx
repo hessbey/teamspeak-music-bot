@@ -14,10 +14,10 @@ import { describeInput } from './title';
 
 export default function AddTrack() {
   const { act, state } = useBot();
-  // Adding refused (outside the bot's channel, game in progress…): everything stays visible, disabled.
-  const denied = state ? disabledReason(state, 'control') : null;
-  const { rich } = useMotionPrefs();
   const { lang } = useLang();
+  // Adding refused (outside the bot's channel, game in progress…): everything stays visible, disabled.
+  const denied = state ? disabledReason(lang, state, 'control') : null;
+  const { rich } = useMotionPrefs();
   const t = messages[lang].add;
   const id = useId();
   const [query, setQuery] = useState('');

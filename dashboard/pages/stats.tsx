@@ -21,7 +21,7 @@ import { api } from '@/lib/api';
 import { useBot } from '@/lib/bot';
 import { DEFAULT_BOT_NAME } from '@/lib/brand';
 import { commonMessages, fmtDate, fmtNumber, useLang, useT, type Lang } from '@/lib/i18n';
-import { BLIND_TEST_RUNNING, disabledReason } from '@/lib/perm';
+import { disabledReason, permMessages } from '@/lib/perm';
 import type { Leaderboard, StatsView } from '@/lib/types';
 
 const DAYS_KEY = 'tsmb-stats-days';
@@ -62,9 +62,9 @@ export default function StatsPage() {
   // state refresh (every second).
   const botName = state?.bot_name ?? '';
   // Reset: password session or listed admin (button visible, disabled otherwise).
-  const resetDenied = state ? disabledReason(state, 'settings') : null;
+  const resetDenied = state ? disabledReason(lang, state, 'settings') : null;
   // Blind test leaderboard: same permission, and the bot refuses during a game.
-  const boardResetDenied = resetDenied ?? (state?.blindtest ? BLIND_TEST_RUNNING : null);
+  const boardResetDenied = resetDenied ?? (state?.blindtest ? permMessages[lang].blindTestRunning : null);
   // Only the dashboard setting matters ("full" by default for everyone).
   const animated = motion === 'full';
   const [days, setDays] = useState<number | null>(null);

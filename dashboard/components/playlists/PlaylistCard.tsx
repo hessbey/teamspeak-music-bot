@@ -9,7 +9,7 @@ import type { MotionLevel } from '@/lib/bot';
 import { fmtDate, fmtNumber, useLang } from '@/lib/i18n';
 import type { PlaylistSummary, PlayMode } from '@/lib/types';
 import { IconCheck, IconClock, IconClose, IconExternal, IconList, IconPencil, IconPlay, IconSync, IconTrash } from './Icons';
-import { PLAYLIST_IN_GAME } from '@/components/access';
+import { playlistInGameText } from '@/components/access';
 import { messages } from './messages';
 import PlayOptions, { allowedMode } from './PlayOptions';
 import styles from './PlaylistCard.module.css';
@@ -53,7 +53,7 @@ function PlaylistCard(props: Props) {
   const t = messages[lang].card;
   const blocked = { replace: replaceDenied };
   // Delete and resync: also refused for a playlist used by the current game.
-  const deleteDenied = manageDenied ?? (inGame ? PLAYLIST_IN_GAME : null);
+  const deleteDenied = manageDenied ?? (inGame ? playlistInGameText(lang) : null);
   const syncDenied = deleteDenied;
   const [face, setFace] = useState<Face>('front');
   const [back, setBack] = useState<'play' | 'delete'>('play');
@@ -310,7 +310,7 @@ function PlaylistCard(props: Props) {
                     aria-label={t.tracksLabel(p.name)}
                     onClick={() => props.onOpen(p)}
                     disabled={inGame}
-                    title={inGame ? PLAYLIST_IN_GAME : undefined}
+                    title={inGame ? playlistInGameText(lang) : undefined}
                   >
                     <IconList /> {t.tracks}
                   </button>

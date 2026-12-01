@@ -20,7 +20,7 @@ import {
 
 import { api, safeHref } from '@/lib/api';
 import { useBot } from '@/lib/bot';
-import { hiddenQueueText, QUEUE_SET_ASIDE } from '@/components/access';
+import { hiddenQueueText, queueSetAside } from '@/components/access';
 import { fmtDuration } from '@/lib/format';
 import { commonMessages, fmtDate, fmtHours, fmtNumber, useLang } from '@/lib/i18n';
 import { disabledReason } from '@/lib/perm';
@@ -411,9 +411,9 @@ export default function Queue({ state }: { state: Snapshot }) {
 
   // Permissions: move and remove (control the music), clear (administrators), save (library,
   // outside a game: the queue is then set aside). Everything stays visible, disabled.
-  const locked = disabledReason(state, 'control');
-  const clearDenied = disabledReason(state, 'admin');
-  const saveDenied = disabledReason(state, 'library') ?? (state.blindtest ? QUEUE_SET_ASIDE : null);
+  const locked = disabledReason(lang, state, 'control');
+  const clearDenied = disabledReason(lang, state, 'admin');
+  const saveDenied = disabledReason(lang, state, 'library') ?? (state.blindtest ? queueSetAside(lang) : null);
   const hidden = state.queue_hidden;
 
   return (
@@ -476,7 +476,7 @@ export default function Queue({ state }: { state: Snapshot }) {
       {hidden ? (
         <div className={styles.empty}>
           <Icon name="sablier" size="l" className={styles.emptyIcon} />
-          <p className={styles.emptyTitle}>{hiddenQueueText(state.queue_len)}</p>
+          <p className={styles.emptyTitle}>{hiddenQueueText(lang, state.queue_len)}</p>
           <p className="muted">{t.hiddenHint}</p>
         </div>
       ) : visible.length === 0 ? (

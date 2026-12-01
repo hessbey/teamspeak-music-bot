@@ -2,22 +2,10 @@
 // set aside, playlists used by the game), in the viewer's language. Pure functions, tested by
 // access.test.ts; the permissions themselves come from lib/perm.ts.
 
-import { isLang, type Lang } from '../lib/i18n/core.ts';
+import type { Lang } from '../lib/i18n/core.ts';
 import { fmtNumber, isPlural } from '../lib/i18n/format.ts';
 import type { BlindBrief, Me } from '../lib/types';
 import { messages } from './access.messages.ts';
-
-// ---------- Transition ----------
-// Pages not converted yet still use the former French constants and `hiddenQueueText(count)`.
-// Those are marked deprecated; once every caller passes the language, delete them: the type
-// check then lists any caller left behind.
-
-/** @deprecated Use `lyricsInGame(lang)`. */
-export const LYRICS_IN_GAME = messages.fr.lyricsInGame;
-/** @deprecated Use `playlistInGameText(lang)`. */
-export const PLAYLIST_IN_GAME = messages.fr.playlistInGame;
-/** @deprecated Use `queueSetAside(lang)`. */
-export const QUEUE_SET_ASIDE = messages.fr.queueSetAside;
 
 /** Lyrics refused by the bot during a game (anti-cheat). */
 export const lyricsInGame = (lang: Lang) => messages[lang].lyricsInGame;
@@ -108,11 +96,7 @@ export function gameNotice(lang: Lang, b: BlindBrief | null): string | null {
 }
 
 /** In place of the queue during a game: only the number of tracks set aside. */
-export function hiddenQueueText(lang: Lang, count: number): string;
-/** @deprecated Pass the viewer's language first: this former form answers in French. */
-export function hiddenQueueText(count: number): string;
-export function hiddenQueueText(...args: [Lang, number] | [number]): string {
-  const [lang, count] = isLang(args[0]) ? (args as [Lang, number]) : (['fr', args[0]] as [Lang, number]);
+export function hiddenQueueText(lang: Lang, count: number): string {
   const t = messages[lang].hiddenQueue;
   if (count <= 0) return t.none;
   const n = fmtNumber(lang, count);
