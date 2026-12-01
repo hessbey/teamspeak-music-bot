@@ -1,0 +1,34 @@
+# GitHub Pages site built from this folder (Settings › Pages › Deploy from a branch: main, /docs).
+title: TeamSpeak Music Bot
+description: >-
+  Self-hosted music bot for TeamSpeak 6 and TeamSpeak 3: YouTube, Spotify and Apple Music in your
+  channel, with a web dashboard, playlists, listening stats and a blind test.
+tagline: Music bot for TeamSpeak 6 and TeamSpeak 3
+url: https://hessbey.github.io
+baseurl: /teamspeak-music-bot
+repository: hessbey/teamspeak-music-bot
+lang: en
+author: hessbey
+theme: jekyll-theme-cayman
+
+plugins:
+  - jekyll-seo-tag
+  - jekyll-sitemap
+  - jekyll-relative-links
+
+# Links between the .md pages of this folder become links to the generated pages.
+relative_links:
+  enabled: true
+  collections: false
+
+# Picture used when a page is shared (Open Graph and Twitter cards).
+defaults:
+  - scope:
+      path: ""
+    values:
+      image: /images/social-preview.png
+
+social:
+  name: TeamSpeak Music Bot
+  links:
+    - https://github.com/hessbey/teamspeak-music-bot
