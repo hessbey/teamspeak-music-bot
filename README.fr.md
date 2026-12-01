@@ -18,7 +18,7 @@ Tout se pilote depuis TeamSpeak ou depuis un tableau de bord web en pixel art.
 
 [Installation](#installation) · [Commandes](#commandes) · [Tableau de bord](#tableau-de-bord) · [Blind test](#blind-test) · [Configuration](#configuration) · [Dépannage](#dépannage) · [Développement](#développement)
 
-<img src="docs/screenshot-music.jpg" alt="Tableau de bord : titre en cours de lecture" width="100%">
+<img src="docs/images/screenshot-music.jpg" alt="Tableau de bord : titre en cours de lecture" width="100%">
 
 </div>
 
@@ -173,8 +173,8 @@ Accessible sur le port **8080**, depuis un ordinateur ou un téléphone du rése
 | **Réglages** | Serveur, chat et commandes, audio, automatismes, sources, Spotify, accès, mot de passe, décor de saison, animations, zone dangereuse |
 
 <p>
-  <img src="docs/screenshot-playlists.jpg" alt="Page Playlists" width="49%">
-  <img src="docs/screenshot-stats.jpg" alt="Page Statistiques : classement des membres" width="49%">
+  <img src="docs/images/screenshot-playlists.jpg" alt="Page Playlists" width="49%">
+  <img src="docs/images/screenshot-stats.jpg" alt="Page Statistiques : classement des membres" width="49%">
 </p>
 
 Dans le karaoké, un clic sur une ligne des paroles (ou Entrée sur la ligne choisie au clavier)

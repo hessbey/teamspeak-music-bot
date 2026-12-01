@@ -18,7 +18,7 @@ Everything can be controlled from TeamSpeak or from a pixel-art web dashboard.
 
 [Quick start](#quick-start) · [Commands](#chat-commands) · [Dashboard](#dashboard) · [Blind test](#blind-test) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
-<img src="docs/screenshot-music.jpg" alt="Dashboard: the track currently playing" width="100%">
+<img src="docs/images/screenshot-music.jpg" alt="Dashboard: the track currently playing" width="100%">
 
 </div>
 
@@ -179,8 +179,8 @@ Available on port **8080**, from a computer or a phone on the local network.
 | **Réglages** (Settings) | Server, chat and commands, audio, automation, sources, Spotify, access, password, seasonal decoration, animations, danger zone |
 
 <p>
-  <img src="docs/screenshot-playlists.jpg" alt="Playlists page" width="49%">
-  <img src="docs/screenshot-stats.jpg" alt="Statistics page: member leaderboard" width="49%">
+  <img src="docs/images/screenshot-playlists.jpg" alt="Playlists page" width="49%">
+  <img src="docs/images/screenshot-stats.jpg" alt="Statistics page: member leaderboard" width="49%">
 </p>
 
 In karaoke mode, clicking a line of the lyrics (or pressing Enter on the line selected with the
