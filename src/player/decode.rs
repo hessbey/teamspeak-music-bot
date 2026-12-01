@@ -182,9 +182,13 @@ pub(super) async fn play_url(
 			.stderr(Stdio::piped())
 			.kill_on_drop(true)
 			.spawn()
-			.map_err(|e| format!("impossible de lancer yt-dlp ({}) : {}", tools.ytdlp, e))?;
-		let stdout: Stdio =
-			child.stdout.take().expect("stdout yt-dlp").try_into().map_err(|e| format!("erreur de tube : {}", e))?;
+			.map_err(|e| cannot_start("yt-dlp", &tools.ytdlp, e, lang))?;
+		let stdout: Stdio = child
+			.stdout
+			.take()
+			.expect("stdout yt-dlp")
+			.try_into()
+			.map_err(|e| tr!(lang, en: format!("pipe error: {}", e), fr: format!("erreur de tube : {}", e)))?;
 		let err = tokio::spawn(read_tail(child.stderr.take().expect("stderr yt-dlp")));
 		(Some(child), Some(err), stdout)
 	};
@@ -196,14 +200,16 @@ pub(super) async fn play_url(
 		.stderr(Stdio::piped())
 		.kill_on_drop(true)
 		.spawn()
-		.map_err(|e| format!("impossible de lancer ffmpeg ({}) : {}", tools.ffmpeg, e))?;
+		.map_err(|e| cannot_start("ffmpeg", &tools.ffmpeg, e, lang))?;
 	let ff_err = tokio::spawn(read_tail(ffmpeg.stderr.take().expect("stderr ffmpeg")));
 	let mut pcm = ffmpeg.stdout.take().expect("stdout ffmpeg");
 
 	let mut buf = vec![0u8; FRAME_BYTES];
 	let mut frames = 0u64;
 	loop {
-		let n = read_full(&mut pcm, &mut buf).await.map_err(|e| format!("lecture audio : {}", e))?;
+		let n = read_full(&mut pcm, &mut buf)
+			.await
+			.map_err(|e| tr!(lang, en: format!("audio read error: {}", e), fr: format!("lecture audio : {}", e)))?;
 		if n == 0 {
 			break;
 		}
@@ -253,6 +259,14 @@ pub(super) async fn play_url(
 		return Err(msg);
 	}
 	Ok(frames)
+}
+
+/// A tool (yt-dlp, ffmpeg) could not be started.
+fn cannot_start(name: &str, path: &str, e: std::io::Error, lang: Lang) -> String {
+	tr!(lang,
+		en: format!("could not start {} ({}): {}", name, path, e),
+		fr: format!("impossible de lancer {} ({}) : {}", name, path, e),
+	)
 }
 
 /// Fills `buf` as much as possible; returns the number of bytes read (< len = end of stream).

@@ -136,28 +136,218 @@ fn admin_and_heavy_lists() {
 #[test]
 fn refusal_texts() {
 	assert_eq!(
-		channel_refusal("Taverne", true, "!"),
+		channel_refusal("Taverne", true, "!", Lang::Fr),
 		"[color=red]Tu dois être dans mon canal « Taverne » pour contrôler la musique.[/color] Tape !join pour me \
 		 faire venir dans le tien."
 	);
 	assert_eq!(
-		channel_refusal("Taverne", false, "!"),
+		channel_refusal("Taverne", false, "!", Lang::Fr),
 		"[color=red]Tu dois être dans mon canal « Taverne » pour contrôler la musique.[/color] Rejoins-le dans \
 		 TeamSpeak."
 	);
 	// Configured prefix, and escaped channel name (no injected BBCode).
-	let msg = channel_refusal("[b]Salle[/b]", true, ".");
+	let msg = channel_refusal("[b]Salle[/b]", true, ".", Lang::Fr);
 	assert!(msg.contains("Tape .join"));
 	assert!(!msg.contains("[b]Salle"));
 	assert!(msg.contains(&escape("[b]Salle[/b]")));
+	// English.
+	assert_eq!(
+		channel_refusal("Tavern", true, "!", Lang::En),
+		"[color=red]You must be in my channel \"Tavern\" to control the music.[/color] Type !join to bring me to \
+		 yours."
+	);
+	assert_eq!(
+		channel_refusal("Tavern", false, "!", Lang::En),
+		"[color=red]You must be in my channel \"Tavern\" to control the music.[/color] Join it in TeamSpeak."
+	);
+	let msg = channel_refusal("[b]Room[/b]", true, ".", Lang::En);
+	assert!(msg.contains("Type .join") && msg.contains(&escape("[b]Room[/b]")), "{}", msg);
 }
 
 #[test]
 fn help_mentions_channel_rule_and_login() {
-	let h = help_text("!");
+	let h = help_text("!", Lang::Fr);
+	assert!(h.starts_with("[b]Commandes du bot musique[/b]\n!play <lien ou recherche> — joue / ajoute à la file"));
+	assert!(h.contains("!loop [off|titre|file] — répétition"));
 	assert!(h.contains("Pour contrôler la musique, il faut être dans le canal du bot."));
 	assert!(h.contains("!connexion — reçois en privé un code de connexion au tableau de bord"));
 	assert!(h.contains("Blind test : sur le tableau de bord, page « Blind test »."));
+	assert!(h.ends_with("Astuce : en message privé, colle simplement un lien."));
+	let h = help_text(".", Lang::En);
+	assert!(h.starts_with("[b]Music bot commands[/b]\n.play <link or search>"), "{}", h);
+	assert!(h.contains(".loop [off|track|queue] — repeat"));
+	assert!(h.contains(".login — get a dashboard login code privately"));
+	assert!(h.contains(".playlist <n> [shuffle] — play one"));
+	assert!(h.contains("To control the music, you must be in the bot's channel."));
+	assert!(!h.contains("connexion"));
+	// Same commands, one per line, in both languages.
+	assert_eq!(h.lines().count(), help_text(".", Lang::Fr).lines().count());
+}
+
+#[test]
+fn login_is_the_primary_spelling() {
+	assert_eq!(CMD_LOGIN[0], "login");
+	for alias in ["login", "connexion", "code"] {
+		assert!(CMD_LOGIN.contains(&alias), "{}", alias);
+	}
+}
+
+#[test]
+fn loop_and_shuffle_arguments_in_both_languages() {
+	for (arg, mode) in [
+		("off", LoopMode::Off),
+		("none", LoopMode::Off),
+		("aucun", LoopMode::Off),
+		("non", LoopMode::Off),
+		("0", LoopMode::Off),
+		("track", LoopMode::Track),
+		("TITRE", LoopMode::Track),
+		("one", LoopMode::Track),
+		("on", LoopMode::Track),
+		("queue", LoopMode::Queue),
+		("file", LoopMode::Queue),
+		("all", LoopMode::Queue),
+		("tout", LoopMode::Queue),
+	] {
+		assert_eq!(parse_loop_arg(arg), Some(mode), "{}", arg);
+	}
+	assert_eq!(parse_loop_arg("maybe"), None);
+	for w in ["shuffle", "Shuffle", "random", "mélange", "melange", "MÉLANGE", "aleatoire", "aléatoire"] {
+		assert!(is_shuffle_flag(w), "{}", w);
+	}
+	assert!(!is_shuffle_flag("rock"));
+	assert_eq!(loop_set(LoopMode::Off, Lang::Fr), "Répétition désactivée.");
+	assert_eq!(loop_set(LoopMode::Track, Lang::Fr), "🔂 Répétition du titre en cours.");
+	assert_eq!(loop_set(LoopMode::Queue, Lang::Fr), "🔁 Répétition de toute la file.");
+	assert_eq!(loop_set(LoopMode::Queue, Lang::En), "🔁 Repeating the whole queue.");
+}
+
+fn summary(name: &str, count: usize) -> crate::library::Summary {
+	crate::library::Summary {
+		id: name.into(),
+		name: name.into(),
+		source_url: String::new(),
+		source: "youtube".into(),
+		imported_at: 0,
+		updated_at: 0,
+		count,
+		duration: 0,
+		with_meta: 0,
+		added_by: None,
+		mine: false,
+	}
+}
+
+#[test]
+fn playlist_list_texts() {
+	assert_eq!(
+		playlists_text(&[], "!", Lang::Fr),
+		"Aucune playlist enregistrée. Importe-en une avec !import <lien> ou depuis le tableau de bord."
+	);
+	assert_eq!(playlists_text(&[], "!", Lang::En), "No saved playlists. Import one with !import <link> or from the dashboard.");
+	let list = [summary("Rock", 1), summary("[b]Pop[/b]", 12)];
+	assert_eq!(
+		playlists_text(&list, "!", Lang::Fr),
+		"[b]Playlists enregistrées[/b] (!playlist <numéro> pour la jouer) :\n1. Rock — 1 titre(s) (youtube)\n2. (b)Pop(/b) — \
+		 12 titre(s) (youtube)"
+	);
+	assert_eq!(
+		playlists_text(&list, "!", Lang::En),
+		"[b]Saved playlists[/b] (!playlist <number> to play one):\n1. Rock — 1 track (youtube)\n2. (b)Pop(/b) — 12 tracks \
+		 (youtube)"
+	);
+	let many: Vec<_> = (0..27).map(|i| summary(&format!("P{}", i), 0)).collect();
+	assert!(playlists_text(&many, "!", Lang::Fr).ends_with("\n… et 2 autre(s)."));
+	assert!(playlists_text(&many, "!", Lang::En).ends_with("\n… and 2 more."));
+	assert!(playlists_text(&many, "!", Lang::En).contains("P0 — 0 tracks"));
+}
+
+#[test]
+fn login_code_message() {
+	assert_eq!(
+		login_code_text("048291", "Arthur [x]", Lang::Fr),
+		"[b]Code de connexion au tableau de bord : 048291[/b]\nSur la page de connexion, choisis « J'ai reçu un code par \
+		 !connexion », tape ton pseudo « Arthur (x) » puis ce code. Valable 5 minutes."
+	);
+	let en = login_code_text("048291", "Arthur", Lang::En);
+	assert!(en.starts_with("[b]Dashboard login code: 048291[/b]\n"), "{}", en);
+	assert!(en.contains("\"Arthur\"") && en.contains("!login") && en.ends_with("Valid for 5 minutes."), "{}", en);
+}
+
+#[test]
+fn lyrics_replies() {
+	let found = |text: Option<&str>| crate::lyrics::Lyrics {
+		artist: "Daft Punk".into(),
+		title: "One More Time".into(),
+		text: text.map(str::to_string),
+		synced: None,
+	};
+	assert_eq!(
+		lyrics_message(Ok(found(Some("One more time"))), Lang::Fr),
+		"[b]Paroles — Daft Punk - One More Time[/b]\n\nOne more time\n\n(source : lrclib.net)"
+	);
+	assert_eq!(
+		lyrics_message(Ok(found(Some("One more time"))), Lang::En),
+		"[b]Lyrics — Daft Punk - One More Time[/b]\n\nOne more time\n\n(source: lrclib.net)"
+	);
+	assert_eq!(lyrics_message(Ok(found(None)), Lang::Fr), "« Daft Punk - One More Time » est un morceau instrumental.");
+	assert_eq!(lyrics_message(Ok(found(None)), Lang::En), "\"Daft Punk - One More Time\" is an instrumental track.");
+	assert_eq!(lyrics_message(Err("introuvable".into()), Lang::Fr), "[color=red]Paroles :[/color] introuvable");
+	assert_eq!(lyrics_message(Err("not found".into()), Lang::En), "[color=red]Lyrics:[/color] not found");
+}
+
+#[test]
+fn chat_texts_keep_their_french() {
+	assert_eq!(msg_nothing_playing(Lang::Fr), "Rien en cours de lecture.");
+	assert_eq!(move_failed("refus", Lang::Fr), "[color=red]Déplacement impossible :[/color] refus");
+	assert_eq!(
+		request_failed("la file d'attente est pleine.", Lang::Fr),
+		"[color=red]Erreur :[/color] la file d'attente est pleine."
+	);
+	assert_eq!(
+		youtube_blocked_notice(true, Lang::Fr),
+		"[color=orange]YouTube refuse ce serveur[/color] (détection de bot) : pendant les 30 prochaines minutes, les \
+		 titres sont cherchés et joués via SoundCloud."
+	);
+	assert_eq!(
+		youtube_blocked_notice(false, Lang::Fr),
+		"[color=orange]YouTube refuse l'adresse IP de ce serveur[/color] (détection de bot). Solution : faire passer \
+		 YouTube par une connexion « maison » (option tools.proxy, voir le README)."
+	);
+}
+
+/// English chat texts contain no French.
+#[test]
+fn english_chat_texts() {
+	use crate::i18n::tests::assert_english;
+	let l = Lang::En;
+	let list = [summary("Rock", 1), summary("Pop", 3)];
+	let many: Vec<_> = (0..30).map(|i| summary(&format!("P{}", i), 2)).collect();
+	let mut texts: Vec<String> = vec![
+		channel_refusal("Tavern", true, "!", l),
+		channel_refusal("Tavern", false, "!", l),
+		help_text("!", l),
+		msg_nothing_playing(l).into(),
+		msg_resumed(l).into(),
+		msg_admin_command(l).into(),
+		move_failed("denied", l),
+		request_failed("the queue is full.", l),
+		playlists_text(&[], "!", l),
+		playlists_text(&list, "!", l),
+		playlists_text(&many, "!", l),
+		login_code_text("123456", "Arthur", l),
+		youtube_blocked_notice(true, l).into(),
+		youtube_blocked_notice(false, l).into(),
+		lyrics_message(Err("not found".into()), l),
+		lyrics_message(Ok(crate::lyrics::Lyrics { artist: "A".into(), title: "B".into(), text: None, synced: None }), l),
+	];
+	for mode in [LoopMode::Off, LoopMode::Track, LoopMode::Queue] {
+		texts.push(loop_set(mode, l).into());
+	}
+	for t in &texts {
+		assert_english(t);
+	}
+	assert_eq!(msg_nothing_playing(l), "Nothing is playing.");
 }
 
 #[test]

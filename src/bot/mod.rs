@@ -101,6 +101,13 @@ pub enum Internal {
 	Shutdown,
 }
 
+/// Command sent to TeamSpeak whose failure is reported in the chat once the server answers.
+#[derive(Debug, Clone, Copy)]
+enum PendingCmd {
+	/// `!join`: the bot moves to the channel of whoever asked.
+	Move,
+}
+
 enum SessionEnd {
 	Shutdown,
 	Lost(String),
@@ -125,7 +132,7 @@ pub struct Bot {
 	/// Link resolutions in progress (to enforce the maximum queue size).
 	pending: usize,
 	/// Commands awaiting the server's answer (to report errors).
-	pending_cmds: HashMap<MessageHandle, (ReplyTo, &'static str)>,
+	pending_cmds: HashMap<MessageHandle, (ReplyTo, PendingCmd)>,
 	warned_mute: bool,
 	/// Messages waiting to be sent (spaced out so as not to trigger the anti-flood protection).
 	outbox: VecDeque<Outgoing>,
@@ -163,8 +170,8 @@ pub struct Bot {
 	dashboard_hash: Option<Arc<RwLock<String>>>,
 	/// Last "heavy" command of each user (anti-flood).
 	cooldowns: HashMap<ClientId, Instant>,
-	/// Last !stats summary (shared computation, valid for one minute).
-	stats_cache: Arc<std::sync::Mutex<Option<(Instant, String)>>>,
+	/// Last !stats summary (shared computation, valid for one minute), with its language.
+	stats_cache: Arc<std::sync::Mutex<Option<(Instant, Lang, String)>>>,
 	stats_busy: Arc<std::sync::atomic::AtomicBool>,
 	/// Nobody (apart from the bot) in its channel.
 	alone: bool,
@@ -223,7 +230,7 @@ impl Bot {
 		let http = reqwest::Client::builder()
 			.timeout(Duration::from_secs(20))
 			.build()
-			.map_err(|e| anyhow!("client HTTP : {}", crate::text::error_chain(&e)))?;
+			.map_err(|e| anyhow!("HTTP client: {}", crate::text::error_chain(&e)))?;
 		Ok(Self {
 			cfg_handle: Arc::new(RwLock::new(cfg.clone())),
 			cfg,
@@ -637,11 +644,11 @@ impl Bot {
 						} else if !self.warned_mute && self.away_changed.elapsed() > Duration::from_secs(3) {
 							self.warned_mute = true;
 							tracing::warn!("The bot cannot speak in this channel (insufficient talk power?)");
-							self.say(
-								&mut con,
-								ReplyTo::Channel,
-								"[color=red]Je n'ai pas le droit de parler ici[/color] (pouvoir de parole insuffisant).",
+							let msg = tr!(self.lang(),
+								en: "[color=red]I am not allowed to talk here[/color] (not enough talk power).",
+								fr: "[color=red]Je n'ai pas le droit de parler ici[/color] (pouvoir de parole insuffisant).",
 							);
+							self.say(&mut con, ReplyTo::Channel, msg);
 						}
 					}
 					if tick_count.is_multiple_of(5) {
@@ -673,7 +680,10 @@ impl Bot {
 							});
 						} else if let Some((reply, what)) = self.pending_cmds.remove(&handle) {
 							if let Err(e) = result {
-								self.say(&mut con, reply, &format!("[color=red]{} impossible :[/color] {}", what, e));
+								let msg = match what {
+									PendingCmd::Move => move_failed(e, self.lang()),
+								};
+								self.say(&mut con, reply, &msg);
 							}
 						}
 					}
@@ -697,7 +707,9 @@ impl Bot {
 					self.flush_outbox(&mut con);
 					self.player.stop();
 					self.flush_history();
-					let bye = DisconnectOptions::new().reason(Reason::Clientdisconnect).message("Au revoir !");
+					let bye = DisconnectOptions::new()
+						.reason(Reason::Clientdisconnect)
+						.message(tr!(self.lang(), en: "Goodbye!", fr: "Au revoir !"));
 					leave(&mut con, bye, Duration::from_secs(3)).await;
 					return Ok(SessionEnd::Shutdown);
 				}
@@ -709,7 +721,9 @@ impl Bot {
 					let _ = tx.send(r);
 					self.publish(Some(&con));
 					if std::mem::take(&mut self.reconnect_requested) {
-						let bye = DisconnectOptions::new().reason(Reason::Clientdisconnect).message("Changement de réglages");
+						let bye = DisconnectOptions::new()
+							.reason(Reason::Clientdisconnect)
+							.message(tr!(self.lang(), en: "Settings changed", fr: "Changement de réglages"));
 						leave(&mut con, bye, Duration::from_secs(3)).await;
 						return Ok(SessionEnd::Reconfigure);
 					}
@@ -722,20 +736,7 @@ impl Bot {
 					self.on_blind_prepared(Some(&mut con), game, slot, result)
 				}
 				Ev::Internal(Internal::Lyrics { to, query, result }) => {
-					let msg = match result {
-						Err(e) => format!("[color=red]Paroles :[/color] {}", e),
-						Ok(l) => {
-							let name = escape(&format!("{} - {}", l.artist, l.title));
-							match l.text {
-								None => format!("« {} » est un morceau instrumental.", name),
-								Some(text) => format!(
-									"[b]Paroles — {}[/b]\n\n{}\n\n(source : lrclib.net)",
-									name,
-									crate::text::truncate(&escape(&text), 8000)
-								),
-							}
-						}
-					};
+					let msg = lyrics_message(result, self.lang());
 					tracing::info!("Lyrics sent for \"{}\"", query);
 					self.say(&mut con, to, &msg);
 				}
@@ -743,7 +744,8 @@ impl Bot {
 					self.pending = self.pending.saturating_sub(1);
 					match result {
 						Err(e) => {
-							self.say(&mut con, reply, &format!("[color=red]Erreur :[/color] {}", e));
+							let msg = request_failed(&e, self.lang());
+							self.say(&mut con, reply, &msg);
 						}
 						Ok(res) => match self.add_tracks(res, &requester, notify, front, self.lang()) {
 							Some(msg) => {
@@ -763,6 +765,30 @@ impl Bot {
 
 			self.flush_announcements(&mut con);
 			self.flush_outbox(&mut con);
+		}
+	}
+}
+
+/// Reply to `!lyrics` (sent privately): the lyrics, an instrumental notice or the reason of the
+/// failure (already in `l`).
+fn lyrics_message(result: Result<crate::lyrics::Lyrics, String>, l: Lang) -> String {
+	match result {
+		Err(e) => tr!(l, en: format!("[color=red]Lyrics:[/color] {}", e), fr: format!("[color=red]Paroles :[/color] {}", e)),
+		Ok(found) => {
+			let name = escape(&format!("{} - {}", found.artist, found.title));
+			match found.text {
+				None => tr!(l,
+					en: format!("\"{}\" is an instrumental track.", name),
+					fr: format!("« {} » est un morceau instrumental.", name),
+				),
+				Some(text) => {
+					let text = crate::text::truncate(&escape(&text), 8000);
+					tr!(l,
+						en: format!("[b]Lyrics — {}[/b]\n\n{}\n\n(source: lrclib.net)", name, text),
+						fr: format!("[b]Paroles — {}[/b]\n\n{}\n\n(source : lrclib.net)", name, text),
+					)
+				}
+			}
 		}
 	}
 }

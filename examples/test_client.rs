@@ -215,7 +215,8 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Opts, String> {
 /// Dashboard login code contained in a private message from the bot.
 fn login_code(text: &str) -> Option<String> {
 	static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-	let re = RE.get_or_init(|| Regex::new(r"Code de connexion au tableau de bord : (\d{6})").unwrap());
+	// The bot writes in its language (English or French).
+	let re = RE.get_or_init(|| Regex::new(r"(?:Code de connexion au tableau de bord : |Dashboard login code: )(\d{6})").unwrap());
 	re.captures(text).map(|c| c[1].to_string())
 }
 
@@ -818,6 +819,8 @@ mod tests {
 		assert_eq!(login_code(msg).as_deref(), Some("048291"));
 		assert_eq!(login_code("Code de connexion au tableau de bord : 12345"), None);
 		assert_eq!(login_code("Ajouté à la file."), None);
+		assert_eq!(login_code("[b]Dashboard login code: 731904[/b]\nValid for 5 minutes.").as_deref(), Some("731904"));
+		assert_eq!(login_code("Dashboard login code: 1234"), None);
 	}
 
 	#[test]

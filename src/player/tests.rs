@@ -17,9 +17,12 @@ fn playing(p: &mut Player, by: &str) {
 	p.stream = Some(Stream::new(1, 1, rx, tokio::spawn(async {})));
 }
 
+/// Player speaking French (the texts asserted below); see `english_texts` for English.
 fn new_player() -> Player {
 	let (tx, _rx) = mpsc::unbounded_channel();
-	Player::new(AudioConfig::default(), ToolsConfig::default(), tx).unwrap()
+	let mut p = Player::new(AudioConfig::default(), ToolsConfig::default(), tx).unwrap();
+	p.set_lang(Lang::Fr);
+	p
 }
 
 fn info(title: &str, duration: Option<u64>) -> TrackInfo {
@@ -641,5 +644,85 @@ async fn failure_notifies_requester() {
 	match p.announcements.pop() {
 		Some(Announcement::Error { notify: Some(n), .. }) => assert_eq!((n.clid, n.uid), (who.clid, who.uid)),
 		other => panic!("annonce inattendue : {:?}", other),
+	}
+}
+
+/// `!queue` and the announcements: French unchanged, English with real plurals.
+#[tokio::test]
+async fn queue_text_in_both_languages() {
+	let mut p = new_player();
+	assert_eq!(p.queue_text(15), "Rien en cours de lecture.\nLa file d'attente est vide.");
+	p.set_lang(Lang::En);
+	assert_eq!(p.queue_text(15), "Nothing is playing.\nThe queue is empty.");
+
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	queued(&mut p, "Un");
+	p.set_loop(LoopMode::Track);
+	assert_eq!(
+		p.queue_text(15),
+		"[b]▶ En cours :[/b] Titre (3:20) — demandé par Arthur\n[b]File d'attente :[/b] 1 titre(s), 3:00\n1. Un \
+		 (3:00)\n\n🔂 Répétition du titre activée."
+	);
+	p.set_lang(Lang::En);
+	assert_eq!(
+		p.queue_text(15),
+		"[b]▶ Playing:[/b] Titre (3:20) — requested by Arthur\n[b]Queue:[/b] 1 track, 3:00\n1. Un (3:00)\n\n🔂 \
+		 Repeat track on."
+	);
+	queued(&mut p, "Deux");
+	queued(&mut p, "Trois");
+	p.paused = true;
+	p.set_loop(LoopMode::Queue);
+	let en = p.queue_text(2);
+	assert!(en.starts_with("[b]⏸ Paused:[/b]"), "{}", en);
+	assert!(en.contains("[b]Queue:[/b] 3 tracks, 9:00\n") && en.contains("… and 1 more.\n🔁 Repeat queue on."), "{}", en);
+	p.set_lang(Lang::Fr);
+	let fr = p.queue_text(2);
+	assert!(fr.starts_with("[b]⏸ En pause :[/b]"), "{}", fr);
+	assert!(fr.contains("[b]File d'attente :[/b] 3 titre(s), 9:00\n"), "{}", fr);
+	assert!(fr.contains("… et 1 autre(s).\n🔁 Répétition de la file activée."), "{}", fr);
+}
+
+#[tokio::test]
+async fn announcements_follow_the_bot_language() {
+	let mut p = new_player();
+	p.set_lang(Lang::En);
+	queued(&mut p, "Un");
+	p.start_next();
+	assert_eq!(now_playing(&p), ["[b]▶ Now playing:[/b] Un (3:00)"]);
+
+	let mut p = new_player();
+	p.set_lang(Lang::En);
+	playing(&mut p, "Arthur");
+	p.stream.as_mut().unwrap().frames_played = 125 * 50;
+	p.begin_blind();
+	p.end_blind();
+	let np = now_playing(&p);
+	assert!(np[0].starts_with("[b]▶ Resuming:[/b] Titre") && np[0].ends_with("(at 2:05)"), "{}", np[0]);
+
+	assert_eq!(could_not_play("[x]", "boom", Lang::Fr), "[color=red]Impossible de lire[/color] « (x) » : boom");
+	assert_eq!(could_not_play("[x]", "boom", Lang::En), "[color=red]Could not play[/color] \"(x)\": boom");
+	assert_eq!(
+		too_many_failures(3, Lang::Fr),
+		"[color=red]5 échecs de lecture d'affilée : lecture arrêtée[/color] (3 titre(s) retiré(s) de la file). YouTube \
+		 bloque peut-être le serveur : voir « YouTube refuse ce serveur » dans le README."
+	);
+	assert!(too_many_failures(1, Lang::En).contains("(1 track removed from the queue)"));
+	assert_eq!(state_label(false, Lang::Fr), "▶ En cours");
+	assert_eq!(state_label(true, Lang::Fr), "⏸ En pause");
+}
+
+/// English player texts contain no French.
+#[test]
+fn english_texts() {
+	use crate::i18n::tests::assert_english;
+	for t in [
+		could_not_play("Song", "no sound received.", Lang::En),
+		too_many_failures(4, Lang::En),
+		state_label(false, Lang::En).to_string(),
+		state_label(true, Lang::En).to_string(),
+	] {
+		assert_english(&t);
 	}
 }

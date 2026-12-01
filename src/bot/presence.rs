@@ -30,7 +30,11 @@ impl Listening {
 
 impl Bot {
 	pub(super) fn set_away(&mut self, con: &mut Connection, away: bool) {
-		let msg = format!("Inactif — {}play pour me réveiller", self.cfg.bot.command_prefix);
+		let p = &self.cfg.bot.command_prefix;
+		let msg = tr!(self.lang(),
+			en: format!("Idle — {}play to wake me up", p),
+			fr: format!("Inactif — {}play pour me réveiller", p),
+		);
 		let cmd = match con.get_state() {
 			Ok(state) => state.client_update().set_away(if away { Some(msg.as_str()) } else { None }),
 			Err(_) => return,

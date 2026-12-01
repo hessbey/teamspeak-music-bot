@@ -25,6 +25,29 @@ const MAX_OUTBOX_PER_TARGET: usize = 12;
 pub(super) const MESSAGE_BURST: f32 = 4.0;
 const MESSAGE_INTERVAL: f32 = 1.2;
 
+/// Chat notice when YouTube starts rejecting the server (bot detection), with or without the
+/// SoundCloud fallback.
+pub(super) fn youtube_blocked_notice(soundcloud_fallback: bool, l: Lang) -> &'static str {
+	match (soundcloud_fallback, l) {
+		(true, Lang::En) => {
+			"[color=orange]YouTube is rejecting this server[/color] (bot detection): for the next 30 minutes, \
+			 tracks are searched and played through SoundCloud."
+		}
+		(true, Lang::Fr) => {
+			"[color=orange]YouTube refuse ce serveur[/color] (détection de bot) : pendant les 30 prochaines \
+			 minutes, les titres sont cherchés et joués via SoundCloud."
+		}
+		(false, Lang::En) => {
+			"[color=orange]YouTube is rejecting this server's IP address[/color] (bot detection). Fix: send \
+			 YouTube traffic through a home connection (tools.proxy option, see the README)."
+		}
+		(false, Lang::Fr) => {
+			"[color=orange]YouTube refuse l'adresse IP de ce serveur[/color] (détection de bot). Solution : \
+			 faire passer YouTube par une connexion « maison » (option tools.proxy, voir le README)."
+		}
+	}
+}
+
 impl Bot {
 	pub(super) fn log_channel(&mut self, con: &Connection) {
 		let Ok(state) = con.get_state() else { return };
@@ -45,13 +68,7 @@ impl Bot {
 	pub(super) fn flush_announcements(&mut self, con: &mut Connection) {
 		self.flush_history();
 		if resolve::take_block_announcement() {
-			let msg = if self.cfg.tools.soundcloud_fallback {
-				"[color=orange]YouTube refuse ce serveur[/color] (détection de bot) : pendant les 30 prochaines \
-				 minutes, les titres sont cherchés et joués via SoundCloud."
-			} else {
-				"[color=orange]YouTube refuse l'adresse IP de ce serveur[/color] (détection de bot). Solution : \
-				 faire passer YouTube par une connexion « maison » (option tools.proxy, voir le README)."
-			};
+			let msg = youtube_blocked_notice(self.cfg.tools.soundcloud_fallback, self.lang());
 			if self.cfg.bot.public_messages {
 				self.say(con, ReplyTo::Channel, msg);
 			} else if let Some(n) = self.player.current.as_ref().and_then(|t| t.notify.clone()) {

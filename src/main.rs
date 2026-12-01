@@ -73,7 +73,7 @@ async fn main() -> Result<()> {
 		Err(e) => {
 			// Are config.toml (or the environment variables) valid on their own?
 			if let Err(e2) = config::Config::compose(&base, &settings::Settings::default()) {
-				anyhow::bail!("Configuration invalide (config.toml ou variables d'environnement) : {:#}", e2);
+				anyhow::bail!("Invalid configuration (config.toml or environment variables): {:#}", e2);
 			}
 			let kept = settings::set_aside(&settings_path);
 			tracing::error!(
@@ -99,7 +99,7 @@ async fn main() -> Result<()> {
 					..Default::default()
 				};
 			}
-			config::Config::compose(&base, &layer).context("config.toml invalide")?
+			config::Config::compose(&base, &layer).context("invalid config.toml")?
 		}
 	};
 	// Only keep in settings.json what differs from config.toml.

@@ -220,7 +220,7 @@ impl MuteWatch {
 			match p.confirmed {
 				None if now.duration_since(p.at) >= TIMEOUT => {
 					self.pending = None;
-					self.failed(now, "le serveur TeamSpeak ne répond pas aux demandes d'informations de connexion");
+					self.failed(now, "the TeamSpeak server does not answer connection info requests");
 				}
 				// Never read (should not happen): move on.
 				Some((_, _, at)) if now.duration_since(at) >= TIMEOUT => self.pending = None,
@@ -283,16 +283,13 @@ impl MuteWatch {
 				self.pending = None;
 				if r.permission || r.missing.is_some() {
 					let what = match r.missing {
-						Some(id) => format!("{}, permission manquante n° {}", r.error, id),
+						Some(id) => format!("{}, missing permission {}", r.error, id),
 						None => r.error,
 					};
-					self.disable(
-						now,
-						&format!("le serveur TeamSpeak refuse au bot les informations de connexion des clients ({})", what),
-					);
+					self.disable(now, &format!("the TeamSpeak server denies the bot the connection info of clients ({})", what));
 				} else if !r.gone {
 					tracing::debug!("Connection info refused: {}", r.error);
-					self.failed(now, "le serveur TeamSpeak refuse les demandes d'informations de connexion");
+					self.failed(now, "the TeamSpeak server rejects connection info requests");
 				}
 			}
 		}
@@ -320,7 +317,7 @@ impl MuteWatch {
 					f.sample = None;
 					f.verdict = Reception::Unknown;
 				}
-				self.failed(now, "le serveur TeamSpeak ne donne pas au bot le nombre de paquets de voix reçus par chacun");
+				self.failed(now, "the TeamSpeak server does not give the bot the number of voice packets each client received");
 			}
 			Reading::Data(Some(received), stamp) => {
 				self.failures = 0;
@@ -346,7 +343,7 @@ impl MuteWatch {
 		}
 	}
 
-	/// Message to write to the log (only once since the bot started).
+	/// Message to write to the log (only once since the bot started), in English like every log.
 	pub fn take_warning(&mut self) -> Option<String> {
 		self.warning.take()
 	}
@@ -367,10 +364,10 @@ impl MuteWatch {
 		if !self.warned {
 			self.warned = true;
 			self.warning = Some(format!(
-				"Sourdine du bot pour une seule personne non détectée : {}. Ce temps compte donc comme écoute dans les \
-				 statistiques. Pour la détecter, le groupe serveur du bot doit avoir le droit de voir les informations \
-				 de connexion des clients (commande getconnectioninfo, permise aux invités par défaut) : lui donner la \
-				 permission TeamSpeak indiquée par le serveur. Nouvel essai toutes les {} min.",
+				"Cannot detect when a single person mutes the bot: {}. That time therefore counts as listening in \
+				 the statistics. To detect it, the bot's server group must be allowed to see the connection info of \
+				 clients (getconnectioninfo command, allowed for guests by default): give it the TeamSpeak permission \
+				 named by the server. Next attempt every {} min.",
 				why,
 				RETRY_AFTER.as_secs() / 60
 			));
@@ -670,7 +667,7 @@ mod tests {
 		w.confirmed(handle(1), Err(refusal("insufficient client permissions", true)), t0);
 		assert!(w.counts(a), "refusal: everyone counts");
 		let msg = w.take_warning().unwrap();
-		assert!(msg.contains("permission manquante n° 4352") && msg.contains("getconnectioninfo"), "{}", msg);
+		assert!(msg.contains("missing permission 4352") && msg.contains("getconnectioninfo"), "{}", msg);
 		assert_eq!(w.take_warning(), None);
 		// No more requests before the next attempt.
 		play(&mut w);

@@ -826,10 +826,8 @@ impl Player {
 					self.preload_failed = self.preload.take().map(|p| p.track_id);
 				} else {
 					tracing::warn!("Could not play \"{}\": {}", title, reason);
-					self.announcements.push(Announcement::Error {
-						msg: format!("[color=red]Impossible de lire[/color] « {} » : {}", escape(&title), reason),
-						notify,
-					});
+					let msg = could_not_play(&title, &reason, self.lang);
+					self.announcements.push(Announcement::Error { msg, notify });
 				}
 			}
 		}
@@ -849,14 +847,8 @@ impl Player {
 				self.failures = 0;
 				let n = self.queue.len();
 				self.stop();
-				self.announcements.push(Announcement::Error {
-					msg: format!(
-						"[color=red]{} échecs de lecture d'affilée : lecture arrêtée[/color] ({} titre(s) retiré(s) de \
-						 la file). YouTube bloque peut-être le serveur : voir « YouTube refuse ce serveur » dans le README.",
-						MAX_FAILURES, n
-					),
-					notify: None,
-				});
+				let msg = too_many_failures(n, self.lang);
+				self.announcements.push(Announcement::Error { msg, notify: None });
 				return;
 			}
 		} else {
@@ -886,7 +878,9 @@ impl Player {
 		if self.preload_failed == Some(next.id) {
 			self.preload_failed = None;
 		}
-		self.announcements.push(Announcement::NowPlaying(format!("[b]▶ Lecture :[/b] {}", next.display())));
+		let title = next.display();
+		let msg = tr!(self.lang, en: format!("[b]▶ Now playing:[/b] {}", title), fr: format!("[b]▶ Lecture :[/b] {}", title));
+		self.announcements.push(Announcement::NowPlaying(msg));
 		self.current = Some(next);
 		self.current_started = crate::library::now();
 		self.heard.clear();
@@ -1019,7 +1013,8 @@ impl Player {
 		let Interrupted { track, resume_at, frames_played, resolved_url, live } = interrupted;
 		let start = resume_start(live, resume_at);
 		let mut stream = self.spawn_from(&track, start, resolved_url);
-		let mut msg = format!("[b]▶ Reprise :[/b] {}", track.display());
+		let title = track.display();
+		let mut msg = tr!(self.lang, en: format!("[b]▶ Resuming:[/b] {}", title), fr: format!("[b]▶ Reprise :[/b] {}", title));
 		if live {
 			// Live stream: restarted at the present, the time already listened stays counted.
 			stream.frames_played = frames_played;
@@ -1036,7 +1031,8 @@ impl Player {
 		} else {
 			stream.frames_played = start * FRAMES_PER_SEC;
 			stream.start_frames = stream.frames_played;
-			msg.push_str(&format!(" (à {})", fmt_duration(start)));
+			let at = fmt_duration(start);
+			msg.push_str(&tr!(self.lang, en: format!(" (at {})", at), fr: format!(" (à {})", at)));
 		}
 		self.announcements.push(Announcement::NowPlaying(msg));
 		self.current = Some(track);
@@ -1103,7 +1099,8 @@ impl Player {
 		let task = tokio::spawn(async move {
 			let opts =
 				PlayOpts { cut: Some(Cut::Excerpt { start, secs }), info_json, quiet: true, ready: Some((id, ready_frames)) };
-			let label = format!("extrait {}", slot);
+			// Only shown in the logs (an excerpt is never announced: it would reveal the title).
+			let label = format!("excerpt {}", slot);
 			let notice = match play_url(&url, &label, &tools, normalize, &tx, &opts, &notice_tx, lang).await {
 				Ok(frames) if frames >= min_frames => {
 					if frames < ready_frames {
@@ -1114,7 +1111,7 @@ impl Player {
 				Ok(frames) => Notice::DecoderFailed {
 					stream_id: id,
 					title: label,
-					reason: format!("extrait trop court ({} trames)", frames),
+					reason: format!("excerpt too short ({} frames)", frames),
 					notify: None,
 				},
 				Err(reason) => Notice::DecoderFailed { stream_id: id, title: label, reason, notify: None },
@@ -1165,34 +1162,88 @@ impl Player {
 		active.map(|e| &e.stream).or(self.fading.as_ref().map(|f| &f.stream)).map(Stream::position_ms)
 	}
 
+	/// Reply to `!queue`, in the bot language: current track, then at most `max_lines` queued
+	/// tracks and the repeat mode.
 	pub fn queue_text(&self, max_lines: usize) -> String {
+		let l = self.lang;
 		let mut out = String::new();
 		match &self.current {
 			Some(t) => {
-				let state = if self.paused { "⏸ En pause" } else { "▶ En cours" };
-				out.push_str(&format!("[b]{} :[/b] {} — demandé par {}\n", state, t.display(), escape(&t.requested_by)));
+				let state = state_label(self.paused, l);
+				let (title, by) = (t.display(), escape(&t.requested_by));
+				out.push_str(&tr!(l,
+					en: format!("[b]{}:[/b] {} — requested by {}\n", state, title, by),
+					fr: format!("[b]{} :[/b] {} — demandé par {}\n", state, title, by),
+				));
 			}
-			None => out.push_str("Rien en cours de lecture.\n"),
+			None => out.push_str(tr!(l, en: "Nothing is playing.\n", fr: "Rien en cours de lecture.\n")),
 		}
 		if self.queue.is_empty() {
-			out.push_str("La file d'attente est vide.");
+			out.push_str(tr!(l, en: "The queue is empty.", fr: "La file d'attente est vide."));
 		} else {
 			let total: u64 = self.queue.iter().filter_map(|t| t.info.duration).sum();
 			let total = if total > 0 { format!(", {}", fmt_duration(total)) } else { String::new() };
-			out.push_str(&format!("[b]File d'attente :[/b] {} titre(s){}\n", self.queue.len(), total));
+			let n = self.queue.len();
+			out.push_str(&tr!(l,
+				en: format!("[b]Queue:[/b] {} {}{}\n", n, l.plural(n as u64, "track", "tracks"), total),
+				fr: format!("[b]File d'attente :[/b] {} titre(s){}\n", n, total),
+			));
 			for (i, t) in self.queue.iter().take(max_lines).enumerate() {
 				out.push_str(&format!("{}. {}\n", i + 1, t.display()));
 			}
-			if self.queue.len() > max_lines {
-				out.push_str(&format!("… et {} autre(s).", self.queue.len() - max_lines));
+			if n > max_lines {
+				out.push_str(&tr!(l,
+					en: format!("… and {} more.", n - max_lines),
+					fr: format!("… et {} autre(s).", n - max_lines),
+				));
 			}
 		}
-		match self.loop_mode {
-			LoopMode::Off => {}
-			LoopMode::Track => out.push_str("\n🔂 Répétition du titre activée."),
-			LoopMode::Queue => out.push_str("\n🔁 Répétition de la file activée."),
+		match (self.loop_mode, l) {
+			(LoopMode::Off, _) => {}
+			(LoopMode::Track, Lang::En) => out.push_str("\n🔂 Repeat track on."),
+			(LoopMode::Track, Lang::Fr) => out.push_str("\n🔂 Répétition du titre activée."),
+			(LoopMode::Queue, Lang::En) => out.push_str("\n🔁 Repeat queue on."),
+			(LoopMode::Queue, Lang::Fr) => out.push_str("\n🔁 Répétition de la file activée."),
 		}
 		out.trim_end().to_string()
+	}
+}
+
+/// A track could not be played (`reason`: already in `l`).
+fn could_not_play(title: &str, reason: &str, l: Lang) -> String {
+	let title = escape(title);
+	tr!(l,
+		en: format!("[color=red]Could not play[/color] \"{}\": {}", title, reason),
+		fr: format!("[color=red]Impossible de lire[/color] « {} » : {}", title, reason),
+	)
+}
+
+/// Playback stopped after `MAX_FAILURES` failures in a row (`removed`: tracks dropped from the
+/// queue).
+fn too_many_failures(removed: usize, l: Lang) -> String {
+	tr!(l,
+		en: format!(
+			"[color=red]{} playback failures in a row: playback stopped[/color] ({} {} removed from the queue). \
+			 YouTube may be blocking the server: see \"YouTube blocks the bot\" in the documentation.",
+			MAX_FAILURES,
+			removed,
+			l.plural(removed as u64, "track", "tracks")
+		),
+		fr: format!(
+			"[color=red]{} échecs de lecture d'affilée : lecture arrêtée[/color] ({} titre(s) retiré(s) de \
+			 la file). YouTube bloque peut-être le serveur : voir « YouTube refuse ce serveur » dans le README.",
+			MAX_FAILURES, removed
+		),
+	)
+}
+
+/// Playback state shown before the current track: "▶ Playing" or "⏸ Paused".
+pub fn state_label(paused: bool, l: Lang) -> &'static str {
+	match (paused, l) {
+		(false, Lang::En) => "▶ Playing",
+		(false, Lang::Fr) => "▶ En cours",
+		(true, Lang::En) => "⏸ Paused",
+		(true, Lang::Fr) => "⏸ En pause",
 	}
 }
 

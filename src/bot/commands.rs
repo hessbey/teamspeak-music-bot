@@ -22,7 +22,7 @@ pub(super) const CMD_VOLUME: &[&str] = &["volume", "vol", "v"];
 pub(super) const CMD_JOIN: &[&str] = &["join", "viens", "come", "summon"];
 pub(super) const CMD_IMPORT: &[&str] = &["import", "importer"];
 /// Dashboard login code (private message only).
-pub(super) const CMD_LOGIN: &[&str] = &["connexion", "login", "code"];
+pub(super) const CMD_LOGIN: &[&str] = &["login", "connexion", "code"];
 // Read-only: does not change what the others hear.
 pub(super) const CMD_NP: &[&str] = &["np", "now", "nowplaying", "encours", "song"];
 pub(super) const CMD_QUEUE: &[&str] = &["queue", "q", "list", "liste", "file"];
@@ -64,12 +64,106 @@ pub fn channel_rule_applies(cmd: &str, args: &str) -> bool {
 }
 
 /// Refusal of a music command typed outside the bot's channel (`channel`: name of the bot's channel).
-pub(super) fn channel_refusal(channel: &str, is_admin: bool, prefix: &str) -> String {
-	let head = format!("[color=red]Tu dois être dans mon canal « {} » pour contrôler la musique.[/color]", escape(channel));
-	if is_admin {
-		format!("{} Tape {}join pour me faire venir dans le tien.", head, prefix)
-	} else {
-		format!("{} Rejoins-le dans TeamSpeak.", head)
+pub(super) fn channel_refusal(channel: &str, is_admin: bool, prefix: &str, l: Lang) -> String {
+	let head = tr!(l,
+		en: format!("[color=red]You must be in my channel \"{}\" to control the music.[/color]", escape(channel)),
+		fr: format!("[color=red]Tu dois être dans mon canal « {} » pour contrôler la musique.[/color]", escape(channel)),
+	);
+	match (is_admin, l) {
+		(true, Lang::En) => format!("{} Type {}join to bring me to yours.", head, prefix),
+		(true, Lang::Fr) => format!("{} Tape {}join pour me faire venir dans le tien.", head, prefix),
+		(false, Lang::En) => format!("{} Join it in TeamSpeak.", head),
+		(false, Lang::Fr) => format!("{} Rejoins-le dans TeamSpeak.", head),
+	}
+}
+
+/// "Nothing is playing." (chat replies).
+pub(super) fn msg_nothing_playing(l: Lang) -> &'static str {
+	tr!(l, en: "Nothing is playing.", fr: "Rien en cours de lecture.")
+}
+
+/// Playback resumed by `!resume` (or `!play` without an argument).
+pub(super) fn msg_resumed(l: Lang) -> &'static str {
+	tr!(l, en: "▶ Playback resumed.", fr: "▶ Lecture reprise.")
+}
+
+/// Refusal of a command reserved to the bot administrators.
+pub(super) fn msg_admin_command(l: Lang) -> &'static str {
+	tr!(l,
+		en: "[color=red]This command is reserved for the bot administrators.[/color]",
+		fr: "[color=red]Cette commande est réservée aux administrateurs du bot.[/color]",
+	)
+}
+
+/// The bot could not move to another channel (`e`: TeamSpeak's error).
+pub(super) fn move_failed(e: impl std::fmt::Display, l: Lang) -> String {
+	tr!(l,
+		en: format!("[color=red]Could not move:[/color] {}", e),
+		fr: format!("[color=red]Déplacement impossible :[/color] {}", e),
+	)
+}
+
+/// Failure of a track request (link resolution, full queue...): `e` is already in `l`.
+pub(super) fn request_failed(e: &str, l: Lang) -> String {
+	tr!(l, en: format!("[color=red]Error:[/color] {}", e), fr: format!("[color=red]Erreur :[/color] {}", e))
+}
+
+/// Reply to `!playlists`: the saved playlists (name, track count, source), at most 25.
+pub(super) fn playlists_text(list: &[crate::library::Summary], prefix: &str, l: Lang) -> String {
+	if list.is_empty() {
+		return tr!(l,
+			en: format!("No saved playlists. Import one with {}import <link> or from the dashboard.", prefix),
+			fr: format!(
+				"Aucune playlist enregistrée. Importe-en une avec {}import <lien> ou depuis le tableau de bord.",
+				prefix
+			),
+		);
+	}
+	let mut m = tr!(l,
+		en: format!("[b]Saved playlists[/b] ({}playlist <number> to play one):", prefix),
+		fr: format!("[b]Playlists enregistrées[/b] ({}playlist <numéro> pour la jouer) :", prefix),
+	);
+	for (i, p) in list.iter().take(25).enumerate() {
+		let name = escape(&p.name);
+		m.push_str(&tr!(l,
+			en: format!("\n{}. {} — {} {} ({})", i + 1, name, p.count, l.plural(p.count as u64, "track", "tracks"), p.source),
+			fr: format!("\n{}. {} — {} titre(s) ({})", i + 1, name, p.count, p.source),
+		));
+	}
+	if list.len() > 25 {
+		m.push_str(&tr!(l,
+			en: format!("\n… and {} more.", list.len() - 25),
+			fr: format!("\n… et {} autre(s).", list.len() - 25),
+		));
+	}
+	m
+}
+
+/// Reads the argument of `!loop`, in English or French. `None`: unknown word.
+pub(super) fn parse_loop_arg(arg: &str) -> Option<LoopMode> {
+	match arg.to_lowercase().as_str() {
+		"off" | "none" | "non" | "aucun" | "0" => Some(LoopMode::Off),
+		"track" | "titre" | "one" | "song" | "1" | "on" => Some(LoopMode::Track),
+		"queue" | "file" | "all" | "tout" | "playlist" => Some(LoopMode::Queue),
+		_ => None,
+	}
+}
+
+/// The last word of `!playlist <n> [shuffle]` asks for the tracks in random order (English or
+/// French word).
+pub(super) fn is_shuffle_flag(word: &str) -> bool {
+	["shuffle", "random", "melange", "mélange", "aleatoire", "aléatoire"].contains(&word.to_lowercase().as_str())
+}
+
+/// Confirmation of a repeat mode change.
+pub(super) fn loop_set(mode: LoopMode, l: Lang) -> &'static str {
+	match (mode, l) {
+		(LoopMode::Off, Lang::En) => "Repeat off.",
+		(LoopMode::Off, Lang::Fr) => "Répétition désactivée.",
+		(LoopMode::Track, Lang::En) => "🔂 Repeating the current track.",
+		(LoopMode::Track, Lang::Fr) => "🔂 Répétition du titre en cours.",
+		(LoopMode::Queue, Lang::En) => "🔁 Repeating the whole queue.",
+		(LoopMode::Queue, Lang::Fr) => "🔁 Répétition de toute la file.",
 	}
 }
 
@@ -171,7 +265,7 @@ impl Bot {
 		Some(msg)
 	}
 
-	/// `!connexion`: dashboard login code, by private message only.
+	/// `!login` (`!connexion`): dashboard login code, by private message only.
 	fn cmd_login(
 		&mut self,
 		con: &mut Connection,
@@ -182,28 +276,41 @@ impl Bot {
 		from_uid: Option<&str>,
 	) {
 		let p = self.cfg.bot.command_prefix.clone();
+		let l = self.lang();
 		if !private {
-			self.say(con, reply, &format!("Envoie-moi {}connexion en message privé.", p));
+			let msg = tr!(l,
+				en: format!("Send me {}login in a private message.", p),
+				fr: format!("Envoie-moi {}connexion en message privé.", p),
+			);
+			self.say(con, reply, &msg);
 			return;
 		}
 		let Some(uid) = from_uid else {
-			self.say(con, reply, "UID inconnu : impossible de créer un code de connexion.");
+			let msg = tr!(l,
+				en: "Unknown UID: cannot create a login code.",
+				fr: "UID inconnu : impossible de créer un code de connexion.",
+			);
+			self.say(con, reply, msg);
 			return;
 		};
 		let issued = self.login.lock().issue_ts(uid, from_name, Instant::now());
 		let msg = match issued {
 			Ok(code) => {
 				tracing::info!("Dashboard login code sent to \"{}\" ({}connexion)", from_name, p);
-				format!(
-					"[b]Code de connexion au tableau de bord : {}[/b]\n\
-					 Sur la page de connexion, choisis « J'ai reçu un code par !connexion », tape ton pseudo « {} » puis \
-					 ce code. Valable 5 minutes.",
-					code,
-					escape(from_name)
+				login_code_text(&code, from_name, l)
+			}
+			Err(TsRefusal::Wait(d)) => {
+				let wait = login::wait_text(d);
+				tr!(l,
+					en: format!("Wait {} before asking for a new code.", wait),
+					fr: format!("Attends {} avant de redemander un code.", wait),
 				)
 			}
-			Err(TsRefusal::Wait(d)) => format!("Attends {} avant de redemander un code.", login::wait_text(d)),
-			Err(TsRefusal::Busy) => "Trop de demandes en ce moment, réessaie dans quelques minutes.".to_string(),
+			Err(TsRefusal::Busy) => tr!(l,
+				en: "Too many requests right now, try again in a few minutes.",
+				fr: "Trop de demandes en ce moment, réessaie dans quelques minutes.",
+			)
+			.to_string(),
 		};
 		self.say_private(con, from.0, Some(uid), &msg);
 	}
@@ -234,7 +341,7 @@ impl Bot {
 			Ok(state) => bot_channel_name(state),
 			Err(_) => String::new(),
 		};
-		let msg = channel_refusal(&channel, is_admin, &self.cfg.bot.command_prefix);
+		let msg = channel_refusal(&channel, is_admin, &self.cfg.bot.command_prefix, self.lang());
 		self.say(con, reply, &msg);
 		true
 	}
@@ -294,8 +401,9 @@ impl Bot {
 		tracing::info!("Command from {}: {} {}", from_name, cmd, args);
 
 		let is_admin = self.is_admin(from_uid.as_deref());
+		let l = self.lang();
 		if is_cmd(ADMIN_CMDS, &cmd) && !is_admin {
-			self.say(con, reply, "[color=red]Cette commande est réservée aux administrateurs du bot.[/color]");
+			self.say(con, reply, msg_admin_command(l));
 			return;
 		}
 		// Blind test: music is controlled from the dashboard, and nothing may reveal the excerpt.
@@ -326,9 +434,13 @@ impl Bot {
 				if args.is_empty() {
 					if self.player.paused {
 						self.set_paused(false);
-						self.say(con, reply, "▶ Lecture reprise.");
+						self.say(con, reply, msg_resumed(l));
 					} else {
-						self.say(con, reply, &format!("Utilisation : {}play <lien YouTube/Spotify/… ou recherche>", prefix));
+						let msg = tr!(l,
+							en: format!("Usage: {}play <YouTube/Spotify/… link or search>", prefix),
+							fr: format!("Utilisation : {}play <lien YouTube/Spotify/… ou recherche>", prefix),
+						);
+						self.say(con, reply, &msg);
 					}
 				} else {
 					self.cmd_play(reply, from_name, notify, &args, false);
@@ -336,7 +448,11 @@ impl Bot {
 			}
 			c if CMD_PLAYNEXT.contains(&c) => {
 				if args.is_empty() {
-					self.say(con, reply, &format!("Utilisation : {}playnext <lien ou recherche>", prefix));
+					let msg = tr!(l,
+						en: format!("Usage: {}playnext <link or search>", prefix),
+						fr: format!("Utilisation : {}playnext <lien ou recherche>", prefix),
+					);
+					self.say(con, reply, &msg);
 				} else {
 					self.cmd_play(reply, from_name, notify, &args, true);
 				}
@@ -344,44 +460,61 @@ impl Bot {
 			c if CMD_SKIP.contains(&c) => {
 				let count = args.parse::<usize>().unwrap_or(1).max(1);
 				if self.player.is_idle() {
-					self.say(con, reply, "Rien à passer.");
+					self.say(con, reply, tr!(l, en: "Nothing to skip.", fr: "Rien à passer."));
 				} else if count > 1 && !is_admin {
 					// Skipping several tracks amounts to clearing the queue: reserved to administrators.
-					self.say(con, reply, "[color=red]Sauter plusieurs titres est réservé aux administrateurs du bot.[/color]");
+					let msg = tr!(l,
+						en: "[color=red]Skipping several tracks is reserved for the bot administrators.[/color]",
+						fr: "[color=red]Sauter plusieurs titres est réservé aux administrateurs du bot.[/color]",
+					);
+					self.say(con, reply, msg);
 				} else {
 					self.player.drop_next(count - 1);
 					if let Some(t) = self.player.skip(from_name) {
-						let msg = format!("⏭ Passé : {}", escape(&t.info.title));
+						let title = escape(&t.info.title);
+						let msg = tr!(l, en: format!("⏭ Skipped: {}", title), fr: format!("⏭ Passé : {}", title));
 						self.say(con, reply, &msg);
 						if self.player.is_idle() {
-							self.say(con, reply, "La file d'attente est terminée.");
+							self.say(con, reply, tr!(l, en: "End of the queue.", fr: "La file d'attente est terminée."));
 						}
 					}
 				}
 			}
 			c if CMD_PAUSE.contains(&c) => {
 				if self.player.is_idle() {
-					self.say(con, reply, "Rien en cours de lecture.");
+					self.say(con, reply, msg_nothing_playing(l));
 				} else {
 					self.set_paused(true);
-					self.say(con, reply, &format!("⏸ En pause. {}resume pour reprendre.", prefix));
+					let msg = tr!(l,
+						en: format!("⏸ Paused. {}resume to continue.", prefix),
+						fr: format!("⏸ En pause. {}resume pour reprendre.", prefix),
+					);
+					self.say(con, reply, &msg);
 				}
 			}
 			c if CMD_RESUME.contains(&c) => {
 				if self.player.paused {
 					self.set_paused(false);
-					self.say(con, reply, "▶ Lecture reprise.");
+					self.say(con, reply, msg_resumed(l));
 				} else {
-					self.say(con, reply, "La lecture n'est pas en pause.");
+					self.say(con, reply, tr!(l, en: "Playback is not paused.", fr: "La lecture n'est pas en pause."));
 				}
 			}
 			c if CMD_STOP.contains(&c) => {
 				self.player.stop();
-				self.say(con, reply, "⏹ Lecture arrêtée et file d'attente vidée.");
+				let msg = tr!(l,
+					en: "⏹ Playback stopped and queue cleared.",
+					fr: "⏹ Lecture arrêtée et file d'attente vidée.",
+				);
+				self.say(con, reply, msg);
 			}
 			c if CMD_CLEAR.contains(&c) => {
 				let n = self.player.clear_queue();
-				self.say(con, reply, &format!("File d'attente vidée ({} titre(s) retiré(s)).", n));
+				let msg = tr!(l,
+					en: format!("Queue cleared ({} {} removed).", n, l.plural(n as u64, "track", "tracks")),
+					fr: format!("File d'attente vidée ({} titre(s) retiré(s)).", n),
+				);
+				self.say(con, reply, &msg);
 			}
 			c if CMD_QUEUE.contains(&c) => {
 				let text = self.player.queue_text(15);
@@ -393,49 +526,53 @@ impl Bot {
 			}
 			c if CMD_SHUFFLE.contains(&c) => {
 				if self.player.queue.len() < 2 {
-					self.say(con, reply, "Pas assez de titres à mélanger.");
+					self.say(con, reply, tr!(l, en: "Not enough tracks to shuffle.", fr: "Pas assez de titres à mélanger."));
 				} else {
 					self.player.shuffle();
-					self.say(con, reply, "🔀 File d'attente mélangée.");
+					self.say(con, reply, tr!(l, en: "🔀 Queue shuffled.", fr: "🔀 File d'attente mélangée."));
 				}
 			}
 			c if CMD_REMOVE.contains(&c) => {
 				let msg = match args.parse::<usize>() {
 					Ok(pos) => match self.player.remove(pos) {
-						Some(t) => format!("Retiré : {}", escape(&t.info.title)),
-						None => "Numéro invalide (voir !queue).".to_string(),
+						Some(t) => {
+							let title = escape(&t.info.title);
+							tr!(l, en: format!("Removed: {}", title), fr: format!("Retiré : {}", title))
+						}
+						None => tr!(l, en: "Invalid number (see !queue).", fr: "Numéro invalide (voir !queue).").to_string(),
 					},
-					Err(_) => format!("Utilisation : {}remove <numéro dans la file>", prefix),
+					Err(_) => tr!(l,
+						en: format!("Usage: {}remove <position in the queue>", prefix),
+						fr: format!("Utilisation : {}remove <numéro dans la file>", prefix),
+					),
 				};
 				self.say(con, reply, &msg);
 			}
 			c if CMD_LOOP.contains(&c) => {
-				let mode = match args.to_lowercase().as_str() {
-					"" => match self.player.loop_mode {
+				let mode = if args.is_empty() {
+					match self.player.loop_mode {
 						LoopMode::Off => LoopMode::Track,
 						LoopMode::Track => LoopMode::Queue,
 						LoopMode::Queue => LoopMode::Off,
-					},
-					"off" | "non" | "aucun" | "0" => LoopMode::Off,
-					"track" | "titre" | "one" | "song" | "1" | "on" => LoopMode::Track,
-					"queue" | "file" | "all" | "tout" | "playlist" => LoopMode::Queue,
-					_ => {
-						self.say(con, reply, &format!("Utilisation : {}loop [off|titre|file]", prefix));
-						return;
 					}
+				} else if let Some(mode) = parse_loop_arg(&args) {
+					mode
+				} else {
+					let msg = tr!(l,
+						en: format!("Usage: {}loop [off|track|queue]", prefix),
+						fr: format!("Utilisation : {}loop [off|titre|file]", prefix),
+					);
+					self.say(con, reply, &msg);
+					return;
 				};
 				self.player.set_loop(mode);
-				let msg = match mode {
-					LoopMode::Off => "Répétition désactivée.",
-					LoopMode::Track => "🔂 Répétition du titre en cours.",
-					LoopMode::Queue => "🔁 Répétition de toute la file.",
-				};
-				self.say(con, reply, msg);
+				self.say(con, reply, loop_set(mode, l));
 			}
 			c if CMD_VOLUME.contains(&c) => {
 				if args.is_empty() {
 					let v = self.player.volume();
-					self.say(con, reply, &format!("🔊 Volume : {} %", v));
+					let msg = tr!(l, en: format!("🔊 Volume: {}%", v), fr: format!("🔊 Volume : {} %", v));
+					self.say(con, reply, &msg);
 				} else {
 					let cur = i32::from(self.player.volume());
 					let a = args.trim_end_matches('%').trim();
@@ -450,10 +587,15 @@ impl Bot {
 						Ok(v) => {
 							let v = self.player.set_volume(v.clamp(0, 100) as u8);
 							self.save_settings();
-							self.say(con, reply, &format!("🔊 Volume réglé à {} %", v));
+							let msg = tr!(l, en: format!("🔊 Volume set to {}%", v), fr: format!("🔊 Volume réglé à {} %", v));
+							self.say(con, reply, &msg);
 						}
 						Err(_) => {
-							let msg = format!("Utilisation : {}volume <0-{}> (ou +10 / -10)", prefix, self.player.max_volume());
+							let max = self.player.max_volume();
+							let msg = tr!(l,
+								en: format!("Usage: {}volume <0-{}> (or +10 / -10)", prefix, max),
+								fr: format!("Utilisation : {}volume <0-{}> (ou +10 / -10)", prefix, max),
+							);
 							self.say(con, reply, &msg);
 						}
 					}
@@ -462,39 +604,22 @@ impl Bot {
 			c if CMD_JOIN.contains(&c) => self.cmd_join(con, reply, from),
 			c if CMD_LYRICS.contains(&c) => self.cmd_lyrics(con, reply, from, from_name, &args),
 			c if CMD_PLAYLISTS.contains(&c) => {
-				let list = self.library.list();
-				let msg = if list.is_empty() {
-					format!(
-						"Aucune playlist enregistrée. Importe-en une avec {}import <lien> ou depuis le tableau de bord.",
-						prefix
-					)
-				} else {
-					let mut m = format!("[b]Playlists enregistrées[/b] ({}playlist <numéro> pour la jouer) :", prefix);
-					for (i, p) in list.iter().take(25).enumerate() {
-						m.push_str(&format!("\n{}. {} — {} titre(s) ({})", i + 1, escape(&p.name), p.count, p.source));
-					}
-					if list.len() > 25 {
-						m.push_str(&format!("\n… et {} autre(s).", list.len() - 25));
-					}
-					m
-				};
+				let msg = playlists_text(&self.library.list(), prefix, l);
 				self.say(con, reply, &msg);
 			}
 			c if CMD_PLAYLIST.contains(&c) => {
 				let mut words: Vec<&str> = args.split_whitespace().collect();
-				let shuffle = words.last().is_some_and(|w| {
-					["melange", "mélange", "shuffle", "aleatoire", "aléatoire"].contains(&w.to_lowercase().as_str())
-				});
+				let shuffle = words.last().is_some_and(|w| is_shuffle_flag(w));
 				if shuffle {
 					words.pop();
 				}
 				let query = words.join(" ");
 				if query.is_empty() {
-					self.say(
-						con,
-						reply,
-						&format!("Utilisation : {}playlist <numéro ou nom> [mélange] (liste : {}playlists)", prefix, prefix),
+					let msg = tr!(l,
+						en: format!("Usage: {}playlist <number or name> [shuffle] (list: {}playlists)", prefix, prefix),
+						fr: format!("Utilisation : {}playlist <numéro ou nom> [mélange] (liste : {}playlists)", prefix, prefix),
 					);
+					self.say(con, reply, &msg);
 				} else if let Some(p) = self.library.find(&query) {
 					let mut tracks = p.tracks.clone();
 					if shuffle {
@@ -502,15 +627,16 @@ impl Bot {
 						tracks.shuffle(&mut rand::rng());
 					}
 					let res = Resolved { tracks, collection: Some(p.name.clone()), truncated: false };
-					if let Some(msg) = self.add_tracks(res, from_name, notify, false, self.lang()) {
+					if let Some(msg) = self.add_tracks(res, from_name, notify, false, l) {
 						self.say(con, reply, &msg);
 					}
 				} else {
-					self.say(
-						con,
-						reply,
-						&format!("Aucune playlist ne correspond à « {} » ({}playlists pour la liste).", escape(&query), prefix),
+					let query = escape(&query);
+					let msg = tr!(l,
+						en: format!("No playlist matches \"{}\" ({}playlists for the list).", query, prefix),
+						fr: format!("Aucune playlist ne correspond à « {} » ({}playlists pour la liste).", query, prefix),
 					);
+					self.say(con, reply, &msg);
 				}
 			}
 			c if CMD_IMPORT.contains(&c) => {
@@ -524,23 +650,26 @@ impl Bot {
 				// one member import at a time.
 				let by = crate::library::Editor { uid: from_uid.clone(), name: from_name.to_string(), admin: is_admin };
 				if urls.is_empty() {
-					self.say(con, reply, &format!("Utilisation : {}import <lien de playlist> [autres liens…]", prefix));
+					let msg = tr!(l,
+						en: format!("Usage: {}import <playlist link> [more links…]", prefix),
+						fr: format!("Utilisation : {}import <lien de playlist> [autres liens…]", prefix),
+					);
+					self.say(con, reply, &msg);
 				} else if locked {
-					self.say(con, reply, blind::msg_import_locked(self.lang()));
-				} else if let Err(e) = crate::library::check_link_count(&by, urls.len(), self.lang()) {
+					self.say(con, reply, blind::msg_import_locked(l));
+				} else if let Err(e) = crate::library::check_link_count(&by, urls.len(), l) {
 					self.say(con, reply, &e);
 				} else {
-					match crate::library::import_guard(&self.library, &by, self.lang()) {
+					match crate::library::import_guard(&self.library, &by, l) {
 						Err(msg) => {
 							self.say(con, reply, msg);
 						}
 						Ok(ticket) => {
-							self.say(con, reply, "Import en cours…");
+							self.say(con, reply, tr!(l, en: "Importing…", fr: "Import en cours…"));
 							let cfg = self.cfg.clone();
 							let http = self.http.clone();
 							let lib = self.library.clone();
 							let tx = self.internal_tx.clone();
-							let l = self.lang();
 							tokio::spawn(async move {
 								let results = crate::library::import_urls(&urls, None, &cfg, &http, &lib, &by, l).await;
 								drop(ticket);
@@ -551,13 +680,15 @@ impl Bot {
 				}
 			}
 			c if CMD_STATS.contains(&c) => {
+				// The summary is written in the bot language: a cached one in another language (the
+				// language changed in the meantime) is computed again.
 				let cached = self
 					.stats_cache
 					.lock()
 					.unwrap()
 					.as_ref()
-					.filter(|(t, _)| t.elapsed() < Duration::from_secs(60))
-					.map(|(_, s)| s.clone());
+					.filter(|(t, cl, _)| t.elapsed() < Duration::from_secs(60) && *cl == l)
+					.map(|(_, _, s)| s.clone());
 				if let Some(text) = cached {
 					self.say(con, reply, &text);
 				} else if !self.stats_busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -566,15 +697,14 @@ impl Bot {
 					let cache = self.stats_cache.clone();
 					let busy = self.stats_busy.clone();
 					let prefix = prefix.to_string();
-					let l = self.lang();
 					tokio::spawn(async move {
 						let text = tokio::task::spawn_blocking(move || {
 							let v = crate::stats::compute(&history.load(), crate::library::now(), 30);
 							crate::stats::chat_summary(&v, &prefix, l)
 						})
 						.await
-						.unwrap_or_else(|_| "Statistiques indisponibles.".into());
-						*cache.lock().unwrap() = Some((Instant::now(), text.clone()));
+						.unwrap_or_else(|_| tr!(l, en: "Statistics unavailable.", fr: "Statistiques indisponibles.").into());
+						*cache.lock().unwrap() = Some((Instant::now(), l, text.clone()));
 						busy.store(false, std::sync::atomic::Ordering::SeqCst);
 						let _ = tx.send(Internal::Say { to: reply, text });
 					});
@@ -583,21 +713,31 @@ impl Bot {
 			c if CMD_LOGIN.contains(&c) => self.cmd_login(con, reply, private, from, from_name, from_uid.as_deref()),
 			c if CMD_UID.contains(&c) => {
 				let msg = match &from_uid {
-					Some(u) => format!(
-						"Ton identifiant TeamSpeak : [b]{}[/b] (à ajouter dans Réglages › Chat et commandes › Administrateurs du tableau de bord pour être administrateur du bot)",
-						u
+					Some(u) => tr!(l,
+						en: format!(
+							"Your TeamSpeak identifier: [b]{}[/b] (add it in Settings › Chat and commands › Dashboard administrators to become a bot administrator)",
+							u
+						),
+						fr: format!(
+							"Ton identifiant TeamSpeak : [b]{}[/b] (à ajouter dans Réglages › Chat et commandes › Administrateurs du tableau de bord pour être administrateur du bot)",
+							u
+						),
 					),
-					None => "UID inconnu.".to_string(),
+					None => tr!(l, en: "Unknown UID.", fr: "UID inconnu.").to_string(),
 				};
 				self.say(con, reply, &msg);
 			}
 			c if CMD_HELP.contains(&c) => {
-				let text = help_text(prefix);
+				let text = help_text(prefix, l);
 				self.say(con, reply, &text);
 			}
 			_ => {
 				if !private || !cmd.is_empty() {
-					self.say(con, reply, &format!("Commande inconnue. Tape {}aide pour la liste des commandes.", prefix));
+					let msg = tr!(l,
+						en: format!("Unknown command. Type {}help for the list of commands.", prefix),
+						fr: format!("Commande inconnue. Tape {}aide pour la liste des commandes.", prefix),
+					);
+					self.say(con, reply, &msg);
 				}
 			}
 		}
@@ -610,7 +750,7 @@ impl Bot {
 				requester: requester.into(),
 				notify,
 				front,
-				result: Err("la file d'attente est pleine.".into()),
+				result: Err(tr!(self.lang(), en: "the queue is full.", fr: "la file d'attente est pleine.").into()),
 			});
 			self.pending += 1;
 			return;
@@ -635,12 +775,20 @@ impl Bot {
 			(t.info.title.clone(), t.info.duration)
 		} else {
 			let p = self.cfg.bot.command_prefix.clone();
-			self.say(con, reply, &format!("Rien en cours de lecture. Utilisation : {}lyrics [artiste - titre]", p));
+			let msg = tr!(self.lang(),
+				en: format!("Nothing is playing. Usage: {}lyrics [artist - title]", p),
+				fr: format!("Rien en cours de lecture. Utilisation : {}lyrics [artiste - titre]", p),
+			);
+			self.say(con, reply, &msg);
 			return;
 		};
 		// Lyrics are long: sent privately so as not to flood the channel.
 		if reply != ReplyTo::Client(from) {
-			let msg = format!("📜 Paroles de « {} » envoyées en privé à {}.", escape(&query), escape(from_name));
+			let (what, who) = (escape(&query), escape(from_name));
+			let msg = tr!(self.lang(),
+				en: format!("📜 Lyrics of \"{}\" sent privately to {}.", what, who),
+				fr: format!("📜 Paroles de « {} » envoyées en privé à {}.", what, who),
+			);
 			self.say(con, reply, &msg);
 		}
 		let to = ReplyTo::Client(from);
@@ -657,12 +805,12 @@ impl Bot {
 		let (cmd, target) = {
 			let Ok(state) = con.get_state() else { return };
 			let Some(user) = state.clients.get(&from) else {
-				self.say(con, reply, "Je ne trouve pas ton canal.");
+				self.say(con, reply, tr!(self.lang(), en: "I cannot find your channel.", fr: "Je ne trouve pas ton canal."));
 				return;
 			};
 			let Some(me) = state.clients.get(&state.own_client) else { return };
 			if me.channel == user.channel {
-				self.say(con, reply, "Je suis déjà dans ton canal.");
+				self.say(con, reply, tr!(self.lang(), en: "I am already in your channel.", fr: "Je suis déjà dans ton canal."));
 				return;
 			}
 			let target: ChannelId = user.channel;
@@ -672,35 +820,46 @@ impl Bot {
 			Ok(handle) => {
 				tracing::info!("Moving to channel {:?}", target);
 				self.summoned();
-				self.pending_cmds.insert(handle, (reply, "Déplacement"));
+				self.pending_cmds.insert(handle, (reply, PendingCmd::Move));
 			}
 			Err(e) => {
-				self.say(con, reply, &format!("[color=red]Déplacement impossible :[/color] {}", e));
+				let msg = move_failed(e, self.lang());
+				self.say(con, reply, &msg);
 			}
 		}
 	}
 
 	pub(super) fn now_playing_text(&self) -> String {
+		let l = self.lang();
 		match &self.player.current {
-			None => "Rien en cours de lecture.".into(),
+			None => msg_nothing_playing(l).into(),
 			Some(t) => {
 				let pos = fmt_duration(self.player.position());
 				let progress = match t.info.duration {
 					Some(d) => format!("{} / {}", pos, fmt_duration(d)),
 					None => pos,
 				};
-				let state = if self.player.paused { "⏸ En pause" } else { "▶ En cours" };
+				let state = crate::player::state_label(self.player.paused, l);
 				let title = match &t.info.link {
-					Some(l) => format!("[URL={}]{}[/URL]", crate::text::escape_url(l), escape(&t.info.title)),
+					Some(link) => format!("[URL={}]{}[/URL]", crate::text::escape_url(link), escape(&t.info.title)),
 					None => escape(&t.info.title),
 				};
-				format!(
-					"[b]{} :[/b] {} — {} — demandé par {} — {} titre(s) en attente",
-					state,
-					title,
-					progress,
-					escape(&t.requested_by),
-					self.player.queue.len()
+				let by = escape(&t.requested_by);
+				let waiting = self.player.queue.len();
+				tr!(l,
+					en: format!(
+						"[b]{}:[/b] {} — {} — requested by {} — {} {} queued",
+						state,
+						title,
+						progress,
+						by,
+						waiting,
+						l.plural(waiting as u64, "track", "tracks")
+					),
+					fr: format!(
+						"[b]{} :[/b] {} — {} — demandé par {} — {} titre(s) en attente",
+						state, title, progress, by, waiting
+					),
 				)
 			}
 		}
@@ -715,7 +874,60 @@ pub(super) fn loop_name(mode: LoopMode) -> &'static str {
 	}
 }
 
-pub(super) fn help_text(p: &str) -> String {
+/// Private message carrying a dashboard login code (`name`: nickname to type with it).
+pub(super) fn login_code_text(code: &str, name: &str, l: Lang) -> String {
+	let name = escape(name);
+	tr!(l,
+		en: format!(
+			"[b]Dashboard login code: {}[/b]\n\
+			 On the login page, choose \"I got a code with !login\", type your nickname \"{}\" then this code. \
+			 Valid for 5 minutes.",
+			code, name
+		),
+		fr: format!(
+			"[b]Code de connexion au tableau de bord : {}[/b]\n\
+			 Sur la page de connexion, choisis « J'ai reçu un code par !connexion », tape ton pseudo « {} » puis \
+			 ce code. Valable 5 minutes.",
+			code, name
+		),
+	)
+}
+
+/// Reply to `!help`. English shows the English spelling of each command (`!login`), French
+/// keeps its own (`!connexion`); every alias works in both languages.
+pub(super) fn help_text(p: &str, l: Lang) -> String {
+	match l {
+		Lang::En => format!(
+			"[b]Music bot commands[/b]\n\
+			 {p}play <link or search> — play / add to the queue (YouTube, Spotify, SoundCloud…)\n\
+			 {p}playnext <link or search> — add to the front of the queue\n\
+			 {p}skip [n] — skip to the next track (or skip n tracks)\n\
+			 {p}pause / {p}resume — pause / resume\n\
+			 {p}stop — stop and clear the queue\n\
+			 {p}queue — show the queue\n\
+			 {p}np — current track\n\
+			 {p}volume [0-100|+10|-10] — show / set the volume\n\
+			 {p}shuffle — shuffle the queue\n\
+			 {p}remove <n> — remove track n from the queue\n\
+			 {p}clear — clear the queue (keeps the current track)\n\
+			 {p}loop [off|track|queue] — repeat\n\
+			 {p}join — the bot comes to your channel\n\
+			 {p}lyrics [artist - title] — lyrics of the current track (or another one), privately\n\
+			 {p}playlists — saved playlists; {p}playlist <n> [shuffle] — play one\n\
+			 {p}import <link> — import a YouTube, Spotify or Apple Music playlist\n\
+			 {p}stats — listening statistics\n\
+			 {p}login — get a dashboard login code privately\n\
+			 {p}uid — show your identifier (for the administrator list)\n\
+			 To control the music, you must be in the bot's channel.\n\
+			 Blind test: on the dashboard, \"Blind test\" page.\n\
+			 Tip: in a private message, just paste a link.",
+			p = p
+		),
+		Lang::Fr => help_text_fr(p),
+	}
+}
+
+fn help_text_fr(p: &str) -> String {
 	format!(
 		"[b]Commandes du bot musique[/b]\n\
 		 {p}play <lien ou recherche> — joue / ajoute à la file (YouTube, Spotify, SoundCloud…)\n\
