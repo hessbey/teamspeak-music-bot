@@ -40,15 +40,15 @@ impl Bot {
 		// Saved BEFORE being applied: on failure, nothing changes and the error is reported.
 		crate::settings::save(&self.settings_path, &layer).map_err(|e| settings_not_saved(&e, l))?;
 		self.layer = layer;
+		// Before the player prepares the next track again with the new yt-dlp settings.
+		if tools_changed {
+			resolve::clear_youtube_block();
+		}
 		self.player.set_config(new_cfg.audio.clone(), new_cfg.resolved_tools());
 		self.player.set_lang(new_cfg.lang());
 		self.blind.lock().set_lang(new_cfg.lang());
 		if volume_changed {
 			self.player.set_volume(new_cfg.audio.volume);
-		}
-		if tools_changed {
-			resolve::clear_youtube_block();
-			crate::info_cache::clear();
 		}
 		if !new_cfg.bot.public_messages {
 			self.outbox.retain(|o| matches!(o.to, ReplyTo::Client(_)));

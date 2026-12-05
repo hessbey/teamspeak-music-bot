@@ -851,6 +851,23 @@ async fn preparation_handed_over_to_the_preload() {
 	assert!(p.prepared.is_none());
 }
 
+#[tokio::test]
+async fn preparation_restarted_with_new_ytdlp_settings() {
+	let (mut p, _tx) = preparing_player(0);
+	p.stream.as_mut().unwrap().frames_played = 10 * 50;
+	let next = queued(&mut p, "Deux");
+	p.sync_preload();
+	let task_id = p.prepared.as_ref().unwrap().task.0.id();
+	// Other settings that do not change what yt-dlp extracts: the preparation goes on.
+	let tools = ToolsConfig { soundcloud_fallback: true, ..p.tools.clone() };
+	p.set_config(AudioConfig::default(), tools.clone());
+	assert_eq!(p.prepared.as_ref().unwrap().task.0.id(), task_id);
+	// Another proxy: the preparation through the old one is dropped and started again.
+	p.set_config(AudioConfig::default(), ToolsConfig { proxy: "http://127.0.0.1:9".into(), ..tools });
+	assert_eq!(prepared_id(&p), Some(next));
+	assert_ne!(p.prepared.as_ref().unwrap().task.0.id(), task_id);
+}
+
 #[test]
 fn saved_info_only_when_yt_dlp_downloads() {
 	assert!(uses_saved_info(&PlayOpts::default()));

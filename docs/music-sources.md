@@ -32,8 +32,11 @@ a small server). The bot reads each video once: the information yt-dlp extracts 
 search is added is reused to start playback, and seeking far into the track uses it too. While a
 track plays, the next one in the queue is prepared (Spotify and Apple Music tracks are looked up
 on YouTube Music, YouTube links are read), so that it follows without a gap. This information is
-kept in `data/tmp/`, readable by the bot only, for at most 30 minutes, and deleted once the track
-has played or left the queue. When it can no longer be used, the track is read again as usual.
+kept in `data/tmp/`, readable by the bot only, for at most 30 minutes, and only for tracks added
+to the queue (not for library imports). It is deleted once the track has played or left the
+queue, within a few minutes when the track never reached the queue, and when the yt-dlp proxy,
+cookies or arguments change. When it can no longer be used, the track is read again as usual,
+which adds about half a second to that wait.
 
 ## Spotify
 

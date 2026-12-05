@@ -75,6 +75,16 @@ impl Resolved {
 /// Tracks for what the user sent (link or search). Errors are written in `l`; those coming from
 /// yt-dlp keep its own (English) message, which `is_bot_check` reads.
 pub async fn resolve(input: &str, cfg: &Config, http: &reqwest::Client, l: Lang) -> Result<Resolved, String> {
+	resolve_with(input, cfg, http, false, l).await
+}
+
+/// Like `resolve`, for tracks about to be queued: the stream info extracted on the way is kept
+/// for their playback (`info_cache`).
+pub async fn resolve_to_play(input: &str, cfg: &Config, http: &reqwest::Client, l: Lang) -> Result<Resolved, String> {
+	resolve_with(input, cfg, http, true, l).await
+}
+
+async fn resolve_with(input: &str, cfg: &Config, http: &reqwest::Client, keep_info: bool, l: Lang) -> Result<Resolved, String> {
 	let input = input.trim();
 	if input.is_empty() {
 		return Err(tr!(l, en: "enter a link or search terms.", fr: "donne un lien ou une recherche.").into());
@@ -98,8 +108,8 @@ pub async fn resolve(input: &str, cfg: &Config, http: &reqwest::Client, l: Lang)
 			Ok(json) => {
 				let res = parse_ytdlp(&json, input, cfg.bot.max_playlist);
 				// A single video: its playback starts from this extraction (no second one).
-				if let [track] = res.tracks.as_slice() {
-					crate::info_cache::save(&crate::info_cache::track_key(&track.source), &json);
+				if let (true, [track]) = (keep_info, res.tracks.as_slice()) {
+					crate::info_cache::save(&crate::info_cache::track_key(&track.source), &json, &tools);
 				}
 				Ok(res)
 			}
@@ -123,7 +133,9 @@ pub async fn resolve(input: &str, cfg: &Config, http: &reqwest::Client, l: Lang)
 	if tools.youtube_music && !(fallback && youtube_blocked()) {
 		match youtube_music_best(&tools, input, None, l).await {
 			Ok(Some((m, details))) => {
-				crate::info_cache::save(&m.url, &details);
+				if keep_info {
+					crate::info_cache::save(&m.url, &details, &tools);
+				}
 				let track = TrackInfo {
 					title: m.title,
 					source: Source::Url(m.url.clone()),
@@ -594,7 +606,7 @@ pub async fn find_track(
 ) -> Result<String, String> {
 	let found = find_track_inner(tools, query, expected, isrc, false, l).await?;
 	if let Some(json) = &found.json {
-		crate::info_cache::save(&found.url, json);
+		crate::info_cache::save(&found.url, json, tools);
 	}
 	Ok(found.url)
 }

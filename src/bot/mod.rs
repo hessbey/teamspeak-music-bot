@@ -51,6 +51,10 @@ use self::dashboard::*;
 use self::outbox::*;
 use self::presence::*;
 
+/// How often (20 ms ticks) the stream info saved for tracks no longer queued is dropped: once a
+/// minute, well within `info_cache`'s grace period for tracks being added.
+const INFO_SWEEP_TICKS: u32 = 60 * 50;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplyTo {
 	Channel,
@@ -229,7 +233,7 @@ impl Bot {
 		// Stream info extracted when a track is added or prepared, reused to start its playback.
 		// Process-wide: left off in the unit tests, which create several bots.
 		if !cfg!(test) {
-			crate::info_cache::init(blind_tmp.clone());
+			crate::info_cache::init(blind_tmp.clone(), &cfg.resolved_tools());
 			player.set_prepare_ahead(true);
 		}
 		let blind_store = Arc::new(Store::open(data_dir.join("blindtest.jsonl")));
@@ -590,6 +594,10 @@ impl Bot {
 
 			match ev {
 				Ev::Tick => {
+					// Saved stream info of tracks no longer (or never) queued, even when idle.
+					if tick_count.is_multiple_of(INFO_SWEEP_TICKS) {
+						self.player.sweep_info();
+					}
 					if !self.pending_private.is_empty() {
 						self.expire_private(false);
 					}

@@ -164,7 +164,7 @@ pub(super) async fn action(State(st): State<St>, headers: HeaderMap, JsonBody(a)
 				);
 			}
 			let cfg = st.cfg.read().unwrap().clone();
-			match crate::resolve::resolve(&query, &cfg, &st.http, me.lang).await {
+			match crate::resolve::resolve_to_play(&query, &cfg, &st.http, me.lang).await {
 				Ok(tracks) => WebCmd::Add { tracks, front: next },
 				Err(e) => return json_err(StatusCode::BAD_REQUEST, e),
 			}

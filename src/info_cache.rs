@@ -7,13 +7,18 @@
 //! - the link chosen for a track searched at playback time (Spotify, Apple Music), so that a track
 //!   prepared ahead of its turn is not searched again.
 //!
-//! Entries are dropped once played and no longer queued, when stale, and at startup. Nothing is
-//! kept when the cache is not initialised (`init`): playback then extracts every link itself.
+//! Entries are dropped once played and no longer queued, when stale, when the yt-dlp settings
+//! change, and at startup. Nothing is kept when the cache is not initialised (`init`): playback
+//! then extracts every link itself.
 
+use std::borrow::{Borrow, Cow};
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+
+use crate::config::ToolsConfig;
 
 /// Longest time an entry is reused, whatever its links say (seconds).
 pub const MAX_AGE: u64 = 30 * 60;
@@ -21,7 +26,8 @@ pub const MAX_AGE: u64 = 30 * 60;
 pub const SHORT_MAX_AGE: u64 = 2 * 60;
 /// Margin kept before the expiry of a stream link, on top of the track's duration (seconds).
 const EXPIRY_MARGIN: u64 = 10 * 60;
-/// Entries not yet seen in the queue survive this long (the track is being added).
+/// Entries never seen in the queue survive this long (the track is being added); the queue is
+/// checked more often than that (see `Player::sweep_info`).
 const GRACE: u64 = 2 * 60;
 /// Maximum number of info files (about 100 KB each).
 pub const MAX_ENTRIES: usize = 24;
@@ -48,37 +54,67 @@ struct Choice {
 pub struct InfoCache {
 	dir: PathBuf,
 	next: u64,
+	/// Files being written (between `reserve` and `record`), counted in `MAX_ENTRIES`.
+	writing: usize,
+	/// yt-dlp settings everything here was extracted with (`tools_key`).
+	tools: String,
 	files: HashMap<String, Entry>,
 	choices: HashMap<String, Choice>,
 }
 
 impl InfoCache {
-	/// Cache writing into `dir`, after deleting the files a previous run left there.
-	pub fn new(dir: PathBuf) -> Self {
+	/// Cache writing into `dir`, after deleting the files a previous run left there, for info
+	/// extracted with `tools`.
+	pub fn new(dir: PathBuf, tools: &ToolsConfig) -> Self {
 		clean_dir(&dir);
-		Self { dir, next: 1, files: HashMap::new(), choices: HashMap::new() }
+		Self { dir, next: 1, writing: 0, tools: tools_key(tools), files: HashMap::new(), choices: HashMap::new() }
 	}
 
-	/// Saves the info of `url`; `bytes` is the slimmed JSON (`slim`). Returns the file written, or
-	/// `None` when the info is not reusable or the cache is full.
-	fn insert(&mut self, url: &str, json: &Value, bytes: &[u8], now: u64) -> Option<PathBuf> {
-		let until = reusable_until(json, url, now)?;
+	/// File to write the info of `url` into (the previous info of `url` is dropped), or `None` when
+	/// the cache is full. Followed by `record` once written, or `abandon`.
+	fn reserve(&mut self, url: &str, now: u64) -> Option<PathBuf> {
 		self.remove(url);
 		self.drop_stale(now);
-		if self.files.len() >= MAX_ENTRIES {
+		if self.files.len() + self.writing >= MAX_ENTRIES {
 			// The newest entries are the ones played last: they are the ones left out.
 			tracing::debug!("Stream info cache full, {} will be extracted again", url);
 			return None;
 		}
 		let path = self.dir.join(format!("{}{}.json", PREFIX, self.next));
 		self.next += 1;
-		if let Err(e) = crate::settings::write_private(&path, bytes) {
-			tracing::debug!("Could not write {}: {}", path.display(), e);
-			let _ = std::fs::remove_file(&path);
-			return None;
-		}
-		self.files.insert(url.to_string(), Entry { path: path.clone(), saved: now, until, seen: false });
+		self.writing += 1;
 		Some(path)
+	}
+
+	/// The info of `url`, extracted with the settings `tools` (`tools_key`), was written to `path`
+	/// (`reserve`): kept unless the settings changed meanwhile, in which case the file is deleted.
+	fn record(&mut self, url: &str, path: PathBuf, tools: &str, now: u64, until: u64) -> bool {
+		self.writing = self.writing.saturating_sub(1);
+		if tools != self.tools {
+			let _ = std::fs::remove_file(&path);
+			return false;
+		}
+		if let Some(old) = self.files.insert(url.to_string(), Entry { path: path.clone(), saved: now, until, seen: false }) {
+			if old.path != path {
+				let _ = std::fs::remove_file(old.path);
+			}
+		}
+		true
+	}
+
+	/// The file reserved could not be written.
+	fn abandon(&mut self) {
+		self.writing = self.writing.saturating_sub(1);
+	}
+
+	/// Saves the info of `url` in one go (`bytes` is the slimmed JSON, `slim`).
+	#[cfg(test)]
+	fn insert(&mut self, url: &str, json: &Value, bytes: &[u8], now: u64) -> Option<PathBuf> {
+		let until = reusable_until(json, url, now)?;
+		let path = self.reserve(url, now)?;
+		crate::settings::write_private(&path, bytes).unwrap();
+		let tools = self.tools.clone();
+		self.record(url, path.clone(), &tools, now, until).then_some(path)
 	}
 
 	/// Info file of `url`, if it is still valid.
@@ -99,7 +135,10 @@ impl InfoCache {
 		}
 	}
 
-	fn choose(&mut self, key: &str, url: &str, now: u64) {
+	fn choose(&mut self, key: &str, url: &str, tools: &str, now: u64) {
+		if tools != self.tools {
+			return;
+		}
 		self.drop_stale(now);
 		if self.choices.len() >= MAX_ENTRIES && !self.choices.contains_key(key) {
 			return;
@@ -112,9 +151,13 @@ impl InfoCache {
 		self.choices.get(key).map(|c| c.url.clone())
 	}
 
+	/// Drops the expired entries, and those never seen in the queue after `GRACE` (a link
+	/// resolved for a request that was then refused).
 	fn drop_stale(&mut self, now: u64) {
-		self.choices.retain(|_, c| now < c.saved + MAX_AGE);
-		let stale: Vec<String> = self.files.iter().filter(|(_, e)| now >= e.until).map(|(u, _)| u.clone()).collect();
+		let unqueued = |seen: bool, saved: u64| !seen && now >= saved + GRACE;
+		self.choices.retain(|_, c| now < c.saved + MAX_AGE && !unqueued(c.seen, c.saved));
+		let stale: Vec<String> =
+			self.files.iter().filter(|(_, e)| now >= e.until || unqueued(e.seen, e.saved)).map(|(u, _)| u.clone()).collect();
 		for u in stale {
 			self.remove(&u);
 		}
@@ -122,35 +165,31 @@ impl InfoCache {
 
 	/// Keeps only the entries of the tracks still waiting or playing (`keep`: their links and
 	/// search keys, see `track_key`), plus those just saved for a track being added.
-	fn retain(&mut self, keep: &HashSet<String>, now: u64) {
-		self.drop_stale(now);
-		let mut wanted: HashSet<String> = HashSet::new();
+	fn retain<S: Borrow<str> + Hash + Eq>(&mut self, keep: &HashSet<S>, now: u64) {
+		// Seen in the queue: kept while it stays there. Not yet seen: kept for `GRACE`.
 		self.choices.retain(|key, c| {
-			if keep.contains(key) {
+			if keep.contains(key.as_str()) {
 				c.seen = true;
-			} else if c.seen || now >= c.saved + GRACE {
-				return false;
 			}
-			wanted.insert(c.url.clone());
-			true
+			keep.contains(key.as_str()) || !c.seen
 		});
+		let wanted: HashSet<&str> = self.choices.values().map(|c| c.url.as_str()).collect();
 		let gone: Vec<String> = self
 			.files
 			.iter_mut()
 			.filter_map(|(url, e)| {
-				if keep.contains(url) || wanted.contains(url) {
+				if keep.contains(url.as_str()) || wanted.contains(url.as_str()) {
 					e.seen = true;
 					None
-				} else if e.seen || now >= e.saved + GRACE {
-					Some(url.clone())
 				} else {
-					None
+					e.seen.then(|| url.clone())
 				}
 			})
 			.collect();
 		for u in gone {
 			self.remove(&u);
 		}
+		self.drop_stale(now);
 	}
 
 	fn clear(&mut self) {
@@ -160,9 +199,29 @@ impl InfoCache {
 		self.choices.clear();
 	}
 
+	/// Info is now extracted with `tools`: what was extracted with other settings is dropped.
+	fn set_tools(&mut self, tools: &ToolsConfig) {
+		let key = tools_key(tools);
+		if key != self.tools {
+			self.clear();
+			self.tools = key;
+		}
+	}
+
 	fn is_empty(&self) -> bool {
 		self.files.is_empty() && self.choices.is_empty()
 	}
+}
+
+/// The yt-dlp settings the extracted info depends on: links extracted through one proxy or with
+/// some cookies do not play with others (YouTube binds them to the address that asked).
+fn tools_key(t: &ToolsConfig) -> String {
+	format!("{:?}", (&t.ytdlp, &t.proxy, &t.cookies_file, &t.ytdlp_args))
+}
+
+/// `a` and `b` extract the same info (`tools_key`).
+pub fn same_extraction(a: &ToolsConfig, b: &ToolsConfig) -> bool {
+	tools_key(a) == tools_key(b)
 }
 
 /// Deletes the info files left in `dir` (only those of this cache).
@@ -224,10 +283,10 @@ pub fn search_key(query: &str, duration: Option<u64>, isrc: Option<&str>) -> Str
 }
 
 /// Key under which a track's entries are kept: its link, or its search.
-pub fn track_key(source: &crate::resolve::Source) -> String {
+pub fn track_key(source: &crate::resolve::Source) -> Cow<'_, str> {
 	match source {
-		crate::resolve::Source::Url(u) => u.clone(),
-		crate::resolve::Source::Search { query, duration, isrc } => search_key(query, *duration, isrc.as_deref()),
+		crate::resolve::Source::Url(u) => Cow::Borrowed(u),
+		crate::resolve::Source::Search { query, duration, isrc } => Cow::Owned(search_key(query, *duration, isrc.as_deref())),
 	}
 }
 
@@ -237,9 +296,10 @@ fn now() -> u64 {
 	std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Turns the cache on, writing into `dir` (emptied of a previous run's files).
-pub fn init(dir: PathBuf) {
-	*CACHE.lock() = Some(InfoCache::new(dir));
+/// Turns the cache on, writing into `dir` (emptied of a previous run's files), for info extracted
+/// with `tools`.
+pub fn init(dir: PathBuf, tools: &ToolsConfig) {
+	*CACHE.lock() = Some(InfoCache::new(dir, tools));
 }
 
 /// The cache is on.
@@ -247,11 +307,16 @@ pub fn enabled() -> bool {
 	CACHE.lock().is_some()
 }
 
-/// Keeps the info of `url` (`yt-dlp -J` of a single video) for its playback.
-pub fn save(url: &str, json: &Value) {
-	if !enabled() || reusable_until(json, url, now()).is_none() {
+/// Keeps the info of `url` (`yt-dlp -J` of a single video, run with `tools`) for its playback.
+/// Nothing is kept if the yt-dlp settings changed since (`set_tools`). The file is written
+/// outside the lock, so that a slow disk does not hold up the players.
+pub fn save(url: &str, json: &Value, tools: &ToolsConfig) {
+	let saved = now();
+	if !enabled() {
 		return;
 	}
+	let Some(until) = reusable_until(json, url, saved) else { return };
+	let tools = tools_key(tools);
 	let bytes = match slim(json) {
 		Ok(b) => b,
 		Err(e) => {
@@ -259,8 +324,26 @@ pub fn save(url: &str, json: &Value) {
 			return;
 		}
 	};
-	if let Some(c) = CACHE.lock().as_mut() {
-		c.insert(url, json, &bytes, now());
+	let path = match CACHE.lock().as_mut() {
+		Some(c) if c.tools == tools => c.reserve(url, saved),
+		_ => None,
+	};
+	let Some(path) = path else { return };
+	let written = crate::settings::write_private(&path, &bytes);
+	let mut cache = CACHE.lock();
+	match (written, cache.as_mut()) {
+		(Ok(()), Some(c)) => {
+			c.record(url, path, &tools, saved, until);
+		}
+		(res, c) => {
+			if let Err(e) = res {
+				tracing::debug!("Could not write {}: {}", path.display(), e);
+			}
+			if let Some(c) = c {
+				c.abandon();
+			}
+			let _ = std::fs::remove_file(&path);
+		}
 	}
 }
 
@@ -276,10 +359,11 @@ pub fn forget(url: &str) {
 	}
 }
 
-/// Remembers the link chosen for a searched track (`search_key`).
-pub fn save_choice(key: &str, url: &str) {
+/// Remembers the link chosen for a searched track (`search_key`) with the settings `tools`.
+pub fn save_choice(key: &str, url: &str, tools: &ToolsConfig) {
+	let tools = tools_key(tools);
 	if let Some(c) = CACHE.lock().as_mut() {
-		c.choose(key, url, now());
+		c.choose(key, url, &tools, now());
 	}
 }
 
@@ -289,7 +373,7 @@ pub fn choice(key: &str) -> Option<String> {
 }
 
 /// Keeps only the entries of the tracks in `keep` (see `InfoCache::retain`).
-pub fn retain(keep: &HashSet<String>) {
+pub fn retain<S: Borrow<str> + Hash + Eq>(keep: &HashSet<S>) {
 	if let Some(c) = CACHE.lock().as_mut() {
 		c.retain(keep, now());
 	}
@@ -300,10 +384,12 @@ pub fn is_empty() -> bool {
 	CACHE.lock().as_ref().is_none_or(InfoCache::is_empty)
 }
 
-/// Forgets everything (yt-dlp settings changed: the links may no longer work).
-pub fn clear() {
+/// yt-dlp now runs with `tools`: if its proxy, cookies or arguments changed, everything saved is
+/// dropped (the links may no longer work), and extractions still running with the old settings
+/// will not be kept.
+pub fn set_tools(tools: &ToolsConfig) {
 	if let Some(c) = CACHE.lock().as_mut() {
-		c.clear();
+		c.set_tools(tools);
 	}
 }
 
@@ -393,7 +479,7 @@ mod tests {
 	fn files_are_private_and_expire() {
 		use std::os::unix::fs::PermissionsExt;
 		let d = dir("expire");
-		let mut c = InfoCache::new(d.clone());
+		let mut c = InfoCache::new(d.clone(), &ToolsConfig::default());
 		let path = add(&mut c, YT, &video(NOW + 6 * 3600, 200), NOW).unwrap();
 		assert!(path.starts_with(&d));
 		assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
@@ -412,14 +498,14 @@ mod tests {
 	#[test]
 	fn replaced_forgotten_and_cleared() {
 		let d = dir("replace");
-		let mut c = InfoCache::new(d.clone());
+		let mut c = InfoCache::new(d.clone(), &ToolsConfig::default());
 		let first = add(&mut c, YT, &video(NOW + 6 * 3600, 200), NOW).unwrap();
 		let second = add(&mut c, YT, &video(NOW + 6 * 3600, 200), NOW + 1).unwrap();
 		assert!(!first.exists() && second.exists(), "the old file of the same link is deleted");
 		c.remove(YT);
 		assert!(!second.exists() && c.get(YT, NOW + 2).is_none());
 		let a = add(&mut c, YT, &video(NOW + 6 * 3600, 200), NOW).unwrap();
-		c.choose("search:x||", "https://www.youtube.com/watch?v=b", NOW);
+		c.choose("search:x||", "https://www.youtube.com/watch?v=b", &tools_key(&ToolsConfig::default()), NOW);
 		c.clear();
 		assert!(!a.exists() && c.is_empty());
 		let _ = std::fs::remove_dir_all(&d);
@@ -430,7 +516,7 @@ mod tests {
 		let d = dir("startup");
 		std::fs::write(d.join("info-3.json"), "{}").unwrap();
 		std::fs::write(d.join("blind-ab-1.json"), "{}").unwrap();
-		let _c = InfoCache::new(d.clone());
+		let _c = InfoCache::new(d.clone(), &ToolsConfig::default());
 		assert!(!d.join("info-3.json").exists());
 		assert!(d.join("blind-ab-1.json").exists(), "blind test files are left alone");
 		let _ = std::fs::remove_dir_all(&d);
@@ -439,7 +525,7 @@ mod tests {
 	#[test]
 	fn bounded_number_of_files() {
 		let d = dir("bounded");
-		let mut c = InfoCache::new(d.clone());
+		let mut c = InfoCache::new(d.clone(), &ToolsConfig::default());
 		let v = video(NOW + 6 * 3600, 200);
 		for i in 0..MAX_ENTRIES {
 			assert!(add(&mut c, &format!("{}{}", YT, i), &v, NOW).is_some());
@@ -457,16 +543,16 @@ mod tests {
 	#[test]
 	fn retained_while_queued() {
 		let d = dir("retain");
-		let mut c = InfoCache::new(d.clone());
+		let mut c = InfoCache::new(d.clone(), &ToolsConfig::default());
 		let v = video(NOW + 6 * 3600, 200);
 		let (a, b, chosen) = ("https://youtu.be/a", "https://youtu.be/b", "https://www.youtube.com/watch?v=c");
 		let pa = add(&mut c, a, &v, NOW).unwrap();
 		let pb = add(&mut c, b, &v, NOW).unwrap();
 		let pc = add(&mut c, chosen, &v, NOW).unwrap();
 		let key = search_key("Artist - Song", Some(200), None);
-		c.choose(&key, chosen, NOW);
+		c.choose(&key, chosen, &tools_key(&ToolsConfig::default()), NOW);
 		// Just saved, not queued yet: kept during the grace period.
-		c.retain(&HashSet::new(), NOW + 1);
+		c.retain(&HashSet::<String>::new(), NOW + 1);
 		assert!(pa.exists() && pb.exists() && pc.exists());
 		// `a` and the search are queued: `b` is dropped once the grace period is over.
 		let keep: HashSet<String> = [a.to_string(), key.clone()].into();
@@ -475,13 +561,66 @@ mod tests {
 		assert!(pc.exists(), "the link chosen for a queued search is kept");
 		assert_eq!(c.choice(&key, NOW + GRACE).as_deref(), Some(chosen));
 		// Played and gone from the queue: dropped at once (no more grace).
-		c.retain(&HashSet::new(), NOW + GRACE + 1);
+		c.retain(&HashSet::<String>::new(), NOW + GRACE + 1);
 		assert!(!pa.exists() && !pc.exists());
 		assert_eq!(c.choice(&key, NOW + GRACE + 1), None);
 		assert!(c.is_empty());
 		// Choices also expire.
-		c.choose(&key, chosen, NOW);
+		c.choose(&key, chosen, &tools_key(&ToolsConfig::default()), NOW);
 		assert_eq!(c.choice(&key, NOW + MAX_AGE), None);
+		let _ = std::fs::remove_dir_all(&d);
+	}
+
+	#[test]
+	fn unqueued_entries_make_room() {
+		let d = dir("unqueued");
+		let mut c = InfoCache::new(d.clone(), &ToolsConfig::default());
+		let v = video(NOW + 6 * 3600, 200);
+		// A link resolved but never queued (request refused): dropped after the grace period,
+		// even without a look at the queue, so that it does not take a place for long.
+		let lost = add(&mut c, "https://youtu.be/lost", &v, NOW).unwrap();
+		let queued = add(&mut c, "https://youtu.be/queued", &v, NOW).unwrap();
+		c.retain(&HashSet::from(["https://youtu.be/queued"]), NOW + 1);
+		// A file being written takes a place too.
+		assert!(c.reserve("https://youtu.be/writing", NOW + 1).is_some());
+		for i in 0..MAX_ENTRIES - 3 {
+			assert!(add(&mut c, &format!("{}{}", YT, i), &v, NOW + 1).is_some());
+		}
+		assert!(add(&mut c, "https://youtu.be/new", &v, NOW + GRACE - 1).is_none(), "full");
+		assert!(add(&mut c, "https://youtu.be/new", &v, NOW + GRACE).is_some());
+		assert!(!lost.exists() && queued.exists());
+		c.abandon();
+		assert_eq!(c.writing, 0);
+		let _ = std::fs::remove_dir_all(&d);
+	}
+
+	#[test]
+	fn other_ytdlp_settings_are_not_mixed() {
+		let d = dir("tools");
+		let old = ToolsConfig { proxy: "http://old:1".into(), ..ToolsConfig::default() };
+		let new = ToolsConfig { proxy: "http://new:2".into(), ..ToolsConfig::default() };
+		assert!(!same_extraction(&old, &new));
+		assert!(same_extraction(&old, &ToolsConfig { soundcloud_fallback: true, ..old.clone() }));
+		let mut c = InfoCache::new(d.clone(), &old);
+		let v = video(NOW + 6 * 3600, 200);
+		let kept = add(&mut c, YT, &v, NOW).unwrap();
+		// An extraction through the old proxy is running when the settings change.
+		let path = c.reserve("https://youtu.be/b", NOW).unwrap();
+		std::fs::write(&path, "{}").unwrap();
+		c.set_tools(&old);
+		assert!(kept.exists(), "same settings: nothing dropped");
+		c.set_tools(&new);
+		assert!(!kept.exists() && c.is_empty());
+		// Its result is not kept, nor a link chosen with the old settings.
+		assert!(!c.record("https://youtu.be/b", path.clone(), &tools_key(&old), NOW, NOW + MAX_AGE));
+		assert!(!path.exists() && c.get("https://youtu.be/b", NOW).is_none());
+		c.choose("search:x||", "https://youtu.be/c", &tools_key(&old), NOW);
+		assert_eq!(c.choice("search:x||", NOW), None);
+		// Extractions with the new settings are.
+		c.choose("search:x||", "https://youtu.be/c", &tools_key(&new), NOW);
+		assert_eq!(c.choice("search:x||", NOW).as_deref(), Some("https://youtu.be/c"));
+		assert!(add(&mut c, YT, &v, NOW).is_some());
+		assert_eq!(c.writing, 0);
 		let _ = std::fs::remove_dir_all(&d);
 	}
 }

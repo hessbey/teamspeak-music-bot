@@ -784,7 +784,7 @@ impl Bot {
 		let requester = requester.to_string();
 		let l = self.lang();
 		tokio::spawn(async move {
-			let result = resolve::resolve(&input, &cfg, &http, l).await;
+			let result = resolve::resolve_to_play(&input, &cfg, &http, l).await;
 			let _ = tx.send(Internal::Resolved { reply, requester, notify, front, result });
 		});
 	}

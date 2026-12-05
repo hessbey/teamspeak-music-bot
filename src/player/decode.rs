@@ -161,7 +161,7 @@ async fn find_search(
 		return Ok(url);
 	}
 	let url = resolve::find_track(tools, query, duration, isrc, lang).await?;
-	info_cache::save_choice(&key, &url);
+	info_cache::save_choice(&key, &url, tools);
 	Ok(url)
 }
 
@@ -234,17 +234,14 @@ pub(super) async fn play_with_info(
 /// track searched at playback time is chosen, and the stream info of a YouTube link is extracted.
 /// Errors are only logged: playback will try again and report them.
 pub(super) async fn prepare(info: TrackInfo, tools: ToolsConfig, lang: Lang) {
-	// YouTube blocks the server: playback goes through SoundCloud, nothing to prepare.
-	if tools.soundcloud_fallback && resolve::youtube_blocked() {
+	// YouTube blocks the server: playback goes through SoundCloud, or tries YouTube once itself.
+	if resolve::youtube_blocked() {
 		return;
 	}
 	let url = match &info.source {
 		Source::Search { query, duration, isrc } => match find_search(&tools, query, *duration, isrc.as_deref(), lang).await {
 			Ok(url) => url,
-			Err(e) => {
-				tracing::debug!("Could not prepare \"{}\": {}", info.title, e);
-				return;
-			}
+			Err(e) => return prepare_failed(&info.title, &e),
 		},
 		Source::Url(u) => u.clone(),
 	};
@@ -252,8 +249,17 @@ pub(super) async fn prepare(info: TrackInfo, tools: ToolsConfig, lang: Lang) {
 		return;
 	}
 	match resolve::video_details(&tools, &url, lang).await {
-		Ok(json) => info_cache::save(&url, &json),
-		Err(e) => tracing::debug!("Could not prepare \"{}\": {}", info.title, e),
+		Ok(json) => info_cache::save(&url, &json, &tools),
+		Err(e) => prepare_failed(&info.title, &e),
+	}
+}
+
+/// A track could not be prepared. If YouTube rejects the server, it is marked as blocked, as
+/// playback does, so that the next tracks do not ask it again.
+fn prepare_failed(title: &str, e: &str) {
+	tracing::debug!("Could not prepare \"{}\": {}", title, e);
+	if resolve::is_bot_check(e) {
+		resolve::mark_youtube_blocked();
 	}
 }
 

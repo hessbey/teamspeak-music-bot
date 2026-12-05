@@ -1,5 +1,6 @@
 //! Queue and playback: yt-dlp → ffmpeg (48 kHz stereo PCM) → Opus → TeamSpeak.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -401,9 +402,17 @@ impl Player {
 			}
 		}
 		self.audio = audio;
+		let extraction_changed = !info_cache::same_extraction(&self.tools, &tools);
 		self.tools = tools;
 		let v = self.volume;
 		self.set_volume(v);
+		if extraction_changed {
+			// yt-dlp's proxy, cookies or arguments changed: the info extracted so far, or still
+			// being extracted for the next track, is not used; that track is prepared again.
+			info_cache::set_tools(&self.tools);
+			self.prepared = None;
+			self.sync_prepared();
+		}
 	}
 
 	/// Prepares the next track while the current one plays, keeping what it finds in
@@ -739,7 +748,7 @@ impl Player {
 					stream.frames_played += 1;
 					let played = stream.frames_played - stream.start_frames;
 					if played % PREPARE_CHECK_FRAMES == PREPARE_AFTER_FRAMES {
-						self.sync_prepared();
+						self.prepare_next();
 					}
 					return self.encode(frame, 1.0);
 				}
@@ -969,15 +978,21 @@ impl Player {
 		self.sync_prepared();
 	}
 
+	/// The queue or the current track changed: drops the saved stream info of the tracks no
+	/// longer queued, and prepares the next track (`prepare_next`).
+	fn sync_prepared(&mut self) {
+		self.sweep_info();
+		self.prepare_next();
+	}
+
 	/// Prepares the next track while the current one plays (`decode::prepare`): its link is chosen
 	/// and its stream info extracted well before its decoding starts, which then only has to
-	/// download. Also drops the saved stream info of the tracks no longer queued.
-	fn sync_prepared(&mut self) {
+	/// download.
+	fn prepare_next(&mut self) {
 		if !self.prepare_ahead || self.blind {
 			self.prepared = None;
 			return;
 		}
-		self.forget_unqueued_info();
 		let current_id = self.current.as_ref().map(|t| t.id);
 		let preload_id = self.preload.as_ref().map(|p| p.track_id);
 		let next = self.next_track().filter(|t| Some(t.id) != current_id && Some(t.id) != preload_id).cloned();
@@ -1007,17 +1022,19 @@ impl Player {
 	}
 
 	/// Deletes the stream info saved for tracks that are neither playing nor queued any more
-	/// (played, skipped, removed, queue cleared).
-	fn forget_unqueued_info(&self) {
+	/// (played, skipped, removed, queue cleared, or never queued), and the stale info. Called when
+	/// the queue changes, and regularly by the bot (about once a minute, idle or not).
+	pub fn sweep_info(&self) {
 		if info_cache::is_empty() {
 			return;
 		}
 		let stash = self.stash.as_ref();
 		let tracks = self.queue.iter().chain(self.current.as_ref());
 		let tracks = tracks.chain(stash.into_iter().flat_map(|s| s.queue.iter().chain(s.current.as_ref())));
-		let mut keep: HashSet<String> = tracks.map(|t| info_cache::track_key(&t.info.source)).collect();
-		let played = [self.stream.as_ref(), self.preload.as_ref()].into_iter().flatten().filter_map(|s| s.resolved_url.clone());
-		keep.extend(played.chain(stash.and_then(|s| s.resolved_url.clone())));
+		let mut keep: HashSet<Cow<str>> = tracks.map(|t| info_cache::track_key(&t.info.source)).collect();
+		let played =
+			[self.stream.as_ref(), self.preload.as_ref()].into_iter().flatten().filter_map(|s| s.resolved_url.as_deref());
+		keep.extend(played.chain(stash.and_then(|s| s.resolved_url.as_deref())).map(Cow::Borrowed));
 		info_cache::retain(&keep);
 	}
 
