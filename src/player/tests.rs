@@ -739,3 +739,189 @@ fn english_texts() {
 		assert_english(&t);
 	}
 }
+
+/// Player preparing the next track ahead of time, with a yt-dlp that cannot start (no request
+/// leaves the tests), playing a 200 s track whose stream holds `frames` frames.
+fn preparing_player(frames: usize) -> (Player, mpsc::Sender<Frame>) {
+	let (tx, _rx) = mpsc::unbounded_channel();
+	let tools = ToolsConfig { ytdlp: "/nonexistent/yt-dlp".into(), ffmpeg: "/nonexistent/ffmpeg".into(), ..Default::default() };
+	let mut p = Player::new(AudioConfig::default(), tools, tx).unwrap();
+	p.set_prepare_ahead(true);
+	playing(&mut p, "Arthur");
+	// `playing` uses id 1 without taking it.
+	p.new_id();
+	let (ftx, frx) = mpsc::channel(frames.max(1));
+	for _ in 0..frames {
+		ftx.try_send(vec![0i16; FRAME_LEN].into_boxed_slice()).unwrap();
+	}
+	p.stream.as_mut().unwrap().rx = frx;
+	(p, ftx)
+}
+
+fn prepared_id(p: &Player) -> Option<u64> {
+	p.prepared.as_ref().map(|x| x.track_id)
+}
+
+#[tokio::test]
+async fn next_track_prepared_after_the_first_second() {
+	let (mut p, _tx) = preparing_player(60);
+	let next = queued(&mut p, "Deux");
+	p.sync_preload();
+	// The current track has not played its first second: its own start comes first.
+	assert_eq!(prepared_id(&p), None);
+	for _ in 0..PREPARE_AFTER_FRAMES - 1 {
+		assert!(p.tick().is_some());
+	}
+	assert_eq!(prepared_id(&p), None);
+	assert!(p.tick().is_some());
+	assert_eq!(prepared_id(&p), Some(next));
+	// Checked again later: the same preparation is kept, not restarted.
+	let task_id = p.prepared.as_ref().unwrap().task.0.id();
+	p.sync_preload();
+	assert_eq!(p.prepared.as_ref().unwrap().task.0.id(), task_id);
+}
+
+#[tokio::test]
+async fn preparation_follows_the_queue() {
+	let (mut p, _tx) = preparing_player(0);
+	p.stream.as_mut().unwrap().frames_played = 10 * 50;
+	let deux = queued(&mut p, "Deux");
+	let trois = queued(&mut p, "Trois");
+	p.sync_preload();
+	assert_eq!(prepared_id(&p), Some(deux));
+	// The next track changes: the other one is prepared instead.
+	assert!(p.move_id(trois, 0));
+	assert_eq!(prepared_id(&p), Some(trois));
+	assert!(p.remove_id(trois).is_some());
+	assert_eq!(prepared_id(&p), Some(deux));
+	p.clear_queue();
+	assert_eq!(prepared_id(&p), None);
+	// Repeating the track: the next one is the current one, nothing to prepare.
+	queued(&mut p, "Quatre");
+	p.set_loop(LoopMode::Track);
+	assert_eq!(prepared_id(&p), None);
+	p.set_loop(LoopMode::Off);
+	assert!(prepared_id(&p).is_some());
+	// Blind test and stop: nothing is prepared.
+	p.begin_blind();
+	assert_eq!(prepared_id(&p), None);
+	p.end_blind();
+	p.stop();
+	assert_eq!(prepared_id(&p), None);
+}
+
+#[tokio::test]
+async fn preparation_waits_for_the_end_of_long_tracks() {
+	let (mut p, _tx) = preparing_player(0);
+	p.current.as_mut().unwrap().info.duration = Some(PREPARE_AHEAD_SECS + 600);
+	p.stream.as_mut().unwrap().frames_played = 10 * 50;
+	let next = queued(&mut p, "Deux");
+	p.sync_preload();
+	assert_eq!(prepared_id(&p), None, "the prepared info would be stale by its turn");
+	p.stream.as_mut().unwrap().frames_played = 600 * 50;
+	p.sync_preload();
+	assert_eq!(prepared_id(&p), Some(next));
+	// Live stream: no end in sight, nothing prepared.
+	let (mut p, _tx) = preparing_player(0);
+	p.current.as_mut().unwrap().info.duration = None;
+	p.stream.as_mut().unwrap().frames_played = 10 * 50;
+	queued(&mut p, "Deux");
+	p.sync_preload();
+	assert_eq!(prepared_id(&p), None);
+	// Turned off: nothing prepared.
+	let (mut p, _tx) = preparing_player(0);
+	p.set_prepare_ahead(false);
+	p.stream.as_mut().unwrap().frames_played = 10 * 50;
+	queued(&mut p, "Deux");
+	p.sync_preload();
+	assert_eq!(prepared_id(&p), None);
+}
+
+#[tokio::test]
+async fn preparation_handed_over_to_the_preload() {
+	let (mut p, _tx) = preparing_player(0);
+	p.stream.as_mut().unwrap().frames_played = 10 * 50;
+	let next = queued(&mut p, "Deux");
+	p.sync_preload();
+	assert_eq!(prepared_id(&p), Some(next));
+	// The current track is fully decoded: the preload of the same track takes the preparation over
+	// (its decoding waits for it) instead of starting a second one.
+	p.on_notice(Notice::DecoderDone { stream_id: 1 });
+	assert_eq!(p.preload.as_ref().map(|s| s.track_id), Some(next));
+	assert!(p.prepared.is_none());
+}
+
+#[test]
+fn saved_info_only_when_yt_dlp_downloads() {
+	assert!(uses_saved_info(&PlayOpts::default()));
+	assert!(uses_saved_info(&PlayOpts { cut: Some(Cut::Resume { start: 30 }), ..PlayOpts::default() }));
+	assert!(uses_saved_info(&PlayOpts { cut: Some(Cut::Excerpt { start: 30, secs: 10 }), ..PlayOpts::default() }));
+	let seek = Cut::Seek { start: 300, direct_url: "https://x/videoplayback".into() };
+	assert!(!uses_saved_info(&PlayOpts { cut: Some(seek), ..PlayOpts::default() }), "ffmpeg reads the direct link");
+	assert!(!uses_saved_info(&PlayOpts { info_json: Some("/tmp/blind-1-1.json".into()), ..PlayOpts::default() }));
+}
+
+/// Fake yt-dlp and ffmpeg: yt-dlp writes `AUDIO` unless it is given an info file (`fail_info`),
+/// and logs its arguments; ffmpeg turns any input into two PCM frames, and no input into none.
+#[cfg(unix)]
+fn fake_tools(name: &str, fail_info: bool) -> (ToolsConfig, PathBuf) {
+	use std::os::unix::fs::PermissionsExt;
+	let dir = std::env::temp_dir().join(format!("tsmb-fake-{}-{}", name, std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	std::fs::create_dir_all(&dir).unwrap();
+	let log = dir.join("calls.log");
+	let info_case = if fail_info { "echo 'ERROR: HTTP Error 403: Forbidden' >&2; exit 1" } else { "printf AUDIO; exit 0" };
+	let ytdlp = format!(
+		"#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$*\" in *--load-info-json*) {} ;; esac\nprintf AUDIO\n",
+		log.display(),
+		info_case
+	);
+	let ffmpeg = format!("#!/bin/sh\nif [ -n \"$(cat)\" ]; then head -c {} /dev/zero; fi\n", FRAME_BYTES * 2);
+	for (file, text) in [("yt-dlp", ytdlp), ("ffmpeg", ffmpeg)] {
+		let path = dir.join(file);
+		std::fs::write(&path, text).unwrap();
+		std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+	}
+	let tools = ToolsConfig {
+		ytdlp: dir.join("yt-dlp").to_string_lossy().into_owned(),
+		ffmpeg: dir.join("ffmpeg").to_string_lossy().into_owned(),
+		..Default::default()
+	};
+	(tools, dir)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn saved_info_falls_back_to_the_link() {
+	let url = "https://www.youtube.com/watch?v=abcdefghijk";
+	let (notice_tx, _notices) = mpsc::unbounded_channel();
+	for (name, fail_info, expected_calls) in [("info-ok", false, 1), ("info-refused", true, 2)] {
+		let (tools, dir) = fake_tools(name, fail_info);
+		let info = dir.join("info-1.json");
+		std::fs::write(&info, "{}").unwrap();
+		let (tx, mut rx) = mpsc::channel(8);
+		let opts = PlayOpts::default();
+		let frames =
+			play_with_info(url, Some(info.clone()), "Titre", &tools, false, &tx, &opts, &notice_tx, Lang::En).await.unwrap();
+		assert_eq!(frames, 2, "{}", name);
+		assert!(rx.try_recv().is_ok());
+		let calls = std::fs::read_to_string(dir.join("calls.log")).unwrap();
+		let calls: Vec<&str> = calls.lines().collect();
+		assert_eq!(calls.len(), expected_calls, "{}: {:?}", name, calls);
+		// Played from the info file first, without the link.
+		assert!(calls[0].contains(&format!("--load-info-json {}", info.display())) && !calls[0].contains(url));
+		if fail_info {
+			// No sound from the info: the link is extracted and played as usual.
+			assert!(calls[1].ends_with(&format!("-- {}", url)) && !calls[1].contains("--load-info-json"));
+		}
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+	// Without an info file: the link directly, a single call.
+	let (tools, dir) = fake_tools("no-info", false);
+	let (tx, _rx) = mpsc::channel(8);
+	let frames =
+		play_with_info(url, None, "Titre", &tools, false, &tx, &PlayOpts::default(), &notice_tx, Lang::En).await.unwrap();
+	assert_eq!(frames, 2);
+	assert_eq!(std::fs::read_to_string(dir.join("calls.log")).unwrap().lines().count(), 1);
+	let _ = std::fs::remove_dir_all(&dir);
+}

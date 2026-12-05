@@ -25,6 +25,16 @@ explains how each source is played, and what that implies.
 
 If YouTube rejects the machine, see [YouTube blocks the bot](troubleshooting.md#youtube-blocks-the-bot).
 
+## How fast a track starts
+
+Most of the wait before a track starts is yt-dlp reading the video page (a few seconds, more on
+a small server). The bot reads each video once: the information yt-dlp extracts when a link or a
+search is added is reused to start playback, and seeking far into the track uses it too. While a
+track plays, the next one in the queue is prepared (Spotify and Apple Music tracks are looked up
+on YouTube Music, YouTube links are read), so that it follows without a gap. This information is
+kept in `data/tmp/`, readable by the bot only, for at most 30 minutes, and deleted once the track
+has played or left the queue. When it can no longer be used, the track is read again as usual.
+
 ## Spotify
 
 Spotify playlists and albums are read in full, without an account or credentials, the way

@@ -38,7 +38,7 @@ The `data/` folder holds the whole state of the bot. Keep it when updating.
 | `library.json` | Imported playlists (an unreadable file is copied to `library.json.bak`) |
 | `history.jsonl` | Listening history, source of the statistics (copied to `history.jsonl.bak` on reset) |
 | `blindtest.jsonl` | Blind test games, source of the hall of fame (copied to `blindtest.jsonl.bak` on reset) |
-| `tmp/` | Blind test temporary files, emptied on startup |
+| `tmp/` | Temporary files (blind test excerpts, stream information of the tracks about to play), emptied on startup |
 | `dashboard-initial-password.txt` | Initial password, deleted as soon as it is changed |
 
 With Docker, the folder is mounted at `/data` in the container, where the bot runs as UID 1000

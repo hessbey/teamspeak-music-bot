@@ -192,7 +192,7 @@ pub struct Bot {
 	blind: Arc<parking_lot::Mutex<BlindEngine>>,
 	/// Saved blind test games.
 	blind_store: Arc<Store>,
-	/// Excerpt info files (`tmp/` next to the library).
+	/// Excerpt info files (`tmp/` next to the library, also used by `info_cache`).
 	blind_tmp: std::path::PathBuf,
 	/// Excerpt events noticed by the bot itself (excerpt lost at the start of a round).
 	blind_events: Vec<(u64, ExcerptEvent)>,
@@ -226,6 +226,12 @@ impl Bot {
 			tracing::warn!("Temporary folder {} not created: {}", blind_tmp.display(), e);
 		}
 		prepare::clean_tmp(&blind_tmp, None);
+		// Stream info extracted when a track is added or prepared, reused to start its playback.
+		// Process-wide: left off in the unit tests, which create several bots.
+		if !cfg!(test) {
+			crate::info_cache::init(blind_tmp.clone());
+			player.set_prepare_ahead(true);
+		}
 		let blind_store = Arc::new(Store::open(data_dir.join("blindtest.jsonl")));
 		let http = reqwest::Client::builder()
 			.timeout(Duration::from_secs(20))

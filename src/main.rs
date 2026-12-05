@@ -11,6 +11,7 @@ mod blindtest;
 mod bot;
 mod config;
 mod identity;
+mod info_cache;
 mod jsonl;
 mod library;
 mod login;

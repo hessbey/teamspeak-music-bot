@@ -95,7 +95,14 @@ pub async fn resolve(input: &str, cfg: &Config, http: &reqwest::Client, l: Lang)
 	if is_url(input) {
 		let no_playlist = is_youtube_video_in_list(input);
 		return match ytdlp_json(&tools, input, no_playlist, cfg.bot.max_playlist, l).await {
-			Ok(json) => Ok(parse_ytdlp(&json, input, cfg.bot.max_playlist)),
+			Ok(json) => {
+				let res = parse_ytdlp(&json, input, cfg.bot.max_playlist);
+				// A single video: its playback starts from this extraction (no second one).
+				if let [track] = res.tracks.as_slice() {
+					crate::info_cache::save(&crate::info_cache::track_key(&track.source), &json);
+				}
+				Ok(res)
+			}
 			// YouTube rejects this server: with the SoundCloud fallback, only fetch the title
 			// (oEmbed) and playback will go through SoundCloud.
 			Err(e) if is_bot_check(&e) && is_youtube_url(input) => {
@@ -115,7 +122,8 @@ pub async fn resolve(input: &str, cfg: &Config, http: &reqwest::Client, l: Lang)
 	let fallback = cfg.tools.soundcloud_fallback;
 	if tools.youtube_music && !(fallback && youtube_blocked()) {
 		match youtube_music_best(&tools, input, None, l).await {
-			Ok(Some((m, _))) => {
+			Ok(Some((m, details))) => {
+				crate::info_cache::save(&m.url, &details);
 				let track = TrackInfo {
 					title: m.title,
 					source: Source::Url(m.url.clone()),
@@ -238,8 +246,25 @@ pub async fn direct_url(tools: &ToolsConfig, url: &str, l: Lang) -> Result<Strin
 	let mut args = base_args(tools);
 	args.extend(["--no-playlist", "--no-warnings", "-g", "-f", "bestaudio/best", "--"].iter().map(|s| s.to_string()));
 	args.push(url.to_string());
+	run_direct_url(tools, &args, l).await
+}
+
+/// Same as `direct_url`, from an already extracted info file: no request to the site.
+pub async fn direct_url_from_info(tools: &ToolsConfig, info_json: &std::path::Path, l: Lang) -> Result<String, String> {
+	run_direct_url(tools, &direct_url_info_args(tools, info_json), l).await
+}
+
+fn direct_url_info_args(tools: &ToolsConfig, info_json: &std::path::Path) -> Vec<String> {
+	let mut args = base_args(tools);
+	args.push("--load-info-json".into());
+	args.push(info_json.to_string_lossy().into_owned());
+	args.extend(["--no-warnings", "-g", "-f", "bestaudio/best"].iter().map(|s| s.to_string()));
+	args
+}
+
+async fn run_direct_url(tools: &ToolsConfig, args: &[String], l: Lang) -> Result<String, String> {
 	let child = Command::new(&tools.ytdlp)
-		.args(&args)
+		.args(args)
 		.stdin(Stdio::null())
 		.stdout(Stdio::piped())
 		.stderr(Stdio::piped())
@@ -558,7 +583,8 @@ pub async fn youtube_music_best(
 }
 
 /// Link to play for a track coming from Spotify or Apple Music: YouTube Music first (by ISRC
-/// code when known, then by "artist - title"), otherwise the best YouTube video.
+/// code when known, then by "artist - title"), otherwise the best YouTube video. The details
+/// already read on YouTube Music are kept for playback (`info_cache`).
 pub async fn find_track(
 	tools: &ToolsConfig,
 	query: &str,
@@ -566,7 +592,11 @@ pub async fn find_track(
 	isrc: Option<&str>,
 	l: Lang,
 ) -> Result<String, String> {
-	find_track_inner(tools, query, expected, isrc, false, l).await.map(|f| f.url)
+	let found = find_track_inner(tools, query, expected, isrc, false, l).await?;
+	if let Some(json) = &found.json {
+		crate::info_cache::save(&found.url, json);
+	}
+	Ok(found.url)
 }
 
 /// Link found for a track, with the detailed JSON of the video when known.
@@ -894,6 +924,13 @@ mod tests {
 		assert_eq!(&args[args.len() - 2..], ["-o", "-"]);
 		assert!(args.contains(&"--ignore-config".to_string()));
 		assert!(!args.contains(&"--".to_string()));
+		// Direct link for seeking, from the same file: same options, same format.
+		let tools = ToolsConfig { proxy: "socks5://127.0.0.1:1080".into(), ..ToolsConfig::default() };
+		let args = direct_url_info_args(&tools, std::path::Path::new("data/tmp/info-1.json"));
+		let i = args.iter().position(|a| a == "--load-info-json").unwrap();
+		assert_eq!(args[i + 1], "data/tmp/info-1.json");
+		assert_eq!(&args[args.len() - 3..], ["-g", "-f", "bestaudio/best"]);
+		assert!(args.contains(&"--ignore-config".to_string()) && args.contains(&"--proxy".to_string()));
 	}
 
 	#[test]

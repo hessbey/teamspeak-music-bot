@@ -15,6 +15,7 @@ use tsproto_packets::packets::{AudioData, CodecType, OutAudio, OutPacket};
 
 use crate::config::{AudioConfig, ToolsConfig};
 use crate::i18n::Lang;
+use crate::info_cache;
 use crate::resolve::{self, Source, TrackInfo};
 use crate::text::{escape, fmt_duration};
 use crate::web::Notify;
@@ -41,6 +42,14 @@ const FADE_FRAMES: u32 = 40;
 const SEEK_MIN_SECS: u64 = 120;
 /// Below this position (s), an interrupted track restarts from the beginning.
 const RESUME_MIN_SECS: u64 = 3;
+/// The next track is prepared (link chosen, stream info extracted) once the current one has
+/// played this many frames (1 s: its own start is not slowed down)...
+const PREPARE_AFTER_FRAMES: u64 = FRAMES_PER_SEC;
+/// ... and has at most this long left (s), so that the prepared info is still fresh when its turn
+/// comes (`info_cache::MAX_AGE`).
+const PREPARE_AHEAD_SECS: u64 = 20 * 60;
+/// How often (frames) playback checks whether the next track can be prepared.
+const PREPARE_CHECK_FRAMES: u64 = 5 * FRAMES_PER_SEC;
 
 type Frame = Box<[i16]>;
 
@@ -180,6 +189,29 @@ impl Drop for Stream {
 	}
 }
 
+/// Preparation of the next track (`decode::prepare`), stopped when dropped.
+struct PrepTask(JoinHandle<()>);
+
+impl PrepTask {
+	/// Waits for the preparation to finish (the decoding of the same track starts after it).
+	async fn finish(mut self) {
+		let _ = (&mut self.0).await;
+	}
+}
+
+impl Drop for PrepTask {
+	fn drop(&mut self) {
+		self.0.abort();
+	}
+}
+
+/// Next track prepared ahead of its turn (the task is kept once finished, so that the same track
+/// is not prepared twice).
+struct Prepared {
+	track_id: u64,
+	task: PrepTask,
+}
+
 enum EndReason {
 	Finished,
 	Skipped,
@@ -256,6 +288,10 @@ pub struct Player {
 	pub current: Option<Track>,
 	stream: Option<Stream>,
 	preload: Option<Stream>,
+	/// Next track being prepared before its decoding starts.
+	prepared: Option<Prepared>,
+	/// Prepare the next track ahead of its turn (needs `info_cache`, see `set_prepare_ahead`).
+	prepare_ahead: bool,
 	pub paused: bool,
 	volume: u8,
 	gain: f32,
@@ -316,6 +352,8 @@ impl Player {
 			current: None,
 			stream: None,
 			preload: None,
+			prepared: None,
+			prepare_ahead: false,
 			paused: false,
 			volume: 0,
 			gain: 0.0,
@@ -366,6 +404,13 @@ impl Player {
 		self.tools = tools;
 		let v = self.volume;
 		self.set_volume(v);
+	}
+
+	/// Prepares the next track while the current one plays, keeping what it finds in
+	/// `info_cache` (which must be initialised).
+	pub fn set_prepare_ahead(&mut self, on: bool) {
+		self.prepare_ahead = on;
+		self.sync_prepared();
 	}
 
 	/// Bot language (at startup and whenever the settings change).
@@ -596,6 +641,7 @@ impl Player {
 		self.stream = None;
 		self.preload = None;
 		self.paused = false;
+		self.sync_prepared();
 	}
 
 	pub fn clear_queue(&mut self) -> usize {
@@ -691,6 +737,10 @@ impl Player {
 			match stream.rx.try_recv() {
 				Ok(frame) => {
 					stream.frames_played += 1;
+					let played = stream.frames_played - stream.start_frames;
+					if played % PREPARE_CHECK_FRAMES == PREPARE_AFTER_FRAMES {
+						self.sync_prepared();
+					}
 					return self.encode(frame, 1.0);
 				}
 				// Buffering (start of the track or slow network).
@@ -869,6 +919,7 @@ impl Player {
 			self.current = None;
 			self.stream = None;
 			self.preload = None;
+			self.sync_prepared();
 			return;
 		};
 		let stream = match self.preload.take() {
@@ -892,21 +943,20 @@ impl Player {
 		self.sync_preload();
 	}
 
+	/// Track played after the current one.
+	fn next_track(&self) -> Option<&Track> {
+		match self.loop_mode {
+			LoopMode::Track => self.current.as_ref(),
+			LoopMode::Queue => self.queue.front().or(self.current.as_ref()),
+			LoopMode::Off => self.queue.front(),
+		}
+	}
+
 	/// The next track is preloaded as soon as the current one is fully decoded, so that playback
 	/// continues without silence.
 	fn sync_preload(&mut self) {
 		let current_done = self.stream.as_ref().is_some_and(|s| s.decoder_done);
-		let wanted = if !current_done {
-			None
-		} else if self.loop_mode == LoopMode::Track {
-			self.current.clone()
-		} else if let Some(t) = self.queue.front() {
-			Some(t.clone())
-		} else if self.loop_mode == LoopMode::Queue {
-			self.current.clone()
-		} else {
-			None
-		};
+		let wanted = if current_done { self.next_track().cloned() } else { None };
 		match wanted {
 			None => self.preload = None,
 			Some(t) if Some(t.id) == self.preload_failed => self.preload = None,
@@ -916,6 +966,59 @@ impl Player {
 				}
 			}
 		}
+		self.sync_prepared();
+	}
+
+	/// Prepares the next track while the current one plays (`decode::prepare`): its link is chosen
+	/// and its stream info extracted well before its decoding starts, which then only has to
+	/// download. Also drops the saved stream info of the tracks no longer queued.
+	fn sync_prepared(&mut self) {
+		if !self.prepare_ahead || self.blind {
+			self.prepared = None;
+			return;
+		}
+		self.forget_unqueued_info();
+		let current_id = self.current.as_ref().map(|t| t.id);
+		let preload_id = self.preload.as_ref().map(|p| p.track_id);
+		let next = self.next_track().filter(|t| Some(t.id) != current_id && Some(t.id) != preload_id).cloned();
+		let Some(next) = next else {
+			self.prepared = None;
+			return;
+		};
+		if self.prepared.as_ref().is_some_and(|p| p.track_id == next.id) {
+			return;
+		}
+		if !self.may_prepare() {
+			self.prepared = None;
+			return;
+		}
+		let (info, tools, lang) = (next.info.clone(), self.tools.clone(), self.lang);
+		let task = PrepTask(tokio::spawn(prepare(info, tools, lang)));
+		self.prepared = Some(Prepared { track_id: next.id, task });
+	}
+
+	/// The current track has started (its first second is out) and ends within
+	/// `PREPARE_AHEAD_SECS`: the next one can be prepared.
+	fn may_prepare(&self) -> bool {
+		let Some(s) = &self.stream else { return false };
+		let started = s.decoder_done || s.frames_played >= s.start_frames + PREPARE_AFTER_FRAMES;
+		let left = self.current.as_ref().and_then(|t| t.info.duration).map(|d| d.saturating_sub(self.position()));
+		started && left.is_some_and(|l| l <= PREPARE_AHEAD_SECS)
+	}
+
+	/// Deletes the stream info saved for tracks that are neither playing nor queued any more
+	/// (played, skipped, removed, queue cleared).
+	fn forget_unqueued_info(&self) {
+		if info_cache::is_empty() {
+			return;
+		}
+		let stash = self.stash.as_ref();
+		let tracks = self.queue.iter().chain(self.current.as_ref());
+		let tracks = tracks.chain(stash.into_iter().flat_map(|s| s.queue.iter().chain(s.current.as_ref())));
+		let mut keep: HashSet<String> = tracks.map(|t| info_cache::track_key(&t.info.source)).collect();
+		let played = [self.stream.as_ref(), self.preload.as_ref()].into_iter().flatten().filter_map(|s| s.resolved_url.clone());
+		keep.extend(played.chain(stash.and_then(|s| s.resolved_url.clone())));
+		info_cache::retain(&keep);
 	}
 
 	fn spawn(&mut self, track: &Track) -> Stream {
@@ -936,7 +1039,12 @@ impl Player {
 		let plain = start == 0 && resolved.is_none();
 		let task_resolved = resolved.clone();
 		let lang = self.lang;
+		// A preparation of this track still running: the decoding waits for it, then uses its result.
+		let prep = if plain { self.prepared.take_if(|p| p.track_id == track.id).map(|p| p.task) } else { None };
 		let task = tokio::spawn(async move {
+			if let Some(prep) = prep {
+				prep.finish().await;
+			}
 			let title = info.title.clone();
 			let result = if plain {
 				decode(info, &tools, normalize, tx, None, &notice_tx, id, lang).await
@@ -988,6 +1096,7 @@ impl Player {
 		// yt-dlp and ffmpeg are killed along with their streams.
 		self.stream = None;
 		self.preload = None;
+		self.prepared = None;
 		self.preload_failed = None;
 		self.paused = false;
 		self.loop_mode = LoopMode::Off;

@@ -64,7 +64,7 @@ pub(super) async fn decode_resume(
 	let target = resume_target(resolved.as_deref(), &info.source);
 	// 1. HTTP seeking on the direct link; if that yields nothing, cut after decoding.
 	if let Some(url) = target.as_deref().filter(|u| wants_seek(start, u)) {
-		match resolve::direct_url(tools, url, lang).await {
+		match seek_link(tools, url, lang).await {
 			Ok(direct_url) => {
 				let opts = PlayOpts { cut: Some(Cut::Seek { start, direct_url }), ..PlayOpts::default() };
 				match play_url(url, &info.title, tools, normalize, &tx, &opts, notice_tx, lang).await {
@@ -78,7 +78,7 @@ pub(super) async fn decode_resume(
 	// 2. Link already played (a searched track might land on another video).
 	if let Some(url) = &resolved {
 		let opts = PlayOpts { cut: cut.clone(), ..PlayOpts::default() };
-		match play_url(url, &info.title, tools, normalize, &tx, &opts, notice_tx, lang).await {
+		match play_link(url, &info.title, tools, normalize, &tx, &opts, notice_tx, lang).await {
 			Ok(frames) => return Ok(frames),
 			Err(e) => tracing::warn!("Could not resume \"{}\" from the already played link: {}", info.title, e),
 		}
@@ -111,14 +111,14 @@ pub(super) async fn decode(
 	if direct_other_site || !tools.soundcloud_fallback || !resolve::youtube_blocked() {
 		let url = match &info.source {
 			Source::Url(u) => Ok(u.clone()),
-			Source::Search { query, duration, isrc } => resolve::find_track(tools, query, *duration, isrc.as_deref(), lang).await,
+			Source::Search { query, duration, isrc } => find_search(tools, query, *duration, isrc.as_deref(), lang).await,
 		};
 		let err = match url {
 			Ok(url) => {
 				if matches!(info.source, Source::Search { .. }) {
 					let _ = notice_tx.send(Notice::Resolved { stream_id, url: url.clone() });
 				}
-				match play_url(&url, &info.title, tools, normalize, &tx, &opts, notice_tx, lang).await {
+				match play_link(&url, &info.title, tools, normalize, &tx, &opts, notice_tx, lang).await {
 					Ok(frames) => return Ok(frames),
 					Err(e) => e,
 				}
@@ -145,6 +145,116 @@ pub(super) async fn decode(
 	tracing::info!("\"{}\" played via SoundCloud", info.title);
 	let _ = notice_tx.send(Notice::Resolved { stream_id, url: url.clone() });
 	play_url(&url, &info.title, tools, normalize, &tx, &opts, notice_tx, lang).await
+}
+
+/// Link to play for a track searched at playback time: the one already chosen when the track was
+/// prepared ahead of its turn, otherwise the search itself (`resolve::find_track`).
+async fn find_search(
+	tools: &ToolsConfig,
+	query: &str,
+	duration: Option<u64>,
+	isrc: Option<&str>,
+	lang: Lang,
+) -> Result<String, String> {
+	let key = info_cache::search_key(query, duration, isrc);
+	if let Some(url) = info_cache::choice(&key) {
+		return Ok(url);
+	}
+	let url = resolve::find_track(tools, query, duration, isrc, lang).await?;
+	info_cache::save_choice(&key, &url);
+	Ok(url)
+}
+
+/// Direct link for seeking: from the info already extracted when there is one (no request to the
+/// site), otherwise from a new extraction.
+async fn seek_link(tools: &ToolsConfig, url: &str, lang: Lang) -> Result<String, String> {
+	if let Some(path) = info_cache::lookup(url) {
+		match resolve::direct_url_from_info(tools, &path, lang).await {
+			Ok(direct) => return Ok(direct),
+			Err(e) => {
+				tracing::debug!("Saved stream info of {} gave no direct link ({}), extracting it again", url, e);
+				info_cache::forget(url);
+			}
+		}
+	}
+	resolve::direct_url(tools, url, lang).await
+}
+
+/// Plays a link (`play_url`), first from the stream info already extracted for it when there is
+/// some (`info_cache`): playback then starts without extracting the page again.
+#[allow(clippy::too_many_arguments)]
+async fn play_link(
+	url: &str,
+	title: &str,
+	tools: &ToolsConfig,
+	normalize: bool,
+	tx: &mpsc::Sender<Frame>,
+	opts: &PlayOpts,
+	notice_tx: &mpsc::UnboundedSender<Notice>,
+	lang: Lang,
+) -> Result<u64, String> {
+	let saved = if uses_saved_info(opts) { info_cache::lookup(url) } else { None };
+	play_with_info(url, saved, title, tools, normalize, tx, opts, notice_tx, lang).await
+}
+
+/// A saved info file can be used: yt-dlp downloads the stream (ffmpeg reads the direct link
+/// itself for `Cut::Seek`) and no file was given already.
+pub(super) fn uses_saved_info(opts: &PlayOpts) -> bool {
+	opts.info_json.is_none() && !matches!(opts.cut, Some(Cut::Seek { .. }))
+}
+
+/// Plays `url` from the info file `saved` if there is one. If that gives no sound (links expired
+/// or refused), the file is forgotten and the link is extracted and played as usual.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn play_with_info(
+	url: &str,
+	saved: Option<PathBuf>,
+	title: &str,
+	tools: &ToolsConfig,
+	normalize: bool,
+	tx: &mpsc::Sender<Frame>,
+	opts: &PlayOpts,
+	notice_tx: &mpsc::UnboundedSender<Notice>,
+	lang: Lang,
+) -> Result<u64, String> {
+	if let Some(path) = saved {
+		let from_info = PlayOpts { info_json: Some(path), ..opts.clone() };
+		match play_url(url, title, tools, normalize, tx, &from_info, notice_tx, lang).await {
+			Ok(frames) => return Ok(frames),
+			Err(e) => {
+				tracing::info!("Saved stream info of \"{}\" did not play ({}), extracting it again", title, e);
+				info_cache::forget(url);
+			}
+		}
+	}
+	play_url(url, title, tools, normalize, tx, opts, notice_tx, lang).await
+}
+
+/// Prepares a queued track before its turn, so that its playback starts at once: the link of a
+/// track searched at playback time is chosen, and the stream info of a YouTube link is extracted.
+/// Errors are only logged: playback will try again and report them.
+pub(super) async fn prepare(info: TrackInfo, tools: ToolsConfig, lang: Lang) {
+	// YouTube blocks the server: playback goes through SoundCloud, nothing to prepare.
+	if tools.soundcloud_fallback && resolve::youtube_blocked() {
+		return;
+	}
+	let url = match &info.source {
+		Source::Search { query, duration, isrc } => match find_search(&tools, query, *duration, isrc.as_deref(), lang).await {
+			Ok(url) => url,
+			Err(e) => {
+				tracing::debug!("Could not prepare \"{}\": {}", info.title, e);
+				return;
+			}
+		},
+		Source::Url(u) => u.clone(),
+	};
+	if !resolve::is_youtube_url(&url) || info_cache::lookup(&url).is_some() {
+		return;
+	}
+	match resolve::video_details(&tools, &url, lang).await {
+		Ok(json) => info_cache::save(&url, &json),
+		Err(e) => tracing::debug!("Could not prepare \"{}\": {}", info.title, e),
+	}
 }
 
 /// Plays a link with yt-dlp + ffmpeg (or ffmpeg alone on a direct link, `Cut::Seek`) and sends

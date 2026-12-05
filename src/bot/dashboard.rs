@@ -48,6 +48,7 @@ impl Bot {
 		}
 		if tools_changed {
 			resolve::clear_youtube_block();
+			crate::info_cache::clear();
 		}
 		if !new_cfg.bot.public_messages {
 			self.outbox.retain(|o| matches!(o.to, ReplyTo::Client(_)));

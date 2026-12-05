@@ -7,6 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Tracks start several seconds sooner. The video information yt-dlp extracts when a link or a
+  search is added is now reused to start playback, instead of reading the same video a second
+  time, and seeking far into a track uses it too. While a track plays, the next one in the queue
+  is prepared, so Spotify and Apple Music tracks no longer leave a silence between tracks. See
+  [How fast a track starts](docs/music-sources.md#how-fast-a-track-starts).
+
 ## [1.9.1] - 2026-12-01
 
 ### Changed
