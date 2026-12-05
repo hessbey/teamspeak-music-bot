@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-12-05
+
 ### Changed
 
 - Tracks start several seconds sooner. The video information yt-dlp extracts when a link or a
@@ -111,7 +113,8 @@ First public release.
 - Docker image and Docker Compose file, systemd unit for installations without Docker, and an
   end-to-end test scenario against a TeamSpeak 6 server.
 
-[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.1...HEAD
+[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.2...HEAD
+[1.9.2]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/hessbey/teamspeak-music-bot/releases/tag/v1.9.0
 [1.8.0]: https://github.com/hessbey/teamspeak-music-bot/commit/3859145828462fc1ce0c4c53e8f2e687c0c11dc5
