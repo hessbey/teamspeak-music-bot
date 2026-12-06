@@ -61,6 +61,8 @@ pub struct Track {
 	pub requested_by: String,
 	/// TeamSpeak client to notify privately if playback fails (public messages disabled).
 	pub notify: Option<Notify>,
+	/// Saved playlist (library id) this track was queued from.
+	pub playlist: Option<String>,
 }
 
 impl Track {
@@ -216,6 +218,8 @@ struct Prepared {
 enum EndReason {
 	Finished,
 	Skipped,
+	/// Skipped and taken out of its playlist: never put back by the repeat modes.
+	Removed,
 	Failed,
 }
 
@@ -476,8 +480,17 @@ impl Player {
 		id
 	}
 
-	pub fn enqueue(&mut self, info: TrackInfo, requested_by: &str, notify: Option<Notify>, front: bool) -> Enqueued {
-		let track = Track { id: self.new_id(), info, requested_by: requested_by.to_string(), notify };
+	/// Adds a track (`playlist`: the saved playlist it comes from).
+	pub fn enqueue(
+		&mut self,
+		info: TrackInfo,
+		requested_by: &str,
+		notify: Option<Notify>,
+		playlist: Option<&str>,
+		front: bool,
+	) -> Enqueued {
+		let playlist = playlist.map(str::to_string);
+		let track = Track { id: self.new_id(), info, requested_by: requested_by.to_string(), notify, playlist };
 		if let Some(stash) = self.stash.as_mut() {
 			// Blind test: nothing is started, the track waits for the end of the game.
 			let pos = if front {
@@ -579,6 +592,25 @@ impl Player {
 			self.end_current(EndReason::Skipped);
 		}
 		skipped
+	}
+
+	/// Skips the current track because `by` took it out of its saved playlist: the repeat modes do not
+	/// play it again, and its later copies from the same playlist leave the queue (those added by
+	/// hand or from another playlist stay). Returns the track and the number of copies removed.
+	pub fn drop_current(&mut self, by: &str) -> Option<(Track, usize)> {
+		if self.blind {
+			return None;
+		}
+		let track = self.current.clone()?;
+		let before = self.queue.len();
+		if let Some(from) = &track.playlist {
+			let key = crate::library::track_key(&track.info);
+			self.queue.retain(|t| t.playlist.as_ref() != Some(from) || crate::library::track_key(&t.info) != key);
+		}
+		let copies = before - self.queue.len();
+		self.skip_by = Some(by.to_string());
+		self.end_current(EndReason::Removed);
+		Some((track, copies))
 	}
 
 	/// Periodic measurement (every second) of the people present in the bot's channel: the audio
@@ -895,7 +927,7 @@ impl Player {
 	fn end_current(&mut self, reason: EndReason) {
 		self.record(match &reason {
 			EndReason::Finished => "fini",
-			EndReason::Skipped => "passe",
+			EndReason::Skipped | EndReason::Removed => "passe",
 			EndReason::Failed => "echec",
 		});
 		let finished = self.current.take();

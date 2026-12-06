@@ -76,6 +76,8 @@ const en = {
     /** Before the relative date: "Updated 3 days ago". */
     updatedAgo: 'Updated ',
     addedBy: (name: string) => `Added by ${name}`,
+    /** Tracks taken out of it (listed in its track list, where they can be put back). */
+    removed: (n: number) => plural('en', n, 'track removed', 'tracks removed'),
     playLabel: (name: string) => `Play "${name}"`,
     play: 'Play',
     tracksLabel: (name: string) => `Tracks of "${name}"`,
@@ -182,6 +184,7 @@ const fr: PlaylistsMessages = {
     unknownDuration: 'Durée inconnue',
     updatedAgo: 'Mise à jour ',
     addedBy: (name) => `Ajoutée par ${name}`,
+    removed: (n) => plural('fr', n, 'titre retiré', 'titres retirés'),
     playLabel: (name) => `Jouer « ${name} »`,
     play: 'Jouer',
     tracksLabel: (name) => `Titres de « ${name} »`,

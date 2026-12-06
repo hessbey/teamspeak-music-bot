@@ -1223,6 +1223,7 @@ fn pool_draw_avoids_recent_titles() {
 		updated_at: 0,
 		tracks: (0..20).map(|i| track(&format!("Artiste {} - Titre {}", i, i))).collect(),
 		added_by: None,
+		removed: Vec::new(),
 	};
 	let all = draw_pool(std::slice::from_ref(&p), &Default::default(), 10);
 	assert_eq!(all.len(), 20);
@@ -1459,6 +1460,14 @@ async fn router_paths() {
 		.unwrap();
 	assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND);
 	assert_eq!(res.json::<serde_json::Value>().await.unwrap()["error"], "Playlist introuvable.");
+	let res = http
+		.post(format!("{}/api/playlists/ffffffffffff/restore", base))
+		.header("cookie", &auth)
+		.json(&serde_json::json!({ "key": "url:x" }))
+		.send()
+		.await
+		.unwrap();
+	assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND);
 	// Wrong method on a route with a parameter.
 	assert_eq!(get("/api/playlists/ffffffffffff/sync").await.unwrap().status(), reqwest::StatusCode::METHOD_NOT_ALLOWED);
 	// No route: the dashboard fallback answers with an empty 404 for the API.
@@ -1470,4 +1479,99 @@ async fn router_paths() {
 	assert_eq!(res.headers()["x-frame-options"], "DENY");
 	assert_eq!(get("/api/stats?days=7").await.unwrap().status(), reqwest::StatusCode::OK);
 	server.abort();
+}
+
+/// Taking the playing track out of its playlist: the viewer sees which playlist it comes from
+/// (author's nickname only), the action needs the channel and the right to edit that playlist, and
+/// those who may edit it can put the track back. Nothing of it shows during a blind test.
+#[tokio::test]
+async fn dislike_and_restore() {
+	let (st, rx) = test_state("dislike");
+	let _ = std::fs::create_dir_all(std::env::temp_dir().join(format!("tsmb-web-dislike-{}", std::process::id())));
+	set_admins(&st, &["autre"]);
+	online(&st, vec![arthur(1)]);
+	let tok = "a1".repeat(32);
+	open(&st, &tok, SessionKind::Ts { uid: "u1".into(), name: "Arthur".into() });
+	let mine_url = "https://www.youtube.com/playlist?list=PLdislike";
+	let mine = playlist_by(&st, mine_url, "La mienne", Some(("u1", "Arthur")));
+	let theirs = playlist_by(&st, "https://www.youtube.com/playlist?list=PLother", "Celle de Perceval", Some(("u2", "Perceval")));
+	let set_current = |playlist: Option<&str>| {
+		st.snapshot.write().unwrap().current =
+			Some(TrackView { id: 5, title: "A - Un".into(), playlist: playlist.map(str::to_string), ..Default::default() });
+	};
+	let state = || async { body_json(state_handler(State(st.clone()), cookie(&tok)).await).await };
+	let dislike = || JsonBody(serde_json::from_value::<Action>(serde_json::json!({ "action": "dislike", "id": 5 })).unwrap());
+	let code = |res: Response| async move {
+		let status = res.status();
+		let v = body_json(res).await;
+		(status, v["code"].clone(), v["error"].clone())
+	};
+
+	// Someone else's playlist: shown, without any UID; refused before reaching the bot.
+	set_current(Some(&theirs));
+	let res = state_handler(State(st.clone()), cookie(&tok)).await;
+	let raw = String::from_utf8(axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+	assert!(!raw.contains("\"u2\""), "UID sent: {}", raw);
+	let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+	assert_eq!(
+		v["origin"],
+		serde_json::json!({ "id": theirs, "name": "Celle de Perceval", "added_by": { "name": "Perceval" }, "mine": false })
+	);
+	assert_eq!(v["current"]["playlist"], theirs.as_str());
+	let (status, c, e) = code(action(State(st.clone()), cookie(&tok), dislike()).await).await;
+	assert_eq!((status, c), (StatusCode::FORBIDDEN, "forbidden".into()));
+	assert_eq!(e, "Réservé aux administrateurs du bot et à Perceval, qui a ajouté cette playlist.");
+	// Their own playlist: passed to the bot with the track id they saw.
+	set_current(Some(&mine));
+	assert_eq!(state().await["origin"]["mine"], true);
+	let bot = answer_next(rx);
+	assert_eq!(action(State(st.clone()), cookie(&tok), dislike()).await.status(), StatusCode::OK);
+	assert!(matches!(bot.await.unwrap(), Some(WebCmd::Dislike { id: 5 })));
+	// Outside the bot's channel: like skipping.
+	online(&st, vec![arthur(2)]);
+	assert_eq!(code(action(State(st.clone()), cookie(&tok), dislike()).await).await.1, "not_in_channel");
+	online(&st, vec![arthur(1)]);
+	// A track not queued from a saved playlist: no origin.
+	set_current(None);
+	assert!(state().await["origin"].is_null());
+	assert!(state().await["current"].get("playlist").is_none());
+
+	// Removed tracks: listed with the playlist (nickname only), put back by those who may edit it.
+	for id in [&mine, &theirs] {
+		st.library.remove_track(id, &track("A - Un"), "Perceval", Lang::Fr).unwrap();
+	}
+	let key = crate::library::track_key(&track("A - Un"));
+	let v = body_json(playlist_get(State(st.clone()), cookie(&tok), axum::extract::Path(mine.clone())).await).await;
+	assert_eq!((v["tracks"].as_array().unwrap().len(), v["removed"][0]["key"].clone()), (1, key.clone().into()));
+	assert_eq!((v["removed"][0]["by"].clone(), v["removed"][0]["track"]["title"].clone()), ("Perceval".into(), "A - Un".into()));
+	let restore = |id: &str, key: &str| {
+		playlist_restore(
+			State(st.clone()),
+			cookie(&tok),
+			axum::extract::Path(id.to_string()),
+			JsonBody(RestoreBody { key: key.into() }),
+		)
+	};
+	let (status, c, _) = code(restore(&theirs, &key).await).await;
+	assert_eq!((status, c), (StatusCode::FORBIDDEN, "forbidden".into()));
+	assert_eq!(st.library.get(&theirs).unwrap().removed.len(), 1);
+	let (status, _, e) = code(restore(&mine, "url:https://exemple.fr/autre.mp3").await).await;
+	assert_eq!((status, e), (StatusCode::BAD_REQUEST, "Ce titre n'est plus dans la liste des titres retirés.".into()));
+	assert_eq!(restore(&mine, &"x".repeat(3000)).await.status(), StatusCode::BAD_REQUEST);
+	assert_eq!(restore("ffffffffffff", &key).await.status(), StatusCode::NOT_FOUND);
+	let res = restore(&mine, &key).await;
+	assert_eq!(res.status(), StatusCode::OK);
+	assert_eq!(body_json(res).await["message"], "« A - Un » est de nouveau dans « La mienne ».");
+	assert_eq!(st.library.get(&mine).unwrap().tracks[0].title, "A - Un");
+
+	// Blind test running on that playlist: no origin, action and restoring refused.
+	st.library.remove_track(&mine, &track("A - Un"), "Arthur", Lang::Fr).unwrap();
+	set_current(Some(&mine));
+	running_game(&st, &mine, mine_url);
+	st.snapshot.write().unwrap().blindtest = st.blind.lock().brief();
+	assert!(state().await["origin"].is_null());
+	let (status, c, _) = code(action(State(st.clone()), cookie(&tok), dislike()).await).await;
+	assert_eq!((status, c), (StatusCode::CONFLICT, "blindtest_running".into()));
+	let (status, c, _) = code(restore(&mine, &key).await).await;
+	assert_eq!((status, c), (StatusCode::CONFLICT, "blindtest_running".into()));
 }

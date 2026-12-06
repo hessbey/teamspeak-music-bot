@@ -118,6 +118,15 @@ export function playlistEditReason(lang: Lang, s: Snapshot, p: EditablePlaylist)
   return p.added_by ? adderOnly(lang, p.added_by.name) : messages[lang].adminOnly;
 }
 
+/** Why the current track cannot be taken out of the saved playlist it was queued from, or null:
+ *  controlling the music (like skipping) and editing that playlist. Null as well when the track
+ *  does not come from a saved playlist (the button is not shown then). */
+export function dislikeReason(lang: Lang, s: Snapshot): string | null {
+  const denied = disabledReason(lang, s, 'control');
+  if (denied) return denied;
+  return s.origin ? playlistEditReason(lang, s, s.origin) : null;
+}
+
 /** Note under the import field, and the button tooltip. */
 export interface LockedNote {
   note: string;

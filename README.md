@@ -124,6 +124,7 @@ channel.
 |---|---|
 | `!play <link or search>` | Plays, or adds to the queue |
 | `!skip` | Skips to the next track |
+| `!dislike` | Removes the current track from the saved playlist it came from, and skips it |
 | `!pause` · `!resume` | Pauses · resumes |
 | `!queue` · `!np` | Shows the queue · the current track |
 | `!volume [0-100]` | Shows or sets the volume (reserved for administrators once a list is set) |

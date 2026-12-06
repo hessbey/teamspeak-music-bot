@@ -511,7 +511,9 @@ export default function PlaylistsView() {
         defaultShuffle={prefs.shuffle}
         playDenied={playDenied}
         replaceDenied={replaceDenied}
+        editDenied={openSummary ? editDenied(openSummary) : null}
         onClose={onCloseDialog}
+        onChanged={load}
         onPlay={playNow}
       />
     </div>

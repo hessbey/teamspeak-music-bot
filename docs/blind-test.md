@@ -53,7 +53,9 @@ stop the game; if the starter is away for more than one minute, any player prese
   behaviours can still be changed (chat details in
   [Chat commands](commands.md#during-a-blind-test)).
 - A playlist used by the game cannot be viewed, deleted, re-imported (dashboard, `!import`) or
-  refreshed, and lyrics are not available.
+  refreshed, and no track can be removed from it or put back; lyrics are not available.
+- Removing the playing track from its playlist (`!dislike`, or the button next to **Next**) is
+  refused: it would give the answer away.
 
 ## When a game stops by itself
 

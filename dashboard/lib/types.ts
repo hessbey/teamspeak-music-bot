@@ -130,6 +130,8 @@ export interface TrackView {
   link: string | null;
   duration: number | null;
   requested_by: string;
+  /** Saved playlist (library id) the track was queued from; missing otherwise. */
+  playlist?: string | null;
 }
 
 export interface ChannelView {
@@ -188,6 +190,18 @@ export interface Snapshot {
   lang?: Lang;
   /** The logged-in person and their permissions, recomputed on every request. */
   me: Me;
+  /** Saved playlist the current track was queued from, as seen by this session; null for a track
+   *  added by hand and during a blind test (missing from an older bot). */
+  origin?: TrackOrigin | null;
+}
+
+/** Saved playlist the current track comes from: whoever may edit it can take the track out. */
+export interface TrackOrigin {
+  id: string;
+  name: string;
+  added_by: AddedBy | null;
+  /** The current session added the playlist. */
+  mine: boolean;
 }
 
 export interface BotConfig {
@@ -266,6 +280,8 @@ export interface PlaylistSummary {
   added_by: AddedBy | null;
   /** The current session added it (its TeamSpeak unique identifier is never sent). */
   mine: boolean;
+  /** Tracks removed from it (missing from an older bot). */
+  removed_count?: number;
 }
 
 /** Author of a playlist: they can rename, delete and update it. */
@@ -289,8 +305,24 @@ export interface SavedTrack {
   meta?: TrackMeta | null;
 }
 
-export interface Playlist extends Omit<PlaylistSummary, 'count' | 'duration'> {
+export interface Playlist extends Omit<PlaylistSummary, 'count' | 'duration' | 'removed_count'> {
   tracks: SavedTrack[];
+  /** Tracks taken out of it, oldest first: left out when it is updated from its source until they
+   *  are restored (missing when there are none). */
+  removed?: RemovedTrack[];
+}
+
+/** Track taken out of a saved playlist (src/library.rs, RemovedTrack). */
+export interface RemovedTrack {
+  /** Stable identity of the track, sent back to restore it. */
+  key: string;
+  track: SavedTrack;
+  /** When it was removed (Unix seconds). */
+  at: number;
+  /** Nickname of whoever removed it (stored data: may be « Tableau de bord » or « Administrateur »). */
+  by?: string | null;
+  /** Position it had in the playlist. */
+  pos?: number;
 }
 
 export interface ImportResult {

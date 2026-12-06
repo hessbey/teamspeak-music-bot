@@ -16,6 +16,7 @@ const {
   canJoinChannel,
   canSetVolume,
   disabledReason,
+  dislikeReason,
   importLinkLimit,
   joinChannelReason,
   lockedLinksNote,
@@ -292,4 +293,31 @@ test('every English reason is English', () => {
   }
   const s = snap(ts('member', { presence: 'unknown', in_channel: false, can: { control: false, admin: false, library: false, settings: false } }), null, false);
   for (const need of NEEDS) assertEnglish(disabledReason('en', s, need) ?? '');
+});
+
+test('remove the current track from its playlist: control and the right to edit that playlist', () => {
+  const origin = (added_by: string | null, mine: boolean) => ({ id: '0123456789ab', name: 'Taverne', added_by: added_by ? { name: added_by } : null, mine });
+  const member = snap(ts('member'));
+  // Track added by hand: nothing to remove it from.
+  assert.equal(dislikeReason('fr', member), null);
+  member.origin = origin('Merlin', true);
+  assert.equal(dislikeReason('fr', member), null);
+  member.origin = origin('Perceval', false);
+  assert.equal(dislikeReason('fr', member), 'Réservé aux administrateurs du bot et à Perceval, qui a ajouté cette playlist.');
+  assert.equal(dislikeReason('en', member), 'Reserved for bot administrators and Perceval, who added this playlist.');
+  member.origin = origin(null, false);
+  assert.equal(dislikeReason('fr', member), 'Réservé aux administrateurs du bot.');
+  // Administrators and the password session: any playlist.
+  for (const me of [OWNER, ts('admin')]) {
+    const s = snap(me);
+    s.origin = origin('Perceval', false);
+    assert.equal(dislikeReason('fr', s), null);
+  }
+  // Like skipping: in the bot's channel, never during a game.
+  const outside = snap(ts('member', { in_channel: false, can: { control: false, admin: false, library: true, settings: false } }));
+  outside.origin = origin('Merlin', true);
+  assert.equal(dislikeReason('fr', outside), 'Rejoins le canal « Taverne » du bot pour interagir.');
+  const game = snap(OWNER, GAME);
+  game.origin = origin('Merlin', true);
+  assert.equal(dislikeReason('fr', game), 'Blind test en cours.');
 });

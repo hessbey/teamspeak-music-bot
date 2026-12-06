@@ -10,6 +10,9 @@ pub struct TrackView {
 	pub link: Option<String>,
 	pub duration: Option<u64>,
 	pub requested_by: String,
+	/// Saved playlist (library id) the track was queued from.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub playlist: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -92,6 +95,11 @@ pub enum WebCmd {
 	Pause,
 	Resume,
 	Skip,
+	/// Takes the track with id `id` out of the saved playlist it was played from and skips it
+	/// (refused if it is no longer the current one).
+	Dislike {
+		id: u64,
+	},
 	/// Seek to `secs` seconds in the track with id `id` (refused if it is no longer the current one).
 	Seek {
 		id: u64,
@@ -113,7 +121,9 @@ pub enum WebCmd {
 	Ui(crate::config::UiConfig),
 	ApplyConfig(Box<crate::panel_config::ConfigEdit>),
 	SetPasswordHash(String),
+	/// Plays saved playlist `id`.
 	PlayTracks {
+		id: String,
 		name: String,
 		tracks: Vec<crate::resolve::TrackInfo>,
 		mode: PlayMode,
@@ -295,6 +305,18 @@ impl WebError {
 			tr!(l,
 				en: "The track changed in the meantime: playback was not moved.",
 				fr: "Le titre a changé entre-temps : la lecture n'a pas été déplacée.",
+			),
+		)
+	}
+
+	/// The track to take out of its playlist is no longer the current one.
+	pub fn track_changed_removed(l: Lang) -> Self {
+		Self::new(
+			StatusCode::CONFLICT,
+			"track_changed",
+			tr!(l,
+				en: "The track changed in the meantime: nothing was removed.",
+				fr: "Le titre a changé entre-temps : rien n'a été retiré.",
 			),
 		)
 	}

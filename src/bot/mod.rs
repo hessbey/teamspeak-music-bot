@@ -41,6 +41,7 @@ mod blindtest;
 mod commands;
 mod connection;
 mod dashboard;
+mod dislike;
 mod outbox;
 mod presence;
 
@@ -48,6 +49,7 @@ use self::blindtest::*;
 use self::commands::*;
 use self::connection::*;
 use self::dashboard::*;
+use self::dislike::*;
 use self::outbox::*;
 use self::presence::*;
 
@@ -436,7 +438,7 @@ impl Bot {
 			Internal::Resolved { requester, notify, front, result, .. } => {
 				self.pending = self.pending.saturating_sub(1);
 				if let Ok(res) = result {
-					self.add_tracks(res, &requester, notify, front, self.lang());
+					self.add_tracks(res, &requester, notify, None, front, self.lang());
 				}
 				None
 			}
@@ -761,7 +763,7 @@ impl Bot {
 							let msg = request_failed(&e, self.lang());
 							self.say(&mut con, reply, &msg);
 						}
-						Ok(res) => match self.add_tracks(res, &requester, notify, front, self.lang()) {
+						Ok(res) => match self.add_tracks(res, &requester, notify, None, front, self.lang()) {
 							Some(msg) => {
 								self.say(&mut con, reply, &msg);
 							}

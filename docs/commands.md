@@ -32,6 +32,7 @@ bot answers in English or French (**Settings › Chat and commands › Bot langu
 | `!play <link or search>` | Plays, or adds to the queue. Without an argument: resumes playback if paused |
 | `!playnext <link or search>` | Adds to the front of the queue |
 | `!skip [n]` | Skips to the next track; with *n*, skips *n* tracks at once ¹ |
+| `!dislike` | Removes the current track from the saved playlist it was played from, for good, and skips it ³ |
 | `!pause` · `!resume` | Pauses · resumes |
 | `!queue` · `!np` | Shows the queue · the current track |
 | `!shuffle` | Shuffles the queue |
@@ -55,7 +56,12 @@ bot answers in English or French (**Settings › Chat and commands › Bot langu
 once (`!skip 3`) is reserved; a plain `!skip` is open to everyone.<br>
 ² Open to everyone, from any channel (at most 5 links at a time for a member). A link that was
 already imported only updates its playlist for administrators and for the person who added it
-(see [Permissions](dashboard.md#permissions)).
+(see [Permissions](dashboard.md#permissions)).<br>
+³ Same rights as editing that playlist: administrators and the person who added it. The track also
+leaves the queue if it was queued again from that playlist, and repeat does not bring it back. It
+stays out when the playlist is updated from its source; it can be put back from the playlist's
+track list on the dashboard (see [Playlists](dashboard.md#playlists)). For a track that was not
+played from a saved playlist, the bot suggests `!skip`.
 
 Accepted values:
 
@@ -78,6 +84,7 @@ Every alias follows the same rules as the main command name.
 | `!play` | `!p`, `!joue`, `!jouer`, `!add` |
 | `!playnext` | `!pn`, `!next-up`, `!ensuite` |
 | `!skip` | `!s`, `!next`, `!n`, `!suivant`, `!passer` |
+| `!dislike` | `!nope`, `!jaimepas`, `!beurk` |
 | `!pause` | none |
 | `!resume` | `!reprendre`, `!continue`, `!unpause`, `!r` |
 | `!shuffle` | `!melange`, `!mélange`, `!mix` |
@@ -107,7 +114,7 @@ Every alias follows the same rules as the main command name.
   administrators.", or, for `!skip n`, "Skipping several tracks is reserved for the bot
   administrators."
 - **Being in the bot's channel**: commands that act on the music (`!play`, `!playnext`, `!skip`,
-  `!pause`, `!resume`, `!stop`, `!clear`, `!shuffle`, `!remove`, `!loop`, `!playlist`,
+  `!dislike`, `!pause`, `!resume`, `!stop`, `!clear`, `!shuffle`, `!remove`, `!loop`, `!playlist`,
   `!volume <n>`, and a link pasted in a private message) require being in the bot's channel,
   administrators included. The others work from any channel. `!volume` without an argument is
   exempt from this rule only: it stays reserved for administrators once a list is set. Outside
@@ -117,5 +124,5 @@ Every alias follows the same rules as the main command name.
 
 ## During a blind test
 
-During a [blind test](blind-test.md), music commands (except `!volume`) and `!join` are refused,
-and `!np`, `!queue` and `!lyrics` reveal nothing about the track playing.
+During a [blind test](blind-test.md), music commands (except `!volume`), `!dislike` and `!join`
+are refused, and `!np`, `!queue` and `!lyrics` reveal nothing about the track playing.

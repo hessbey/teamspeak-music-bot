@@ -30,6 +30,15 @@ const en = {
   sending: 'Sending…',
   retry: 'Retry',
   play: 'Play',
+  /** Tracks taken out of the playlist ("I don't like it" while it played). */
+  removedTitle: (n: number) => `Removed tracks (${fmtNumber('en', n)})`,
+  removedHint: 'They stay out when the playlist is updated from its source.',
+  /** `name`: who removed it; `date`: when. */
+  removedBy: (name: string, date: string) => `removed by ${name} on ${date}`,
+  removedOn: (date: string) => `removed on ${date}`,
+  restore: 'Restore',
+  restoreLabel: (title: string) => `Put "${title}" back in the playlist`,
+  restoreFailed: 'Could not put the track back.',
 };
 
 export type TracksMessages = typeof en;
@@ -58,6 +67,13 @@ const fr: TracksMessages = {
   sending: 'Envoi…',
   retry: 'Réessayer',
   play: 'Jouer',
+  removedTitle: (n) => `Titres retirés (${fmtNumber('fr', n)})`,
+  removedHint: 'Ils ne reviennent pas quand la playlist est mise à jour depuis sa source.',
+  removedBy: (name, date) => `retiré par ${name} le ${date}`,
+  removedOn: (date) => `retiré le ${date}`,
+  restore: 'Remettre',
+  restoreLabel: (title) => `Remettre « ${title} » dans la playlist`,
+  restoreFailed: 'Impossible de remettre le titre.',
 };
 
 export const messages: Catalog<TracksMessages> = { en, fr };

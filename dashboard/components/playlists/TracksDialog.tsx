@@ -6,7 +6,8 @@ import { playlistInGameText } from '@/components/access';
 import { api, hasCode, safeHref } from '@/lib/api';
 import { fmtDuration } from '@/lib/format';
 import { fmtDate, useLang } from '@/lib/i18n';
-import type { Playlist, PlaylistSummary, PlayMode, SavedTrack } from '@/lib/types';
+import type { Playlist, PlaylistSummary, PlayMode, RemovedTrack, SavedTrack } from '@/lib/types';
+import { shownName } from '@/components/stats/locale';
 import { IconClose, IconExternal, IconPlay, IconSearch, IconWarn } from './Icons';
 import PlayOptions, { allowedMode } from './PlayOptions';
 import SourceCrest, { sourceClass, sourceName } from './SourceCrest';
@@ -30,7 +31,11 @@ interface Props {
   /** Reasons for refusals, or null: play (add, next), replace the queue. */
   playDenied: string | null;
   replaceDenied: string | null;
+  /** Why this person cannot edit the playlist (put removed tracks back), or null. */
+  editDenied: string | null;
   onClose: () => void;
+  /** The playlist changed (a removed track was put back): the library list is reloaded. */
+  onChanged: () => void;
   /** Starts the playlist; returns the error message, if any. It is shown inside the dialog:
      *  toasts go under a modal dialog (the browser's top layer). */
   onPlay: (p: PlaylistSummary, mode: PlayMode, shuffle: boolean) => Promise<string | null>;
@@ -72,7 +77,65 @@ const TrackRows = memo(function TrackRows({ rows }: { rows: Row[] }) {
   );
 });
 
-function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenied, replaceDenied, onClose, onPlay }: Props) {
+/** Tracks taken out of the playlist, with a button to put each one back. */
+function RemovedTracks({
+  removed,
+  denied,
+  busyKey,
+  onRestore,
+}: {
+  removed: RemovedTrack[];
+  denied: string | null;
+  busyKey: string | null;
+  onRestore: (r: RemovedTrack) => void;
+}) {
+  const { lang } = useLang();
+  const t = messages[lang];
+  // Most recently removed first.
+  const rows = useMemo(() => [...removed].reverse(), [removed]);
+  return (
+    <details className={styles.removed}>
+      <summary className={styles.removedSummary}>{t.removedTitle(removed.length)}</summary>
+      <p className={`small muted ${styles.removedHint}`}>{t.removedHint}</p>
+      <ul className={styles.list}>
+        {rows.map((r) => {
+          const date = fmtDate(lang, r.at);
+          return (
+            <li key={r.key} className={`${styles.row} ${styles.removedRow}`}>
+              <span className={styles.removedText}>
+                <span className={styles.trackTitle}>{r.track.title}</span>
+                <span className={styles.removedMeta}>{r.by ? t.removedBy(shownName(lang, r.by), date) : t.removedOn(date)}</span>
+              </span>
+              <button
+                type="button"
+                className="btn btn--small"
+                onClick={() => onRestore(r)}
+                disabled={!!denied || busyKey !== null}
+                aria-label={t.restoreLabel(r.track.title)}
+                title={denied ?? t.restoreLabel(r.track.title)}
+              >
+                {busyKey === r.key ? t.sending : t.restore}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+function TracksDialog({
+  summary,
+  animate,
+  defaultMode,
+  defaultShuffle,
+  playDenied,
+  replaceDenied,
+  editDenied,
+  onClose,
+  onChanged,
+  onPlay,
+}: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -91,6 +154,9 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
   const [shuffle, setShuffle] = useState(defaultShuffle);
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState(false);
+  /** Removed track being put back (its key), and the outcome shown under the list. */
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const [restoreMsg, setRestoreMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const id = summary?.id ?? null;
 
@@ -113,6 +179,8 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
     setData(null);
     setError(null);
     setPlayError('');
+    setRestoreMsg(null);
+    setRestoring(null);
     setQuery('');
     setShown(PAGE);
     setMode(allowedMode(defaultMode, { replace: replaceDenied }));
@@ -172,6 +240,28 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
     }
     setClosing(true);
     setTimeout(onClose, 180);
+  }
+
+  // The answer is shown inside the dialog: toasts go under a modal dialog.
+  async function restore(r: RemovedTrack) {
+    if (!id || restoring || editDenied) return;
+    setRestoring(r.key);
+    setRestoreMsg(null);
+    try {
+      const res = await api.restoreTrack(id, r.key);
+      setRestoreMsg({ ok: true, text: res.message ?? '' });
+    } catch (e) {
+      setRestoreMsg({ ok: false, text: errorText(t.restoreFailed, e) });
+      setRestoring(null);
+      return;
+    }
+    onChanged();
+    // The list shown follows (a failed reload keeps the old one: the card count is right anyway).
+    await api
+      .playlist(id)
+      .then(setData)
+      .catch(() => {});
+    setRestoring(null);
   }
 
   // "Play" stays focusable while sending (aria-disabled rather than disabled): disabled, it would
@@ -316,6 +406,14 @@ function TracksDialog({ summary, animate, defaultMode, defaultShuffle, playDenie
                   </button>
                 )}
               </>
+            )}
+            {restoreMsg && (
+              <p className={restoreMsg.ok ? `small ${styles.restored}` : styles.playError} role={restoreMsg.ok ? 'status' : 'alert'}>
+                {!restoreMsg.ok && <IconWarn />} <span>{restoreMsg.text}</span>
+              </p>
+            )}
+            {data && !query && (data.removed?.length ?? 0) > 0 && (
+              <RemovedTracks removed={data.removed ?? []} denied={editDenied} busyKey={restoring} onRestore={restore} />
             )}
           </div>
 

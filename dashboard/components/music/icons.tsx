@@ -37,6 +37,7 @@ const LOCAL = {
   ensuite: styles.ensuite,
   coffre: styles.coffre,
   sablier: styles.sablier,
+  pouceBas: styles.pouceBas,
 } as const;
 
 export type IconName = GlobalIcon | keyof typeof LOCAL;

@@ -133,6 +133,9 @@ export type Action =
   /** Seek to `position` seconds in track `id` (rejected with 409 `track_changed` if it is no
    *  longer playing); pause state is kept. */
   | { action: 'seek'; id: number; position: number }
+  /** Take track `id` (the current one) out of the saved playlist it was queued from, for good,
+   *  and skip it; 409 `track_changed` if it is no longer playing. */
+  | { action: 'dislike'; id: number }
   | { action: 'volume'; value: number }
   | { action: 'loop'; mode: LoopMode }
   | { action: 'remove'; id: number }
@@ -166,6 +169,9 @@ export const api = {
   renamePlaylist: (id: string, name: string) =>
     request<ApiMessage>(`/api/playlists/${encodeURIComponent(id)}/rename`, { name }),
   deletePlaylist: (id: string) => request<ApiMessage>(`/api/playlists/${encodeURIComponent(id)}/delete`, {}),
+  /** Put a removed track (`key`: RemovedTrack.key) back in the playlist. */
+  restoreTrack: (id: string, key: string) =>
+    request<ApiMessage>(`/api/playlists/${encodeURIComponent(id)}/restore`, { key }),
   playPlaylist: (id: string, mode: PlayMode, shuffle: boolean) =>
     request<ApiMessage>(`/api/playlists/${encodeURIComponent(id)}/play`, { mode, shuffle }),
   saveQueueAsPlaylist: (name: string) => request<ApiMessage>('/api/playlists/from-queue', { name }),

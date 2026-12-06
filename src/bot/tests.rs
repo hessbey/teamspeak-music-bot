@@ -52,6 +52,7 @@ fn channel_rule_for_every_alias() {
 		CMD_PLAY,
 		CMD_PLAYNEXT,
 		CMD_SKIP,
+		CMD_DISLIKE,
 		CMD_PAUSE,
 		CMD_RESUME,
 		CMD_STOP,
@@ -88,6 +89,7 @@ fn aliases_are_unique() {
 		CMD_PLAY,
 		CMD_PLAYNEXT,
 		CMD_SKIP,
+		CMD_DISLIKE,
 		CMD_PAUSE,
 		CMD_RESUME,
 		CMD_SHUFFLE,
@@ -171,12 +173,15 @@ fn help_mentions_channel_rule_and_login() {
 	assert!(h.contains("!loop [off|titre|file] — répétition"));
 	assert!(h.contains("Pour contrôler la musique, il faut être dans le canal du bot."));
 	assert!(h.contains("!connexion — reçois en privé un code de connexion au tableau de bord"));
+	assert!(h.contains("\n!jaimepas — retire le titre en cours de sa playlist enregistrée et le passe\n"));
 	assert!(h.contains("Blind test : sur le tableau de bord, page « Blind test »."));
 	assert!(h.ends_with("Astuce : en message privé, colle simplement un lien."));
 	let h = help_text(".", Lang::En);
 	assert!(h.starts_with("[b]Music bot commands[/b]\n.play <link or search>"), "{}", h);
 	assert!(h.contains(".loop [off|track|queue] — repeat"));
 	assert!(h.contains(".login — get a dashboard login code privately"));
+	assert!(h.contains("\n.dislike — remove the current track from its saved playlist and skip it\n"));
+	assert!(!h.contains("jaimepas"));
 	assert!(h.contains(".playlist <n> [shuffle] — play one"));
 	assert!(h.contains("To control the music, you must be in the bot's channel."));
 	assert!(!h.contains("connexion"));
@@ -235,6 +240,7 @@ fn summary(name: &str, count: usize) -> crate::library::Summary {
 		with_meta: 0,
 		added_by: None,
 		mine: false,
+		removed_count: 0,
 	}
 }
 
@@ -394,12 +400,13 @@ fn config_edit_with(admins: &[&str]) -> crate::panel_config::ConfigEdit {
 
 fn sample_cmds() -> Vec<(&'static str, WebCmd)> {
 	let tracks = || crate::resolve::Resolved::default();
-	let play = |mode| WebCmd::PlayTracks { name: "P".into(), tracks: vec![], mode, shuffle: false };
+	let play = |mode| WebCmd::PlayTracks { id: "0123456789ab".into(), name: "P".into(), tracks: vec![], mode, shuffle: false };
 	vec![
 		("add", WebCmd::Add { tracks: tracks(), front: false }),
 		("pause", WebCmd::Pause),
 		("resume", WebCmd::Resume),
 		("skip", WebCmd::Skip),
+		("dislike", WebCmd::Dislike { id: 1 }),
 		("seek", WebCmd::Seek { id: 1, secs: 30 }),
 		("stop", WebCmd::Stop),
 		("clear", WebCmd::Clear),
@@ -458,6 +465,9 @@ fn authorize_matrix() {
 		("pause", false, None, nic, off),
 		("resume", false, None, nic, off),
 		("skip", false, None, nic, off),
+		// The right to edit the playlist is checked when the command runs (`dislike_current`).
+		("dislike", false, None, nic, off),
+		("dislike", true, None, nic, off),
 		("seek", false, None, nic, off),
 		("shuffle", false, None, nic, off),
 		("loop", false, None, nic, off),
@@ -532,6 +542,7 @@ fn refused_while_blind_test_runs() {
 		"pause",
 		"resume",
 		"skip",
+		"dislike",
 		"seek",
 		"stop",
 		"clear",
@@ -673,7 +684,7 @@ fn now_playing_translates_the_dashboard_requester() {
 			meta: None,
 		};
 		let by = crate::stats::DASHBOARD_REQUESTER.to_string();
-		bot.player.current = Some(crate::player::Track { id: 1, info, requested_by: by, notify: None });
+		bot.player.current = Some(crate::player::Track { id: 1, info, requested_by: by, notify: None, playlist: None });
 		let text = bot.now_playing_text();
 		assert_eq!(text, expected);
 		if l == Lang::En {
@@ -696,7 +707,13 @@ fn snapshot_hides_the_game() {
 		meta: None,
 	};
 	for title in ["Daft Punk - Get Lucky", "Stromae - Papaoutai"] {
-		player.queue.push_back(crate::player::Track { id: 1, info: info(title), requested_by: "Arthur".into(), notify: None });
+		player.queue.push_back(crate::player::Track {
+			id: 1,
+			info: info(title),
+			requested_by: "Arthur".into(),
+			notify: None,
+			playlist: None,
+		});
 	}
 	player.loop_mode = LoopMode::Queue;
 	player.begin_blind();
@@ -812,4 +829,129 @@ fn english_dashboard_errors() {
 	}
 	assert_eq!(seek_error(SeekError::Idle, Lang::Fr).message, "Rien en cours de lecture.");
 	assert_eq!(seek_error(SeekError::Idle, Lang::En).message, "Nothing is playing.");
+}
+
+/// Bot with an empty data directory and administrator list `admins` (empty: everyone).
+fn bot_in(dir: &std::path::Path, admins: &[&str]) -> Bot {
+	let base = Config::default();
+	let layer = Settings { language: Some(Lang::Fr), ..Default::default() };
+	let mut cfg = Config::compose(&base, &layer).unwrap();
+	cfg.bot.admins = admins.iter().map(|a| a.to_string()).collect();
+	Bot::new(base, layer, dir.join("settings.json"), cfg, Identity::create(), None).unwrap()
+}
+
+fn song(title: &str) -> crate::resolve::TrackInfo {
+	crate::resolve::TrackInfo {
+		title: title.into(),
+		source: crate::resolve::Source::Url(format!("https://example.com/{}.mp3", title)),
+		duration: Some(200),
+		link: None,
+		meta: None,
+	}
+}
+
+/// Current track `id` from playlist `playlist` (10 s played).
+fn playing_from(bot: &mut Bot, id: u64, title: &str, playlist: Option<&str>) {
+	bot.player.current = Some(crate::player::Track {
+		id,
+		info: song(title),
+		requested_by: "Arthur".into(),
+		notify: None,
+		playlist: playlist.map(str::to_string),
+	});
+}
+
+/// Taking the current track out of its playlist: same rights as editing that playlist, the track
+/// leaves the playlist for good and is skipped, its queued copies from that playlist go too.
+#[tokio::test]
+async fn dislike_from_the_chat_and_the_dashboard() {
+	let dir = std::env::temp_dir().join(format!("bot-test-{}", crate::auth::random_token()));
+	std::fs::create_dir_all(&dir).unwrap();
+	let mut bot = bot_in(&dir, &["admin="]);
+	let arthur = crate::library::Editor { uid: Some("arthur=".into()), name: "Arthur".into(), admin: false };
+	let res = Resolved { tracks: vec![song("a"), song("b"), song("c")], collection: Some("Taverne".into()), truncated: false };
+	let (p, _) = bot.library.import("", None, res, &arthur, Lang::Fr).unwrap();
+	// Queued from the playlist: every track remembers it.
+	let res = Resolved { tracks: bot.library.get(&p.id).unwrap().tracks, collection: Some(p.name.clone()), truncated: false };
+	bot.add_tracks(res, "Arthur", None, Some(&p.id), false, Lang::Fr);
+	assert_eq!(bot.player.current.as_ref().unwrap().playlist.as_deref(), Some(p.id.as_str()));
+	assert!(bot.player.queue.iter().all(|t| t.playlist.as_deref() == Some(p.id.as_str())));
+	// The same track queued again from the playlist, and by hand.
+	bot.player.enqueue(song("a"), "Merlin", None, Some(&p.id), false);
+	bot.player.enqueue(song("a"), "Merlin", None, None, false);
+	bot.player.loop_mode = LoopMode::Queue;
+	let first = bot.player.current.as_ref().unwrap().id;
+
+	// Someone else: refused with the playlist's own reason.
+	let perceval = crate::library::Editor { uid: Some("perceval=".into()), name: "Perceval".into(), admin: false };
+	let r = bot.dislike_current(&perceval, None, Lang::Fr);
+	assert_eq!(
+		dislike_chat(&r, "!", Lang::Fr),
+		"[color=red]Réservé aux administrateurs du bot et à Arthur, qui a ajouté cette playlist.[/color]"
+	);
+	// The track shown on the dashboard is no longer playing.
+	let owner = editor_for(&Requester::dashboard(), &bot.cfg.bot);
+	assert_eq!(bot.dislike_current(&owner, Some(first + 100), Lang::Fr), Err(DislikeRefusal::Changed));
+	assert_eq!(bot.player.current.as_ref().unwrap().id, first);
+	// Its author: removed from the playlist (saved), skipped, the copy from the playlist dropped.
+	let r = bot.dislike_current(&arthur, None, Lang::Fr).unwrap();
+	assert_eq!((r.title.as_str(), r.playlist.as_str()), ("a", "Taverne"));
+	let titles = |bot: &Bot| bot.library.get(&p.id).unwrap().tracks.iter().map(|t| t.title.clone()).collect::<Vec<_>>();
+	assert_eq!(titles(&bot), ["b", "c"]);
+	let saved = crate::library::Library::load(&dir.join("library.json")).get(&p.id).unwrap();
+	assert_eq!((saved.removed.len(), saved.removed[0].by.as_deref()), (1, Some("Arthur")));
+	assert_eq!(bot.player.current.as_ref().unwrap().info.title, "b");
+	let queue: Vec<(&str, Option<&str>)> =
+		bot.player.queue.iter().map(|t| (t.info.title.as_str(), t.playlist.as_deref())).collect();
+	assert_eq!(queue, [("c", Some(p.id.as_str())), ("a", None)], "not put back by the repeat mode");
+	// From the dashboard: the password session may, with the track id it saw.
+	let id = bot.player.current.as_ref().unwrap().id;
+	let req = |cmd| WebRequest { cmd, by: Requester::dashboard(), lang: Lang::En };
+	assert_eq!(
+		bot.handle_web(req(WebCmd::Dislike { id }), None).unwrap(),
+		"\"b\" removed from \"Taverne\" (it can be put back from the Playlists page)."
+	);
+	assert_eq!(titles(&bot), ["c"]);
+	assert_eq!(bot.player.current.as_ref().unwrap().info.title, "c");
+	// A member through the dashboard: the administrator list is read again.
+	let id = bot.player.current.as_ref().unwrap().id;
+	let member = Requester { name: "Perceval".into(), uid: Some("perceval=".into()), notify: None };
+	let admin = Requester { uid: Some("admin=".into()), ..member.clone() };
+	assert!(!editor_for(&member, &bot.cfg.bot).admin && editor_for(&admin, &bot.cfg.bot).admin);
+	let e = dislike_web(bot.dislike_current(&editor_for(&member, &bot.cfg.bot), Some(id), Lang::En), Lang::En).unwrap_err();
+	assert_eq!((e.status, e.code), (StatusCode::FORBIDDEN, Some("forbidden")));
+	assert_eq!(e.message, "Reserved for bot administrators and Arthur, who added this playlist.");
+	// A track added by hand: nothing to take it out of.
+	bot.player.skip("Arthur");
+	assert_eq!(bot.player.current.as_ref().unwrap().playlist, None);
+	let r = bot.dislike_current(&arthur, None, Lang::Fr);
+	assert_eq!(r, Err(DislikeRefusal::NotFromPlaylist));
+	assert_eq!(dislike_chat(&r, "!", Lang::Fr), "Ce titre ne vient pas d'une playlist enregistrée : !skip pour le passer.");
+	// Playlist deleted in the meantime.
+	playing_from(&mut bot, 900, "z", Some("0123456789ab"));
+	assert_eq!(bot.dislike_current(&arthur, None, Lang::Fr), Err(DislikeRefusal::PlaylistGone));
+	// Nothing playing.
+	bot.player.stop();
+	assert_eq!(bot.dislike_current(&arthur, None, Lang::Fr), Err(DislikeRefusal::Idle));
+	// Restored later, the track is back.
+	let key = crate::library::track_key(&song("a"));
+	bot.library.restore_track(&p.id, &key, Lang::Fr).unwrap();
+	assert_eq!(titles(&bot), ["a", "c"]);
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// During a blind test, the command is refused before it reaches the player.
+#[tokio::test]
+async fn dislike_refused_during_blind_test() {
+	let dir = std::env::temp_dir().join(format!("bot-test-{}", crate::auth::random_token()));
+	std::fs::create_dir_all(&dir).unwrap();
+	let mut bot = bot_in(&dir, &[]);
+	playing_from(&mut bot, 1, "a", Some("0123456789ab"));
+	bot.player.begin_blind();
+	assert_eq!(bot.dislike_current(&crate::library::Editor::owner(), None, Lang::Fr), Err(DislikeRefusal::Blind));
+	for alias in CMD_DISLIKE {
+		let reply = blind_command_reply(alias, &brief("round", 2), 0, Lang::Fr).unwrap();
+		assert!(reply.contains("la partie se pilote depuis le tableau de bord"), "{}", reply);
+	}
+	let _ = std::fs::remove_dir_all(&dir);
 }

@@ -192,6 +192,40 @@ pub(super) async fn playlist_delete(
 }
 
 #[derive(Deserialize)]
+pub(super) struct RestoreBody {
+	/// `library::track_key` of the removed track.
+	pub(super) key: String,
+}
+
+/// Puts a track removed from the playlist back in it.
+pub(super) async fn playlist_restore(
+	State(st): State<St>,
+	headers: HeaderMap,
+	axum::extract::Path(id): axum::extract::Path<String>,
+	JsonBody(body): JsonBody<RestoreBody>,
+) -> Response {
+	let (me, p) = match require_edit(&st, &headers, Op::PlaylistRestore, &id) {
+		Ok(x) => x,
+		Err(e) => return web_err(e),
+	};
+	let l = me.lang;
+	if body.key.is_empty() || body.key.len() > 2100 {
+		return json_err(StatusCode::BAD_REQUEST, msg_invalid_request(l));
+	}
+	// Its content would give away the answers of the running blind test.
+	if st.blind.lock().playlist_locked(&p.id, Some(&crate::library::canonical_url(&p.source_url))) {
+		return web_err(WebError::blindtest_running(msg_playlist_locked(l)));
+	}
+	match st.library.restore_track(&id, &body.key, l) {
+		Ok((title, name)) => json_ok(tr!(l,
+			en: format!("\"{}\" is back in \"{}\".", title, name),
+			fr: format!("« {} » est de nouveau dans « {} ».", title, name),
+		)),
+		Err(e) => json_err(StatusCode::BAD_REQUEST, e),
+	}
+}
+
+#[derive(Deserialize)]
 pub(super) struct PlayBody {
 	pub(super) mode: PlayMode,
 	#[serde(default)]
@@ -215,7 +249,7 @@ pub(super) async fn playlist_play(
 	if blind_running(&st) {
 		return running_error(me.lang);
 	}
-	let cmd = WebCmd::PlayTracks { name: p.name, tracks: p.tracks, mode: body.mode, shuffle: body.shuffle };
+	let cmd = WebCmd::PlayTracks { id: p.id, name: p.name, tracks: p.tracks, mode: body.mode, shuffle: body.shuffle };
 	match send_to_bot(&st, cmd, Requester::from(&me), me.lang).await {
 		Ok(m) => json_ok(m),
 		Err(e) => web_err(e),

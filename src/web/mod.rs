@@ -203,6 +203,7 @@ fn router(state: St) -> Router {
 		.route("/api/playlists/{id}/sync", post(playlist_sync))
 		.route("/api/playlists/{id}/rename", post(playlist_rename))
 		.route("/api/playlists/{id}/delete", post(playlist_delete))
+		.route("/api/playlists/{id}/restore", post(playlist_restore))
 		.route("/api/playlists/{id}/play", post(playlist_play))
 		.route("/api/stats", get(stats_get))
 		.route("/api/stats/reset", post(stats_reset))

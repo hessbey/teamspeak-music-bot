@@ -42,6 +42,8 @@ test('French texts are unchanged', () => {
   assert.equal(fr.now.stopText(0), "La lecture s'arrête.");
   assert.equal(fr.now.stopText(3), "La lecture s'arrête et la file d'attente (3 titres) est vidée.");
   assert.equal(fr.volume.value(40), '40 %');
+  assert.equal(fr.now.dislike('Taverne'), 'Retirer de « Taverne » et passer');
+  assert.equal(fr.now.dislikeLabel('Taverne'), 'Retirer ce titre de la playlist « Taverne » et le passer');
   assert.equal(queue.fr.clearText(1), "1 titre sera retiré de la file d'attente. Le titre en cours continue.");
   assert.equal(queue.fr.unknownExtra(2), ' (+ 2 durées inconnues)');
   assert.equal(queue.fr.moved('Toto', 2, 5), '« Toto » déplacé en position 2 sur 5.');
@@ -55,6 +57,8 @@ test('English texts of the main paths', () => {
   assert.equal(en.channels.online(0), '0 people online');
   assert.equal(en.now.stopText(1), 'Playback stops and the queue (1 track) is cleared.');
   assert.equal(en.volume.value(40), '40%');
+  assert.equal(en.now.dislike('Tavern'), 'Remove from "Tavern" and skip');
+  assertEnglish(en.now.dislikeLabel('Tavern'));
   assert.equal(queue.en.clearText(2), '2 tracks will be removed from the queue. The current track keeps playing.');
   assert.equal(queue.en.moreTracks(1), '… and 1 more track');
   assert.equal(describeInput('en', 'https://open.spotify.com/album/x')?.label, 'Spotify playlist / album');

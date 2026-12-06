@@ -122,6 +122,105 @@ fn msg_not_found(l: Lang) -> &'static str {
 	tr!(l, en: "playlist not found.", fr: "playlist introuvable.")
 }
 
+/// Restoring a track that is no longer in the removed list (already restored).
+fn msg_not_removed(l: Lang) -> &'static str {
+	tr!(l,
+		en: "This track is no longer in the removed list.",
+		fr: "Ce titre n'est plus dans la liste des titres retirés.",
+	)
+}
+
+/// Stable identity of a track, kept when its playlist is updated from its source: the track id for
+/// Spotify, Apple Music and YouTube links (whatever the address variant or share parameters), the
+/// link without its fragment otherwise, and the folded search for a track without a link. The
+/// duration and the ISRC are left out: they differ between the ways a Spotify playlist is read.
+pub fn track_key(t: &TrackInfo) -> String {
+	let url = t.link.as_deref().or(match &t.source {
+		Source::Url(u) => Some(u.as_str()),
+		Source::Search { .. } => None,
+	});
+	match url.map(str::trim).filter(|u| !u.is_empty()) {
+		Some(u) => url_key(u),
+		None => match &t.source {
+			Source::Search { query, .. } => format!("search:{}", crate::text::fold(query)),
+			Source::Url(_) => format!("title:{}", crate::text::fold(&t.title)),
+		},
+	}
+}
+
+fn url_key(u: &str) -> String {
+	if let Some(l) = crate::spotify::parse_link(u) {
+		return match l.kind {
+			crate::spotify::Kind::Track => format!("spotify:{}", l.id),
+			_ => format!("url:{}", l.url()),
+		};
+	}
+	if let Some(crate::apple::Link { kind: crate::apple::Kind::Song(id), .. }) = crate::apple::parse_link(u) {
+		return format!("apple:{}", id);
+	}
+	if let Some(id) = youtube_id(u) {
+		return format!("youtube:{}", id);
+	}
+	let u = u.split('#').next().unwrap_or(u);
+	let (scheme, rest) = u.split_once("://").unwrap_or(("", u));
+	let (host, path) = rest.split_once(['/', '?']).map_or((rest, ""), |(h, _)| (h, &rest[h.len()..]));
+	let host = host.to_ascii_lowercase();
+	// SoundCloud share parameters ("si", "in", "utm_*") say nothing about the track.
+	let path = if host.ends_with("soundcloud.com") { path.split('?').next().unwrap_or(path) } else { path };
+	let path = path.trim_end_matches('/');
+	format!("url:{}://{}{}", scheme.to_ascii_lowercase(), host.trim_start_matches("www.").trim_start_matches("m."), path)
+}
+
+/// Video id of a YouTube or YouTube Music link (`watch?v=`, `youtu.be/`, `shorts/`, `embed/`,
+/// `live/`).
+fn youtube_id(u: &str) -> Option<&str> {
+	let rest = u.split_once("://").map_or(u, |(_, r)| r);
+	let (host, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+	let host = host.to_ascii_lowercase();
+	let host = host.trim_start_matches("www.").trim_start_matches("m.").trim_start_matches("music.");
+	let id = match host {
+		"youtu.be" => path.strip_prefix('/').map(|p| p.split(['?', '#', '/']).next().unwrap_or(p)),
+		"youtube.com" | "youtube-nocookie.com" => {
+			let (p, query) = path.split_once('?').unwrap_or((path, ""));
+			let query = query.split('#').next().unwrap_or(query);
+			query.split('&').find_map(|kv| kv.strip_prefix("v=")).or_else(|| {
+				["/shorts/", "/embed/", "/live/", "/v/"]
+					.iter()
+					.find_map(|pre| p.strip_prefix(pre))
+					.map(|id| id.split(['/', '#']).next().unwrap_or(id))
+			})
+		}
+		_ => None,
+	}?;
+	(id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).then_some(id)
+}
+
+/// Track taken out of a playlist because someone did not like it: it stays out when the playlist
+/// is updated from its source, until it is restored.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemovedTrack {
+	/// `track_key` of the track.
+	pub key: String,
+	pub track: TrackInfo,
+	/// When it was removed (Unix seconds).
+	pub at: u64,
+	/// Nickname of whoever removed it (never their UID).
+	#[serde(default)]
+	pub by: Option<String>,
+	/// Position it had in the playlist, to put it back there.
+	#[serde(default)]
+	pub pos: usize,
+}
+
+/// Leaves out of `tracks` those removed from the playlist.
+fn drop_removed(removed: &[RemovedTrack], tracks: &mut Vec<TrackInfo>) {
+	if removed.is_empty() {
+		return;
+	}
+	let keys: std::collections::HashSet<&str> = removed.iter().map(|r| r.key.as_str()).collect();
+	tracks.retain(|t| !keys.contains(track_key(t).as_str()));
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Playlist {
 	pub id: String,
@@ -138,6 +237,10 @@ pub struct Playlist {
 	/// added with the password).
 	#[serde(default)]
 	pub added_by: Option<AddedBy>,
+	/// Tracks removed from it (oldest first): left out of every update from its source until they
+	/// are restored. Holds nicknames only, it is sent as-is to the browser.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub removed: Vec<RemovedTrack>,
 }
 
 /// Author as sent to the browser: their nickname only, the UID never leaves the server.
@@ -168,6 +271,8 @@ pub struct Summary {
 	pub added_by: Option<AddedBy>,
 	/// The viewing session added it (see `seen_by`).
 	pub mine: bool,
+	/// Tracks removed from it (`Playlist::removed`).
+	pub removed_count: usize,
 }
 
 impl Summary {
@@ -192,6 +297,7 @@ impl Playlist {
 			with_meta: self.tracks.iter().filter(|t| t.meta.is_some()).count(),
 			added_by: self.added_by.clone(),
 			mine: false,
+			removed_count: self.removed.len(),
 		}
 	}
 
@@ -460,6 +566,11 @@ impl Library {
 		self.data.lock().unwrap().playlists.iter().find(|p| p.id == id).cloned()
 	}
 
+	/// Name and author of a playlist, without copying its tracks.
+	pub fn meta(&self, id: &str) -> Option<(String, Option<AddedBy>)> {
+		self.data.lock().unwrap().playlists.iter().find(|p| p.id == id).map(|p| (p.name.clone(), p.added_by.clone()))
+	}
+
 	/// Finds a playlist by its number (1 = first) or its name (exact, then partial).
 	pub fn find(&self, query: &str) -> Option<Playlist> {
 		let data = self.data.lock().unwrap();
@@ -496,7 +607,6 @@ impl Library {
 		}
 		let in_part = res.read_in_part(MAX_TRACKS);
 		let mut tracks = res.tracks;
-		tracks.truncate(MAX_TRACKS);
 		let name = clean_name(
 			name.filter(|n| !n.trim().is_empty()).or(res.collection.as_deref()).unwrap_or_else(|| {
 				if tracks.len() == 1 {
@@ -513,6 +623,9 @@ impl Library {
 			if !by.may_edit(p.added_by.as_ref()) {
 				return Err(update_refusal(p, l));
 			}
+			// Removed tracks stay out, and do not count as missing.
+			drop_removed(&p.removed, &mut tracks);
+			tracks.truncate(MAX_TRACKS);
 			check_complete(p.tracks.len(), tracks.len(), in_part, l)?;
 			check_not_shrunk(p.tracks.len(), tracks.len(), l)?;
 			p.tracks = tracks;
@@ -524,6 +637,7 @@ impl Library {
 		if let Some(e) = add_refusal(&data, by, l) {
 			return Err(e);
 		}
+		tracks.truncate(MAX_TRACKS);
 		let p = Playlist {
 			id: crate::auth::random_token()[..12].to_string(),
 			name,
@@ -533,6 +647,7 @@ impl Library {
 			updated_at: t,
 			tracks,
 			added_by: by.added_by(),
+			removed: Vec::new(),
 		};
 		let s = p.summary().seen_by(by.uid.as_deref());
 		data.playlists.push(p);
@@ -549,12 +664,16 @@ impl Library {
 			)
 			.into());
 		}
+		let in_part = res.read_in_part(MAX_TRACKS);
+		let mut tracks = res.tracks;
 		let mut data = self.data.lock().unwrap();
 		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or(msg_not_found(l))?;
-		check_complete(p.tracks.len(), res.tracks.len(), res.read_in_part(MAX_TRACKS), l)?;
-		check_not_shrunk(p.tracks.len(), res.tracks.len(), l)?;
-		p.tracks = res.tracks;
-		p.tracks.truncate(MAX_TRACKS);
+		// Checked under the lock: a track removed while the source was being read stays out too.
+		drop_removed(&p.removed, &mut tracks);
+		tracks.truncate(MAX_TRACKS);
+		check_complete(p.tracks.len(), tracks.len(), in_part, l)?;
+		check_not_shrunk(p.tracks.len(), tracks.len(), l)?;
+		p.tracks = tracks;
 		p.updated_at = now();
 		let s = p.summary();
 		self.save(&data);
@@ -569,6 +688,48 @@ impl Library {
 		let s = p.summary();
 		self.save(&data);
 		Ok(s)
+	}
+
+	/// Takes `info` out of playlist `id` for good (every copy of it), on behalf of `by` (nickname):
+	/// it stays out of the updates from the source until it is restored. Removing it again changes
+	/// nothing. Returns the playlist name.
+	pub fn remove_track(&self, id: &str, info: &TrackInfo, by: &str, l: Lang) -> Result<String, String> {
+		let key = track_key(info);
+		let mut data = self.data.lock().unwrap();
+		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or(msg_not_found(l))?;
+		let pos = p.tracks.iter().position(|t| track_key(t) == key);
+		let track = pos.map_or_else(|| info.clone(), |i| p.tracks[i].clone());
+		p.tracks.retain(|t| track_key(t) != key);
+		if !p.removed.iter().any(|r| r.key == key) {
+			if p.removed.len() >= MAX_TRACKS {
+				p.removed.remove(0);
+			}
+			let by: String = by.chars().filter(|c| !c.is_control()).collect();
+			let by = crate::text::truncate(by.trim(), 100);
+			p.removed.push(RemovedTrack { key, track, at: now(), by: Some(by), pos: pos.unwrap_or(p.tracks.len()) });
+		}
+		p.updated_at = now();
+		let name = p.name.clone();
+		self.save(&data);
+		Ok(name)
+	}
+
+	/// Puts a removed track (`key`: its `track_key`) back at its old position in playlist `id`; it
+	/// is no longer left out of the updates from the source. Returns its title and the playlist name.
+	pub fn restore_track(&self, id: &str, key: &str, l: Lang) -> Result<(String, String), String> {
+		let mut data = self.data.lock().unwrap();
+		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or(msg_not_found(l))?;
+		let i = p.removed.iter().position(|r| r.key == key).ok_or(msg_not_removed(l))?;
+		let r = p.removed.remove(i);
+		let title = r.track.title.clone();
+		if p.tracks.len() < MAX_TRACKS && !p.tracks.iter().any(|t| track_key(t) == key) {
+			let at = r.pos.min(p.tracks.len());
+			p.tracks.insert(at, r.track);
+		}
+		p.updated_at = now();
+		let name = p.name.clone();
+		self.save(&data);
+		Ok((title, name))
 	}
 
 	pub fn delete(&self, id: &str, l: Lang) -> Result<String, String> {
@@ -661,6 +822,7 @@ mod tests {
 			updated_at: 0,
 			tracks: vec![track("a"), with, track("b")],
 			added_by: None,
+			removed: Vec::new(),
 		};
 		assert_eq!(p.summary().with_meta, 1);
 		// Files saved before metadata was added are still readable.
@@ -803,6 +965,9 @@ mod tests {
 		lib.rename(&p.id, "Toujours là", Lang::Fr).unwrap();
 		let again = Library::load(&path).get(&p.id).unwrap();
 		assert_eq!((again.name.as_str(), again.tracks.len(), again.added_by), ("Toujours là", 1, None));
+		// No removed track: nothing more is written.
+		assert!(again.removed.is_empty());
+		assert!(!std::fs::read_to_string(&path).unwrap().contains("removed"));
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 
@@ -891,8 +1056,131 @@ mod tests {
 		assert!(!view.to_string().contains("secret-uid"));
 		assert_eq!(p.public_view(Some("secret-uid="))["mine"], true);
 		assert_eq!(p.public_view(None)["mine"], false);
+		// Neither does the list of removed tracks (nickname only).
+		lib.remove_track(&s.id, &track("a"), "Perceval", Lang::Fr).unwrap();
+		let view = lib.get(&s.id).unwrap().public_view(Some("u2")).to_string();
+		assert!(view.contains("\"removed\":[{") && view.contains("Perceval") && !view.contains("secret-uid"), "{}", view);
 		// The file itself keeps the UID.
 		assert!(std::fs::read_to_string(&path).unwrap().contains("secret-uid="));
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	fn with_link(title: &str, source: Source, link: Option<&str>) -> TrackInfo {
+		TrackInfo { title: title.into(), source, duration: Some(100), link: link.map(str::to_string), meta: None }
+	}
+
+	#[test]
+	fn track_keys() {
+		let yt = |u: &str| track_key(&with_link("x", Source::Url(u.into()), Some(u)));
+		let key = "youtube:dQw4w9WgXcQ";
+		for u in [
+			"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+			"https://youtube.com/watch?v=dQw4w9WgXcQ&list=PLx&index=3",
+			"https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=abc",
+			"https://m.youtube.com/watch?feature=share&v=dQw4w9WgXcQ#t=10",
+			"https://youtu.be/dQw4w9WgXcQ?t=42",
+			"https://www.youtube.com/shorts/dQw4w9WgXcQ",
+		] {
+			assert_eq!(yt(u), key, "{}", u);
+		}
+		// Case matters in a video id.
+		assert_ne!(yt("https://youtu.be/dqw4w9wgxcq"), key);
+		// Spotify: the same track read through the API or the embed page (other duration and ISRC).
+		let api = with_link(
+			"A - T",
+			Source::Search { query: "A - T".into(), duration: Some(200), isrc: Some("FR123".into()) },
+			Some("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"),
+		);
+		let embed = with_link(
+			"A, B - T",
+			Source::Search { query: "A, B - T".into(), duration: Some(201), isrc: None },
+			Some("https://open.spotify.com/intl-fr/track/4uLU6hMCjMI75M1A2tKUQC?si=x"),
+		);
+		assert_eq!(track_key(&api), "spotify:4uLU6hMCjMI75M1A2tKUQC");
+		assert_eq!(track_key(&api), track_key(&embed));
+		// Apple Music: a track of an album and the song page.
+		let apple =
+			|u: &str| track_key(&with_link("x", Source::Search { query: "x".into(), duration: None, isrc: None }, Some(u)));
+		assert_eq!(apple("https://music.apple.com/us/album/x/1440857781?i=1440857795&uo=4"), "apple:1440857795");
+		assert_eq!(apple("https://music.apple.com/fr/song/x/1440857795"), "apple:1440857795");
+		// Other links: without fragment; SoundCloud also without its share parameters.
+		let other = |u: &str| track_key(&with_link("x", Source::Url(u.into()), None));
+		assert_eq!(other("https://SoundCloud.com/artist/song?si=abc&utm_source=x"), "url:https://soundcloud.com/artist/song");
+		assert_eq!(other("https://m.soundcloud.com/artist/song/"), "url:https://soundcloud.com/artist/song");
+		assert_eq!(other("http://127.0.0.1:8080/a.mp3?v=2#x"), "url:http://127.0.0.1:8080/a.mp3?v=2");
+		assert_ne!(other("http://h/a.mp3?v=2"), other("http://h/a.mp3?v=3"));
+		// Search without a link: folded text.
+		let search =
+			with_link("x", Source::Search { query: "Édith  Piaf - La Vie en rose".into(), duration: None, isrc: None }, None);
+		assert_eq!(track_key(&search), "search:edith piaf la vie en rose");
+	}
+
+	fn titles(lib: &Library, id: &str) -> Vec<String> {
+		lib.get(id).unwrap().tracks.into_iter().map(|t| t.title).collect()
+	}
+
+	/// A removed track stays out of every update from the source, does not count as missing, and
+	/// can be put back.
+	#[test]
+	fn removed_tracks_stay_out() {
+		let (dir, path) = temp_path();
+		let lib = Library::load(&path);
+		let url = "https://www.youtube.com/playlist?list=PLrm";
+		let all = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+		let (s, _) = lib.import(url, None, resolved(&all), &member("u1", "Arthur"), Lang::Fr).unwrap();
+		for t in ["b", "c", "d", "e", "f", "g"] {
+			assert_eq!(lib.remove_track(&s.id, &track(t), "Perceval", Lang::Fr).unwrap(), "Taverne");
+		}
+		// Removing it again changes nothing.
+		lib.remove_track(&s.id, &track("b"), "Perceval", Lang::Fr).unwrap();
+		assert_eq!(titles(&lib, &s.id), ["a", "h", "i", "j"]);
+		let p = lib.get(&s.id).unwrap();
+		assert_eq!(p.removed.len(), 6);
+		assert_eq!((p.removed[0].by.as_deref(), p.removed[0].pos), (Some("Perceval"), 1));
+		assert_eq!(p.summary().removed_count, 6);
+		// More than half of the list removed: a full update still goes through, without them.
+		assert_eq!(lib.replace_tracks(&s.id, resolved(&all), Lang::Fr).unwrap().count, 4);
+		let (again, created) = lib.import(url, None, resolved(&all), &Editor::owner(), Lang::Fr).unwrap();
+		assert_eq!((again.count, created), (4, false));
+		assert_eq!(titles(&lib, &s.id), ["a", "h", "i", "j"]);
+		// A new track in the source arrives; a partial read missing a kept one is still refused.
+		assert_eq!(lib.replace_tracks(&s.id, resolved(&["a", "b", "h", "i", "j", "k"]), Lang::Fr).unwrap().count, 5);
+		let part = Resolved { truncated: true, ..resolved(&["a", "b", "c", "h"]) };
+		assert!(lib.replace_tracks(&s.id, part, Lang::Fr).unwrap_err().starts_with("la source n'a pu être lue qu'en partie"));
+		// Only removed tracks left in the source: an empty list is accepted.
+		let (s2, _) = lib.import("", Some("Deux"), resolved(&["x", "y"]), &Editor::owner(), Lang::Fr).unwrap();
+		lib.remove_track(&s2.id, &track("x"), "Arthur", Lang::Fr).unwrap();
+		lib.remove_track(&s2.id, &track("y"), "Arthur", Lang::Fr).unwrap();
+		assert_eq!(lib.get(&s2.id).unwrap().tracks.len(), 0);
+		// Kept on disk; restoring puts the track back where it was, and the next update keeps it.
+		let lib = Library::load(&path);
+		let key = track_key(&track("c"));
+		assert_eq!(lib.restore_track(&s.id, &key, Lang::Fr).unwrap(), ("c".to_string(), "Taverne".to_string()));
+		assert_eq!(titles(&lib, &s.id), ["a", "c", "h", "i", "j", "k"]);
+		assert_eq!(lib.restore_track(&s.id, &key, Lang::Fr).unwrap_err(), msg_not_removed(Lang::Fr));
+		assert_eq!(lib.restore_track(&s.id, &key, Lang::En).unwrap_err(), "This track is no longer in the removed list.");
+		assert_eq!(lib.restore_track("missing", &key, Lang::Fr).unwrap_err(), "playlist introuvable.");
+		assert_eq!(lib.replace_tracks(&s.id, resolved(&all), Lang::Fr).unwrap().count, 5);
+		assert_eq!(titles(&lib, &s.id), ["a", "c", "h", "i", "j"]);
+		assert_eq!(lib.get(&s.id).unwrap().removed.len(), 5);
+		// A track no longer in the playlist (the source dropped it) is still kept out.
+		lib.remove_track(&s.id, &track("zz"), "Arthur", Lang::Fr).unwrap();
+		assert_eq!(lib.replace_tracks(&s.id, resolved(&["a", "c", "h", "i", "j", "zz"]), Lang::Fr).unwrap().count, 5);
+		// Unknown playlist.
+		assert_eq!(lib.remove_track("missing", &track("a"), "Arthur", Lang::En).unwrap_err(), "playlist not found.");
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	/// Every copy of a track is removed; restoring puts one back.
+	#[test]
+	fn removed_duplicates() {
+		let (dir, path) = temp_path();
+		let lib = Library::load(&path);
+		let (s, _) = lib.import("", Some("Doublons"), resolved(&["a", "b", "a", "c"]), &Editor::owner(), Lang::Fr).unwrap();
+		lib.remove_track(&s.id, &track("a"), "Arthur", Lang::Fr).unwrap();
+		assert_eq!(titles(&lib, &s.id), ["b", "c"]);
+		lib.restore_track(&s.id, &track_key(&track("a")), Lang::Fr).unwrap();
+		assert_eq!(titles(&lib, &s.id), ["a", "b", "c"]);
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 
@@ -980,6 +1268,7 @@ mod tests {
 				updated_at: 0,
 				tracks: Vec::new(),
 				added_by: Some(AddedBy { uid: "u1".into(), name: "Arthur".into() }),
+				removed: Vec::new(),
 			});
 		}
 		texts.push(add_refusal(&full, &arthur, Lang::En).unwrap());

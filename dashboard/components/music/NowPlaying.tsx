@@ -6,7 +6,7 @@ import { safeHref } from '@/lib/api';
 import { useBot } from '@/lib/bot';
 import { fmtDuration } from '@/lib/format';
 import { useLang } from '@/lib/i18n';
-import { canSetVolume, disabledReason, seekReason } from '@/lib/perm';
+import { canSetVolume, disabledReason, dislikeReason, seekReason } from '@/lib/perm';
 import type { LoopMode, Snapshot } from '@/lib/types';
 import { lyricsInGame } from '@/components/access';
 import { usePlayClock } from './clock';
@@ -84,6 +84,10 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
   const denied = disabledReason(lang, state, 'control');
   const stopDenied = disabledReason(lang, state, 'admin');
   const volumeDenied = canSetVolume(state) ? null : disabledReason(lang, state, 'admin', { duringGame: true });
+  // Take the current track out of the saved playlist it was queued from (shown only for such a
+  // track): those who may skip it and edit that playlist. The bot answers with how to restore it.
+  const origin = cur && !game ? (state.origin ?? null) : null;
+  const dislikeDenied = origin ? dislikeReason(lang, state) : null;
 
   // Go to a karaoke line: pause is kept (the bot seeks and waits for playback to resume).
   const seekDenied = seekReason(lang, state);
@@ -230,6 +234,18 @@ export default function NowPlaying({ state }: { state: Snapshot }) {
             >
               <Icon name="suivant" />
             </button>
+            {origin && cur && (
+              <button
+                type="button"
+                className="btn btn--round"
+                onClick={() => run('dislike', () => act({ action: 'dislike', id: cur.id }))}
+                disabled={busy === 'dislike' || !!dislikeDenied}
+                aria-label={t.dislikeLabel(origin.name)}
+                title={dislikeDenied ?? t.dislike(origin.name)}
+              >
+                <Icon name="pouceBas" />
+              </button>
+            )}
             <button
               type="button"
               ref={lyricsBtn}

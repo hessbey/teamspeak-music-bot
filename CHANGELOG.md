@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- A track you do not like can be removed from its playlist while it plays: `!dislike` (or
+  `!jaimepas`) in TeamSpeak, or the thumbs-down button next to **Next** on the dashboard. The
+  track is skipped and taken out of the saved playlist it was played from for good: it stays out
+  when the playlist is refreshed or its link imported again, and repeat does not bring it back.
+  Removed tracks are listed in the playlist's track list on the dashboard, where they can be put
+  back. Same rights as editing the playlist: administrators and the person who added it. Older
+  versions do not know about removed tracks: going back to one forgets them. See
+  [Playlists](docs/dashboard.md#playlists).
+
 ## [1.9.2] - 2026-12-05
 
 ### Changed

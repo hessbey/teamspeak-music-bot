@@ -61,6 +61,9 @@ test('French texts are unchanged', () => {
   assert.equal(i.result.limit(500), 'Limite de 500 titres par playlist atteinte : la suite de la liste n’a pas été importée.');
   assert.equal(tracks.fr.searched(false, 3), '3 titres seront retrouvés par recherche au moment de la lecture.');
   assert.equal(tracks.fr.importedOn('1 décembre 2026'), ' · importée le 1 décembre 2026');
+  assert.equal(tracks.fr.removedTitle(2), 'Titres retirés (2)');
+  assert.equal(tracks.fr.removedBy('Perceval', '6 décembre 2026'), 'retiré par Perceval le 6 décembre 2026');
+  assert.equal(tracks.fr.restoreLabel('Toto'), 'Remettre « Toto » dans la playlist');
 });
 
 test('English texts of the main paths', () => {
@@ -71,4 +74,6 @@ test('English texts of the main paths', () => {
   assert.equal(playlists.en.view.countOf(2, 5), '2 of 5 playlists');
   assert.equal(playlists.en.card.deleteAfter(1), '" and its 1 track will leave the library. The current queue is not affected.');
   assert.equal(tracks.en.unknownExtra(1), ' (+ 1 track of unknown duration)');
+  assert.equal(tracks.en.removedTitle(1), 'Removed tracks (1)');
+  assert.equal(tracks.en.removedBy('Perceval', 'December 6, 2026'), 'removed by Perceval on December 6, 2026');
 });

@@ -647,6 +647,9 @@ pub enum Op {
 	Pause,
 	Resume,
 	Skip,
+	/// Take the current track out of its saved playlist and skip it: the bot additionally checks the
+	/// right to edit that playlist.
+	Dislike,
 	/// Jump to a position in the current track.
 	Seek,
 	Shuffle,
@@ -671,6 +674,8 @@ pub enum Op {
 	PlaylistSync,
 	PlaylistRename,
 	PlaylistDelete,
+	/// Put a removed track back in its playlist.
+	PlaylistRestore,
 	/// Play a playlist at the end of the queue or next.
 	PlaylistPlay,
 	/// Play a playlist, replacing the queue.
@@ -697,10 +702,10 @@ impl Op {
 			State | Lyrics | PlaylistsList | PlaylistGet | Stats | BlindView | Leaderboard => Need::Any,
 			// Adding a playlist to the library does not touch the music: anyone, from anywhere.
 			PlaylistImport | PlaylistFromQueue => Need::Any,
-			Play | Pause | Resume | Skip | Seek | Shuffle | Loop | Remove | Move | PlaylistPlay => Need::Control,
+			Play | Pause | Resume | Skip | Dislike | Seek | Shuffle | Loop | Remove | Move | PlaylistPlay => Need::Control,
 			BlindStart | BlindJoin | BlindGuess | BlindSkip | BlindStop => Need::Control,
 			Stop | Clear | Volume | PlaylistReplace => Need::AdminControl,
-			PlaylistSync | PlaylistRename | PlaylistDelete => Need::PlaylistEdit,
+			PlaylistSync | PlaylistRename | PlaylistDelete | PlaylistRestore => Need::PlaylistEdit,
 			Join => Need::Admin,
 			Settings | Theme | ConfigGet | ConfigPost | StatsReset | LeaderboardReset => Need::Settings,
 			Password => Need::Owner,
@@ -971,6 +976,7 @@ mod tests {
 			(Loop, M, true, Pr, ok), (Remove, M, true, Pr, ok), (Move, A, false, Pr, nic), (PlaylistPlay, M, true, Pr, ok),
 			(Play, O, false, Pr, ok), (Skip, O, false, Pr, ok), (PlaylistPlay, O, false, Pr, ok),
 			(Seek, M, true, Pr, ok), (Seek, A, false, Pr, nic), (Seek, M, false, Un, off), (Seek, O, false, Pr, ok),
+			(Dislike, M, true, Pr, ok), (Dislike, A, false, Pr, nic), (Dislike, M, false, Un, off), (Dislike, O, false, Pr, ok),
 			// Restricted music actions: administrator and in the channel.
 			(Stop, M, true, Pr, forbidden), (Stop, M, false, Pr, forbidden), (Stop, A, true, Pr, ok), (Stop, A, false, Pr, nic),
 			(Clear, A, true, Pr, ok), (Clear, A, true, Un, off), (Volume, A, false, Ab, nic), (Volume, M, true, Pr, forbidden),
@@ -985,6 +991,7 @@ mod tests {
 			// who added it, see `playlist_edit_rights`).
 			(PlaylistSync, M, false, Pr, forbidden), (PlaylistRename, A, false, Pr, ok), (PlaylistSync, A, false, Un, ok),
 			(PlaylistDelete, M, true, Pr, forbidden), (PlaylistDelete, O, false, Pr, ok),
+			(PlaylistRestore, M, true, Pr, forbidden), (PlaylistRestore, A, false, Ab, ok), (PlaylistRestore, O, false, Pr, ok),
 			// Settings and resets: password session or listed administrator, no channel rule.
 			(Settings, A, false, Pr, ok), (ConfigGet, A, false, Ab, ok), (ConfigPost, A, false, Un, ok),
 			(StatsReset, A, true, Pr, ok), (Settings, M, true, Pr, forbidden), (ConfigGet, M, true, Pr, forbidden),
@@ -1042,6 +1049,8 @@ mod tests {
 			// The person who added it: from anywhere, even when absent for a few seconds.
 			(PlaylistSync, M, false, Pr, Some(&mine), ok), (PlaylistRename, M, true, Pr, Some(&mine), ok),
 			(PlaylistDelete, M, false, Ab, Some(&mine), ok), (PlaylistDelete, M, false, Un, Some(&mine), ok),
+			(PlaylistRestore, M, false, Pr, Some(&mine), ok), (PlaylistRestore, M, true, Pr, Some(&theirs), forbidden),
+			(PlaylistRestore, M, true, Pr, None, forbidden), (PlaylistRestore, A, false, Pr, Some(&theirs), ok),
 			// Someone else: refused.
 			(PlaylistSync, M, true, Pr, Some(&theirs), forbidden), (PlaylistRename, M, false, Pr, Some(&theirs), forbidden),
 			(PlaylistDelete, M, true, Pr, Some(&theirs), forbidden),

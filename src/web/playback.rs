@@ -54,11 +54,47 @@ impl MeView {
 	}
 }
 
+/// Saved playlist the current track was queued from, as seen by the viewer (who may take the track
+/// out of it if they may edit it).
+#[derive(Debug, Serialize)]
+struct OriginView {
+	id: String,
+	name: String,
+	/// Who added the playlist: nickname only, never the UID.
+	added_by: Option<AdderName>,
+	/// The viewer added it.
+	mine: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct AdderName {
+	name: String,
+}
+
+impl OriginView {
+	/// `None` during a blind test (the playlist would give the answer away) and for a track not
+	/// queued from a saved playlist.
+	fn new(st: &AppState, c: &Caller, snap: &Snapshot) -> Option<Self> {
+		if snap.blindtest.is_some() {
+			return None;
+		}
+		let id = snap.current.as_ref()?.playlist.as_deref()?;
+		let (name, added_by) = st.library.meta(id)?;
+		Some(Self {
+			id: id.to_string(),
+			name,
+			mine: crate::library::is_adder(c.uid(), added_by.as_ref()),
+			added_by: added_by.map(|a| AdderName { name: a.name }),
+		})
+	}
+}
+
 #[derive(Serialize)]
 struct StateView<'a> {
 	#[serde(flatten)]
 	snap: &'a Snapshot,
 	me: MeView,
+	origin: Option<OriginView>,
 }
 
 pub(super) async fn state_handler(State(st): State<St>, headers: HeaderMap) -> Response {
@@ -67,8 +103,9 @@ pub(super) async fn state_handler(State(st): State<St>, headers: HeaderMap) -> R
 		Err(e) => return web_err(e),
 	};
 	let snap = st.snapshot.read().unwrap().clone();
+	let origin = OriginView::new(&st, &me, &snap);
 	let me = MeView::new(&me, &snap);
-	Json(StateView { snap: &snap, me }).into_response()
+	Json(StateView { snap: &snap, me, origin }).into_response()
 }
 
 #[derive(Deserialize)]
@@ -82,6 +119,11 @@ pub(super) enum Action {
 	Pause,
 	Resume,
 	Skip,
+	/// Take the current track (`id`: the one shown when clicked) out of its saved playlist, and
+	/// skip it.
+	Dislike {
+		id: u64,
+	},
 	/// `id`: track shown when clicked; `position`: seconds from the start of the track.
 	Seek {
 		id: u64,
@@ -124,6 +166,7 @@ impl Action {
 			Action::Pause => Op::Pause,
 			Action::Resume => Op::Resume,
 			Action::Skip => Op::Skip,
+			Action::Dislike { .. } => Op::Dislike,
 			Action::Seek { .. } => Op::Seek,
 			Action::Stop => Op::Stop,
 			Action::Clear => Op::Clear,
@@ -150,6 +193,15 @@ pub(super) async fn action(State(st): State<St>, headers: HeaderMap, JsonBody(a)
 			return web_err(e);
 		}
 	}
+	if let Action::Dislike { id } = &a {
+		// Quick check of the right to edit its playlist; the bot checks again.
+		let playlist = st.snapshot.read().unwrap().current.as_ref().filter(|t| t.id == *id).and_then(|t| t.playlist.clone());
+		if let Some((_, added_by)) = playlist.and_then(|p| st.library.meta(&p)) {
+			if let Err(e) = me.check_playlist(access::Need::PlaylistEdit, added_by.as_ref()) {
+				return web_err(e);
+			}
+		}
+	}
 	// During a blind test, only volume, idle behaviour settings and the theme remain allowed.
 	if !matches!(a, Action::Volume { .. } | Action::Settings { .. } | Action::Theme { .. }) && blind_running(&st) {
 		return running_error(me.lang);
@@ -172,6 +224,7 @@ pub(super) async fn action(State(st): State<St>, headers: HeaderMap, JsonBody(a)
 		Action::Pause => WebCmd::Pause,
 		Action::Resume => WebCmd::Resume,
 		Action::Skip => WebCmd::Skip,
+		Action::Dislike { id } => WebCmd::Dislike { id },
 		Action::Seek { id, position } => WebCmd::Seek { id, secs: position },
 		Action::Stop => WebCmd::Stop,
 		Action::Clear => WebCmd::Clear,

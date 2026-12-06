@@ -291,6 +291,7 @@ function PlaylistCard(props: Props) {
                       {t.addedBy(p.added_by.name)}
                     </span>
                   )}
+                  {(p.removed_count ?? 0) > 0 && <span>{t.removed(p.removed_count ?? 0)}</span>}
                 </p>
 
                 <div className={styles.actions}>

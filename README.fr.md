@@ -129,6 +129,7 @@ le canal du bot.
 |---|---|
 | `!play <lien ou recherche>` | Joue, ou ajoute à la file |
 | `!skip` | Passe au titre suivant |
+| `!dislike` · `!jaimepas` | Retire le titre en cours de la playlist enregistrée d'où il vient, et le passe |
 | `!pause` · `!resume` | Met en pause · reprend |
 | `!queue` · `!np` | Affiche la file · le titre en cours |
 | `!volume [0-100]` | Affiche ou règle le volume (réservé aux administrateurs s'il y en a) |

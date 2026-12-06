@@ -3,7 +3,8 @@
 # permissions (empty or non-empty admin list), blind test (hiding, guesses, excerpt outside the
 # intro, queue restored), bot away, listening time (sound muted, away, microphone muted, bot muted
 # for the test client only), playlists open to members (added from any channel, edited by their
-# author and the admins, UID never sent), bot language (French run, then English replies in the
+# author and the admins, UID never sent), removing the playing track from its playlist (skipped,
+# not replayed by repeat, kept out, restored; refused during a game and for others' playlists), bot language (French run, then English replies in the
 # chat and the dashboard API), end of TeamSpeak sessions and server outage.
 #
 # Requirements: running Docker daemon, cargo, ffmpeg, yt-dlp, python3, curl and jq.
@@ -41,6 +42,7 @@ BOT_BIN="$ROOT/target/release/teamspeak-music-bot"
 CLIENT_BIN="$ROOT/target/release/examples/test_client"
 BLIND_ID="b1b1b1b1b1b1"
 FOND_ID="f0f0f0f0f0f0"
+GOUT_ID="a0a0a0a0a0a0"
 # Blind test titles (and their form inside a link): never visible during a round.
 SECRET_RE='Get Lucky|Get%20Lucky|Papaoutai|Médicament|M%C3%A9dicament|Pharrell'
 
@@ -301,7 +303,7 @@ WWW_PID=$!
 # Duration and metadata written in advance: yt-dlp's generic extractor does not give an MP3's duration.
 jq -n --arg a "$(url_of 'Daft Punk - Get Lucky (feat. Pharrell Williams).mp3')" \
 	--arg b "$(url_of 'Stromae - Papaoutai.mp3')" --arg c "$(url_of 'Niska, Booba - Médicament.mp3')" \
-	--arg d "$(url_of 'Fond sonore - Glissando.mp3')" --arg bid "$BLIND_ID" --arg fid "$FOND_ID" '
+	--arg d "$(url_of 'Fond sonore - Glissando.mp3')" --arg bid "$BLIND_ID" --arg fid "$FOND_ID" --arg gid "$GOUT_ID" '
 	def track($t; $u; $m): { title: $t, source: { Url: $u }, duration: 240, link: $u } + (if $m then { meta: $m } else {} end);
 	{ playlists: [
 		{ id: $bid, name: "Blind e2e", source_url: "", source: "file", imported_at: 0, updated_at: 0, tracks: [
@@ -311,6 +313,10 @@ jq -n --arg a "$(url_of 'Daft Punk - Get Lucky (feat. Pharrell Williams).mp3')" 
 		] },
 		{ id: $fid, name: "Fond e2e", source_url: "", source: "file", imported_at: 0, updated_at: 0, tracks: [
 			track("Fond sonore - Glissando"; $d; null)
+		] },
+		# Same sound under three links (the query string is ignored by the file server).
+		{ id: $gid, name: "Goûts e2e", source_url: "", source: "file", imported_at: 0, updated_at: 0, tracks: [
+			track("Goût 1"; "\($d)?g=1"; null), track("Goût 2"; "\($d)?g=2"; null), track("Goût 3"; "\($d)?g=3"; null)
 		] }
 	] }' >"$DATA/library.json"
 
@@ -429,6 +435,8 @@ api POST "/api/playlists/$FOND_ID/play" '{"mode":"append"}' "$JAR"
 check "playing the background playlist → 200" is "$STATUS" 200
 playing_fond() { api GET /api/state "" "$JAR"; [[ "$(jqb .current.title)" == "Fond sonore"* ]] && [ "$(jqb .paused)" = false ]; }
 check "background track playing" wait_for 40 playing_fond
+api GET /api/state "" "$JAR"
+check "current.playlist = background playlist, origin \"Fond e2e\"" is "$(jqb .current.playlist)/$(jqb .origin.name)" "$FOND_ID/Fond e2e"
 sleep 25
 F_BEFORE="$(audio_freq)"
 echo "    frequency before the game: ${F_BEFORE:-?} Hz"
@@ -440,6 +448,7 @@ api GET /api/state "" "$JAR"
 STATE_BODY="$BODY"
 check "/api/state contains no title" bash -c '! grep -qE "$1" <<<"$2"' _ "$SECRET_RE|Fond sonore" "$STATE_BODY"
 check "queue_hidden = true" is "$(jqb .queue_hidden)" true
+check "no origin playlist, no current.playlist" is "$(jqb .origin)/$(jqb .current.playlist)" "null/null"
 check "displayed title \"Blind test — manche 1/3\"" is "$(jqb .current.title)" "Blind test — manche 1/3"
 api GET /api/blindtest "" "$JAR"
 check "/api/blindtest contains no title" bash -c '! grep -qE "$1" <<<"$2"' _ "$SECRET_RE" "$BODY"
@@ -470,6 +479,12 @@ mark
 ts "0|PM !play x"
 ts "0|WAITPM Blind test en cours"
 check "!play during the game → refused" wait_for 20 out_has 'WAITPM: received'
+api POST /api/action '{"action":"dislike","id":0}' "$JAR"
+check "dislike during the game → 409 blindtest_running" is "$STATUS/$(jqb .code)" "409/blindtest_running"
+mark
+ts "0|PM !jaimepas"
+ts "0|WAITPM la partie se pilote depuis le tableau de bord"
+check "!jaimepas during the game → refused" wait_for 20 out_has 'WAITPM: received'
 
 # --- 7. End of game -----------------------------------------------------------------------
 
@@ -486,6 +501,56 @@ sleep 4
 F_AFTER="$(audio_freq first)"
 echo "    frequency on resume: ${F_AFTER:-?} Hz (before: ${F_BEFORE:-?} Hz)"
 check "resumed where it was interrupted (± 80 Hz)" near "${F_AFTER:-}" "${F_BEFORE:-}" 80
+
+# --- 7b. Removing the playing track from its playlist ---------------------------------------
+
+say "7b. Removing the playing track from its playlist"
+api POST /api/action '{"action":"loop","mode":"queue"}' "$JAR"
+check "repeat the whole queue → 200" is "$STATUS" 200
+api POST "/api/playlists/$GOUT_ID/play" '{"mode":"replace"}' "$JAR"
+check "playlist \"Goûts e2e\" replaces the queue → 200" is "$STATUS" 200
+# current_is TITLE: that track plays, queued from "Goûts e2e".
+current_is() { api GET /api/state "" "$JAR"; [ "$(jqb .current.title)/$(jqb .origin.id)" = "$1/$GOUT_ID" ]; }
+check "\"Goût 1\" playing, origin = Goûts e2e" wait_for 40 current_is "Goût 1"
+check "... origin: no author, mine = false (admin: allowed anyway)" is "$(jqb '"\(.origin.added_by)/\(.origin.mine)"')" "null/false"
+api POST /api/action "{\"action\":\"dislike\",\"id\":$(( $(jqb .current.id) + 1000 ))}" "$JAR"
+check "dislike of a track no longer playing → 409 track_changed" is "$STATUS/$(jqb .code)" "409/track_changed"
+api GET /api/state "" "$JAR"
+api POST /api/action "{\"action\":\"dislike\",\"id\":$(jqb .current.id)}" "$JAR"
+check "dislike → 200 \"« Goût 1 » retiré de « Goûts e2e »…\"" is "$STATUS/$(jqb .message)" \
+	"200/« Goût 1 » retiré de « Goûts e2e » (il peut être remis depuis la page Playlists)."
+check "\"Goût 2\" plays next" wait_for 20 current_is "Goût 2"
+api GET "/api/playlists/$GOUT_ID" "" "$JAR"
+check "playlist: 2 tracks left, 1 removed (\"Goût 1\", by Testeur)" \
+	is "$(jqb '"\(.tracks | length)/\(.removed | length)/\(.removed[0].track.title)/\(.removed[0].by)"')" "2/1/Goût 1/Testeur"
+GOUT1_KEY="$(jqb '.removed[0].key')"
+check "library.json: removed track saved" is "$(jq -r --arg id "$GOUT_ID" '.playlists[] | select(.id == $id) | .removed[0].track.title' "$DATA/library.json")" "Goût 1"
+n="$(pm_count)"
+ts "0|PM !jaimepas"
+check "!jaimepas → answer" wait_for 10 pm_after "$n"
+check "... \"👎 Goût 2 retiré de « Goûts e2e » et passé.\"" bash -c 'grep -qF "👎 Goût 2 retiré de « Goûts e2e » et passé." <<<"$1"' _ "$(last_pm)"
+check "\"Goût 3\" plays next" wait_for 20 current_is "Goût 3"
+check "repeat queue: neither removed track came back" is "$(jqb '"\(.queue_len)/\([.queue[].title] | join(","))"')" "0/"
+api GET /api/playlists "" "$JAR"
+check "list: removed_count = 2" is "$(jq -r --arg id "$GOUT_ID" '.[] | select(.id == $id) | "\(.count)/\(.removed_count)"' <<<"$BODY")" "1/2"
+api POST "/api/playlists/$GOUT_ID/restore" "$(jq -cn --arg k "$GOUT1_KEY" '{key: $k}')" "$JAR"
+check "restore \"Goût 1\" → 200" is "$STATUS/$(jqb .message)" "200/« Goût 1 » est de nouveau dans « Goûts e2e »."
+api GET "/api/playlists/$GOUT_ID" "" "$JAR"
+check "... back in first position, 1 removed left" is "$(jqb '"\(.tracks[0].title)/\(.tracks | length)/\(.removed | length)"')" "Goût 1/2/1"
+api POST "/api/playlists/$GOUT_ID/restore" "$(jq -cn --arg k "$GOUT1_KEY" '{key: $k}')" "$JAR"
+check "restore it again → 400" is "$STATUS/$(jqb .error)" "400/Ce titre n'est plus dans la liste des titres retirés."
+# A track added by hand: nothing to take it out of.
+api POST /api/action "{\"action\":\"play\",\"query\":\"$(url_of 'Fond sonore - Glissando.mp3')?main=1\",\"next\":true}" "$JAR"
+check "track added by hand → 200" is "$STATUS" 200
+api POST /api/action '{"action":"skip"}' "$JAR"
+by_hand() { api GET /api/state "" "$JAR"; [ "$(jqb .origin)" = null ] && [ "$(jqb .current.title)" != "Goût 3" ] && [ "$(jqb .current)" != null ]; }
+check "track added by hand playing: origin = null" wait_for 40 by_hand
+n="$(pm_count)"
+ts "0|PM !dislike"
+check "!dislike → answer" wait_for 10 pm_after "$n"
+check "... \"Ce titre ne vient pas d'une playlist enregistrée : !skip pour le passer.\"" \
+	is "$(last_pm)" "Ce titre ne vient pas d'une playlist enregistrée : !skip pour le passer."
+api POST /api/action '{"action":"loop","mode":"off"}' "$JAR"
 
 # --- 8. Bot away --------------------------------------------------------------------------
 
@@ -691,6 +756,23 @@ api GET "/api/playlists/$PA" "" "$BJAR"
 check "details (Perceval) → 200, mine = false, no UID" is_no_uid "$STATUS/$(jqb .added_by.name)/$(jqb .mine)" "200/Arthur/false" "$BODY"
 api GET "/api/playlists/$PT" "" "$BJAR"
 check "details of Testeur's one (Perceval): no UID" no_uid "$BODY"
+# Perceval, in the bot channel, cannot take the playing track out of Testeur's playlist.
+api POST "/api/playlists/$PT/play" '{"mode":"replace"}' "$JAR"
+check "Testeur's playlist replaces the queue → 200" is "$STATUS" 200
+from_pt() { api GET /api/state "" "$BJAR"; [ "$(jqb .origin.id)" = "$PT" ]; }
+check "Perceval's state: origin = Testeur's playlist" wait_for 40 from_pt
+check "... author \"Testeur\", mine = false" is "$(jqb '"\(.origin.added_by.name)/\(.origin.mine)"')" "Testeur/false"
+check "... without Testeur's UID" bash -c '! grep -qF -- "$1" <<<"$2"' _ "${TESTEUR_UID:-?}" "$BODY"
+api POST /api/action "{\"action\":\"dislike\",\"id\":$(jqb .current.id)}" "$BJAR"
+check "Perceval: dislike → 403 \"Réservé aux administrateurs du bot et à Testeur…\"" \
+	is "$STATUS/$(jqb .error)" "403/Réservé aux administrateurs du bot et à Testeur, qui a ajouté cette playlist."
+n="$(member_pm_count Perceval)"
+perceval_pm_after() { [ "$(member_pm_count Perceval)" -gt "$1" ]; }
+to_member 6 "0|PM !dislike"
+check "Perceval: !dislike → answer" wait_for 10 perceval_pm_after "$n"
+check "... refused, Testeur named" bash -c 'grep -qF "Testeur, qui a ajouté cette playlist." <<<"$1"' _ "$(member_pms Perceval | tail -1 | jq -r .text)"
+api GET "/api/playlists/$PT" "" "$JAR"
+check "... Testeur's playlist untouched" is "$(jqb '"\(.tracks | length)/\(.removed // [] | length)"')" "1/0"
 api POST "/api/playlists/$PA/rename" '{"name":"Volée"}' "$BJAR"
 check "Perceval renames Arthur's one → 403" is "$STATUS/$(jqb .code)" "403/forbidden"
 check "... \"Réservé aux administrateurs du bot et à Arthur, qui a ajouté cette playlist.\"" \

@@ -152,8 +152,14 @@ pub(super) fn mask_for_blind(s: &mut Snapshot, brief: Option<&Brief>, player: &P
 		Some(b) => format!("Blind test — {}", b.stage(l)),
 		None => "Blind test".to_string(),
 	};
-	s.current =
-		Some(TrackView { id: 0, title, link: None, duration: brief.map(|b| b.round_secs), requested_by: "Blind test".into() });
+	s.current = Some(TrackView {
+		id: 0,
+		title,
+		link: None,
+		duration: brief.map(|b| b.round_secs),
+		requested_by: "Blind test".into(),
+		playlist: None,
+	});
 	let playing = brief.is_some_and(|b| matches!(b.phase, "round" | "reveal"));
 	s.position = if playing { player.excerpt_position_ms().unwrap_or(0) / 1000 } else { 0 };
 	s.paused = false;
@@ -177,6 +183,7 @@ pub(super) fn refused_during_game(cmd: &WebCmd, l: Lang) -> Option<&'static str>
 		| WebCmd::Pause
 		| WebCmd::Resume
 		| WebCmd::Skip
+		| WebCmd::Dislike { .. }
 		| WebCmd::Seek { .. }
 		| WebCmd::Stop
 		| WebCmd::Clear
@@ -203,7 +210,10 @@ pub(super) fn blind_command_reply(cmd: &str, brief: &Brief, waiting: usize, l: L
 				stage
 			),
 		))
-	} else if is_cmd(&[CMD_SKIP, CMD_PAUSE, CMD_RESUME, CMD_STOP, CMD_CLEAR, CMD_SHUFFLE, CMD_REMOVE, CMD_LOOP, CMD_JOIN], cmd) {
+	} else if is_cmd(
+		&[CMD_SKIP, CMD_DISLIKE, CMD_PAUSE, CMD_RESUME, CMD_STOP, CMD_CLEAR, CMD_SHUFFLE, CMD_REMOVE, CMD_LOOP, CMD_JOIN],
+		cmd,
+	) {
 		Some(
 			tr!(l,
 				en: "[color=orange]Blind test running[/color]: the game is run from the dashboard (Blind test page).",

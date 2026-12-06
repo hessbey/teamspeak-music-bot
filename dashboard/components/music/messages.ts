@@ -92,6 +92,9 @@ const en = {
     pause: 'Pause',
     skipLabel: 'Next track',
     skip: 'Next',
+    /** Take the current track out of the saved playlist it was queued from (`p`: its name). */
+    dislike: (p: string) => `Remove from "${p}" and skip`,
+    dislikeLabel: (p: string) => `Remove this track from the playlist "${p}" and skip it`,
     lyrics: 'Lyrics',
     repeat: 'Repeat',
     loops: {
@@ -201,6 +204,8 @@ const fr: MusicMessages = {
     pause: 'Pause',
     skipLabel: 'Titre suivant',
     skip: 'Suivant',
+    dislike: (p) => `Retirer de « ${p} » et passer`,
+    dislikeLabel: (p) => `Retirer ce titre de la playlist « ${p} » et le passer`,
     lyrics: 'Paroles',
     repeat: 'Répétition',
     loops: {

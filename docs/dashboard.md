@@ -84,6 +84,7 @@ TeamSpeak identifier and a button to copy it):
 | Bring the bot over | | to their own channel | to any channel |
 | Add playlists to the library (import links, save the queue) | ✓ ³ | ✓ | ✓ |
 | Refresh, rename, delete a playlist | the ones they added | ✓ | ✓ |
+| Remove the playing track from its playlist, put a removed track back | the ones they added ⁴ | ✓ ⁴ | ✓ |
 | Bot settings (server, chat, audio, automation, sources, access, Christmas theme) | | ✓ ² | ✓ |
 | Reset the statistics and the blind test leaderboard | | ✓ ² | ✓ |
 | Change the dashboard password | | | ✓ |
@@ -96,7 +97,9 @@ the allowed networks, and fields forced by an environment variable cannot be cha
 ³ From any channel, like `!import`: adding a playlist does not touch the music. For a member: at
 most 5 links per import, one member import at a time (administrator imports are not limited),
 at most 20 playlists in their name, and the last 20 slots of the library (200 playlists) are kept
-for administrators.
+for administrators.<br>
+⁴ Removing the playing track also skips it, so it also needs the bot's channel, like skipping.
+Putting a track back works from anywhere.
 
 The bot remembers who added each playlist ("Added by …" on its card). Playlists
 added before it remembered this, or with the administrator password, can only be changed by
@@ -116,6 +119,15 @@ password and add the identifiers in **Settings › Chat and commands › Adminis
 - A playlist can be refreshed from its card. A list that could only be read partly never replaces
   a longer list already saved.
 - The current queue can be saved as a playlist.
+- A track you do not like can be taken out of its playlist while it plays: the thumbs-down button
+  next to **Next** on the **Music** page, or `!dislike` in TeamSpeak. It is skipped, leaves the
+  queue if it was queued again from the same playlist, and repeat does not bring it back. It stays
+  out when the playlist is refreshed or its link imported again. The button only shows for a
+  track played from a saved playlist; it is disabled, with the reason, for someone who may not
+  edit that playlist.
+- Removed tracks are listed at the bottom of the playlist's track list (**Tracks** on its card),
+  with who removed them and when; **Restore** puts a track back where it was. A track that
+  appeared several times in the playlist is put back once.
 - How many tracks a playlist or an album adds to the queue is limited by `bot.max_playlist` (300
   by default), and the queue itself by `bot.max_queue` (1000 by default); see the
   [configuration file](configuration.md#configuration-file).

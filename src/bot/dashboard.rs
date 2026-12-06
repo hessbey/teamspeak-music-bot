@@ -95,7 +95,7 @@ impl Bot {
 		}
 		let notify = by.notify.clone();
 		match cmd {
-			WebCmd::Add { tracks, front } => Ok(match self.add_tracks(tracks, &by.name, notify, front, l) {
+			WebCmd::Add { tracks, front } => Ok(match self.add_tracks(tracks, &by.name, notify, None, front, l) {
 				Some(msg) => crate::text::strip_bbcode(&msg),
 				None => playback_started(l).to_string(),
 			}),
@@ -109,6 +109,11 @@ impl Bot {
 			WebCmd::Resume => {
 				self.set_paused(false);
 				Ok(Answer::Resumed.text(l).into())
+			}
+			WebCmd::Dislike { id } => {
+				let editor = editor_for(&by, &self.cfg.bot);
+				let r = self.dislike_current(&editor, Some(id), l);
+				dislike_web(r, l)
 			}
 			WebCmd::Skip => match self.player.skip(&by.name) {
 				Some(t) => Ok(skipped(&t.info.title, l)),
@@ -193,7 +198,7 @@ impl Bot {
 					Ok(Answer::SettingsSaved.text(l).into())
 				}
 			}
-			WebCmd::PlayTracks { name, mut tracks, mode, shuffle } => {
+			WebCmd::PlayTracks { id, name, mut tracks, mode, shuffle } => {
 				if tracks.is_empty() {
 					return Err(Answer::PlaylistEmpty.text(l).into());
 				}
@@ -207,7 +212,7 @@ impl Bot {
 				}
 				let res = Resolved { tracks, collection: Some(name), truncated: false };
 				let front = mode == crate::web::PlayMode::Next;
-				Ok(match self.add_tracks(res, &by.name, notify, front, l) {
+				Ok(match self.add_tracks(res, &by.name, notify, Some(&id), front, l) {
 					Some(msg) => crate::text::strip_bbcode(&msg),
 					None => playback_started(l).into(),
 				})
@@ -220,14 +225,7 @@ impl Bot {
 				}
 				let res = Resolved { tracks, collection: None, truncated: false };
 				// Open to everyone: the person who saves it is recorded as its author.
-				let editor = match by.uid.as_deref() {
-					Some(uid) => crate::library::Editor {
-						uid: Some(uid.to_string()),
-						name: by.name.clone(),
-						admin: crate::access::uid_is_admin(&self.cfg.bot, uid),
-					},
-					None => crate::library::Editor::owner(),
-				};
+				let editor = editor_for(&by, &self.cfg.bot);
 				let (p, _) = self.library.import("", Some(&name), res, &editor, l)?;
 				Ok(playlist_saved(&p.name, p.count, l))
 			}
@@ -291,6 +289,7 @@ impl Bot {
 			link: t.info.link.clone(),
 			duration: t.info.duration,
 			requested_by: t.requested_by.clone(),
+			playlist: t.playlist.clone(),
 		};
 		let mut s = Snapshot {
 			version: env!("CARGO_PKG_VERSION"),
@@ -415,6 +414,7 @@ pub(super) fn authorize(
 			| WebCmd::Pause
 			| WebCmd::Resume
 			| WebCmd::Skip
+			| WebCmd::Dislike { .. }
 			| WebCmd::Seek { .. }
 			| WebCmd::Stop
 			| WebCmd::Clear

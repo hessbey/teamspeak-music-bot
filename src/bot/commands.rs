@@ -10,6 +10,8 @@ const HEAVY_COOLDOWN: Duration = Duration::from_secs(4);
 pub(super) const CMD_PLAY: &[&str] = &["play", "p", "joue", "jouer", "add"];
 pub(super) const CMD_PLAYNEXT: &[&str] = &["playnext", "pn", "next-up", "ensuite"];
 pub(super) const CMD_SKIP: &[&str] = &["skip", "s", "next", "n", "suivant", "passer"];
+/// Takes the current track out of the saved playlist it was played from, and skips it.
+pub(super) const CMD_DISLIKE: &[&str] = &["dislike", "nope", "jaimepas", "beurk"];
 pub(super) const CMD_PAUSE: &[&str] = &["pause"];
 pub(super) const CMD_RESUME: &[&str] = &["resume", "reprendre", "continue", "unpause", "r"];
 pub(super) const CMD_SHUFFLE: &[&str] = &["shuffle", "melange", "mélange", "mix"];
@@ -39,6 +41,7 @@ const CHANNEL_CMDS: &[&[&str]] = &[
 	CMD_PLAY,
 	CMD_PLAYNEXT,
 	CMD_SKIP,
+	CMD_DISLIKE,
 	CMD_PAUSE,
 	CMD_RESUME,
 	CMD_STOP,
@@ -189,14 +192,16 @@ pub(super) fn loop_set(mode: LoopMode, l: Lang) -> &'static str {
 }
 
 impl Bot {
-	/// Adds the resolved tracks. Returns the confirmation message in `l` (the bot language for a
-	/// chat command, the request language for the dashboard), or `None` if a single track started
-	/// immediately (already announced by the player).
+	/// Adds the resolved tracks (`playlist`: id of the saved playlist they come from). Returns the
+	/// confirmation message in `l` (the bot language for a chat command, the request language for
+	/// the dashboard), or `None` if a single track started immediately (already announced by the
+	/// player).
 	pub(super) fn add_tracks(
 		&mut self,
 		res: Resolved,
 		requester: &str,
 		notify: Option<Notify>,
+		playlist: Option<&str>,
 		front: bool,
 		l: Lang,
 	) -> Option<String> {
@@ -222,7 +227,7 @@ impl Bot {
 		if tracks.len() == 1 && res.collection.is_none() {
 			if let Some(info) = tracks.pop() {
 				let title = escape(&info.title);
-				return match self.player.enqueue(info, requester, notify, front) {
+				return match self.player.enqueue(info, requester, notify, playlist, front) {
 					Enqueued::Playing => None,
 					Enqueued::Queued(pos) => Some(tr!(l,
 						en: format!("[b]Added[/b] (position {}): {}", pos, title),
@@ -241,11 +246,11 @@ impl Bot {
 		// track would start first).
 		if front && !self.player.is_idle() {
 			for info in tracks.into_iter().rev() {
-				self.player.enqueue(info, requester, notify.clone(), true);
+				self.player.enqueue(info, requester, notify.clone(), playlist, true);
 			}
 		} else {
 			for info in tracks {
-				self.player.enqueue(info, requester, notify.clone(), false);
+				self.player.enqueue(info, requester, notify.clone(), playlist, false);
 			}
 		}
 		let tracks_word = l.plural(n as u64, "track", "tracks");
@@ -501,6 +506,15 @@ impl Bot {
 					}
 				}
 			}
+			c if CMD_DISLIKE.contains(&c) => {
+				// Same rights as editing the playlist: its author or a bot administrator.
+				let by = crate::library::Editor { uid: from_uid.clone(), name: from_name.to_string(), admin: is_admin };
+				let r = self.dislike_current(&by, None, l);
+				self.say(con, reply, &dislike_chat(&r, prefix, l));
+				if r.is_ok() && self.player.is_idle() {
+					self.say(con, reply, tr!(l, en: "End of the queue.", fr: "La file d'attente est terminée."));
+				}
+			}
 			c if CMD_PAUSE.contains(&c) => {
 				if self.player.is_idle() {
 					self.say(con, reply, msg_nothing_playing(l));
@@ -648,7 +662,7 @@ impl Bot {
 						tracks.shuffle(&mut rand::rng());
 					}
 					let res = Resolved { tracks, collection: Some(p.name.clone()), truncated: false };
-					if let Some(msg) = self.add_tracks(res, from_name, notify, false, l) {
+					if let Some(msg) = self.add_tracks(res, from_name, notify, Some(&p.id), false, l) {
 						self.say(con, reply, &msg);
 					}
 				} else {
@@ -923,6 +937,7 @@ pub(super) fn help_text(p: &str, l: Lang) -> String {
 			 {p}play <link or search> — play / add to the queue (YouTube, Spotify, SoundCloud…)\n\
 			 {p}playnext <link or search> — add to the front of the queue\n\
 			 {p}skip [n] — skip to the next track (or skip n tracks)\n\
+			 {p}dislike — remove the current track from its saved playlist and skip it\n\
 			 {p}pause / {p}resume — pause / resume\n\
 			 {p}stop — stop and clear the queue\n\
 			 {p}queue — show the queue\n\
@@ -954,6 +969,7 @@ fn help_text_fr(p: &str) -> String {
 		 {p}play <lien ou recherche> — joue / ajoute à la file (YouTube, Spotify, SoundCloud…)\n\
 		 {p}playnext <lien ou recherche> — ajoute en tête de file\n\
 		 {p}skip [n] — passe au titre suivant (ou saute n titres)\n\
+		 {p}jaimepas — retire le titre en cours de sa playlist enregistrée et le passe\n\
 		 {p}pause / {p}resume — met en pause / reprend\n\
 		 {p}stop — arrête et vide la file\n\
 		 {p}queue — affiche la file d'attente\n\

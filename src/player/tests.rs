@@ -13,6 +13,7 @@ fn playing(p: &mut Player, by: &str) {
 		},
 		requested_by: by.into(),
 		notify: None,
+		playlist: None,
 	});
 	p.stream = Some(Stream::new(1, 1, rx, tokio::spawn(async {})));
 }
@@ -36,9 +37,28 @@ fn info(title: &str, duration: Option<u64>) -> TrackInfo {
 }
 
 fn queued(p: &mut Player, title: &str) -> u64 {
+	queued_from(p, title, None)
+}
+
+/// Queued track coming from saved playlist `playlist`.
+fn queued_from(p: &mut Player, title: &str, playlist: Option<&str>) -> u64 {
 	let id = p.new_id();
-	p.queue.push_back(Track { id, info: info(title, Some(180)), requested_by: "Arthur".into(), notify: None });
+	let playlist = playlist.map(str::to_string);
+	p.queue.push_back(Track { id, info: info(title, Some(180)), requested_by: "Arthur".into(), notify: None, playlist });
 	id
+}
+
+/// Current track `title` coming from saved playlist `playlist`, 10 s already played.
+fn playing_from(p: &mut Player, title: &str, playlist: &str) {
+	playing(p, "Arthur");
+	let t = p.current.as_mut().unwrap();
+	t.info = info(title, Some(180));
+	t.playlist = Some(playlist.into());
+	p.stream.as_mut().unwrap().frames_played = 500;
+}
+
+fn queue_ids(p: &Player) -> Vec<u64> {
+	p.queue.iter().map(|t| t.id).collect()
 }
 
 /// Excerpt already fully decoded (`frames` frames), decoder finished.
@@ -263,9 +283,10 @@ async fn blind_enqueue_and_mutators() {
 	let mut p = new_player();
 	p.begin_blind();
 	assert!(p.is_idle());
-	assert!(matches!(p.enqueue(info("Un", Some(100)), "Arthur", None, false), Enqueued::Stashed(1)));
-	assert!(matches!(p.enqueue(info("Deux", Some(100)), "Arthur", None, false), Enqueued::Stashed(2)));
-	assert!(matches!(p.enqueue(info("Zéro", Some(100)), "Arthur", None, true), Enqueued::Stashed(1)));
+	assert!(matches!(p.enqueue(info("Un", Some(100)), "Arthur", None, None, false), Enqueued::Stashed(1)));
+	assert!(matches!(p.enqueue(info("Deux", Some(100)), "Arthur", None, Some("pl1"), false), Enqueued::Stashed(2)));
+	assert!(matches!(p.enqueue(info("Zéro", Some(100)), "Arthur", None, None, true), Enqueued::Stashed(1)));
+	assert_eq!(p.stash().unwrap().queue[2].playlist.as_deref(), Some("pl1"));
 	assert!(p.current.is_none() && p.stream.is_none() && p.preload.is_none() && p.queue.is_empty());
 	assert!(p.announcements.is_empty());
 	assert_eq!(p.len(), 3);
@@ -941,4 +962,55 @@ async fn saved_info_falls_back_to_the_link() {
 	assert_eq!(frames, 2);
 	assert_eq!(std::fs::read_to_string(dir.join("calls.log")).unwrap().lines().count(), 1);
 	let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A track taken out of its playlist is skipped for good: the repeat modes do not bring it back,
+/// and its later copies from the same playlist leave the queue.
+#[tokio::test]
+async fn disliked_track_is_not_played_again() {
+	let mut p = new_player();
+	p.loop_mode = LoopMode::Queue;
+	playing_from(&mut p, "Un", "pl1");
+	let copy = queued_from(&mut p, "Un", Some("pl1"));
+	let other_playlist = queued_from(&mut p, "Un", Some("pl2"));
+	let by_hand = queued(&mut p, "Un");
+	let deux = queued_from(&mut p, "Deux", Some("pl1"));
+	let (t, copies) = p.drop_current("Perceval").unwrap();
+	assert_eq!((t.id, t.info.title.as_str(), copies), (1, "Un", 1));
+	assert!(!p.queue.iter().any(|t| t.id == copy || t.id == 1));
+	assert_eq!(p.current.as_ref().map(|t| t.id), Some(other_playlist));
+	assert_eq!(queue_ids(&p), [by_hand, deux]);
+	// Recorded like a skip, by whoever removed it.
+	let e = p.finished.pop().unwrap();
+	assert_eq!((e.title.as_str(), e.end.as_str(), e.secs), ("Un", "passe", 10));
+	assert_eq!(e.skipped_by.as_deref(), Some("Perceval"));
+	// A plain skip still goes back to the end of the queue.
+	p.skip("Arthur");
+	assert_eq!(queue_ids(&p), [deux, other_playlist]);
+
+	// Repeating the track: the next one starts instead.
+	let mut p = new_player();
+	p.loop_mode = LoopMode::Track;
+	playing_from(&mut p, "Un", "pl1");
+	let deux = queued_from(&mut p, "Deux", Some("pl1"));
+	p.drop_current("Perceval").unwrap();
+	assert_eq!(p.current.as_ref().map(|t| t.id), Some(deux));
+	assert!(p.queue.is_empty());
+	// Last track: playback ends.
+	p.loop_mode = LoopMode::Queue;
+	p.drop_current("Perceval").unwrap();
+	assert!(p.current.is_none() && p.queue.is_empty());
+	assert!(p.drop_current("Perceval").is_none(), "nothing playing");
+}
+
+#[tokio::test]
+async fn disliked_track_refused_during_blind_test() {
+	let mut p = new_player();
+	playing_from(&mut p, "Un", "pl1");
+	queued_from(&mut p, "Un", Some("pl1"));
+	p.begin_blind();
+	assert!(p.drop_current("Perceval").is_none());
+	let stash = p.stash().unwrap();
+	assert_eq!((stash.current.as_ref().map(|t| t.id), stash.queue.len()), (Some(1), 1));
+	assert!(p.finished.is_empty());
 }
