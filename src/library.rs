@@ -130,6 +130,22 @@ fn msg_not_removed(l: Lang) -> &'static str {
 	)
 }
 
+/// Putting a track back in a playlist that already holds `MAX_TRACKS` tracks.
+fn msg_playlist_full(l: Lang) -> String {
+	tr!(l,
+		en: format!("The playlist is full ({} tracks).", MAX_TRACKS),
+		fr: format!("La playlist est pleine ({} titres).", MAX_TRACKS),
+	)
+}
+
+/// Removing a track from a playlist from which `MAX_TRACKS` tracks were already removed.
+fn msg_removed_full(l: Lang) -> String {
+	tr!(l,
+		en: format!("{} tracks were already removed from this playlist: put some back first.", MAX_TRACKS),
+		fr: format!("{} titres ont déjà été retirés de cette playlist : remettez-en d'abord.", MAX_TRACKS),
+	)
+}
+
 /// Stable identity of a track, kept when its playlist is updated from its source: the track id for
 /// Spotify, Apple Music and YouTube links (whatever the address variant or share parameters), the
 /// link without its fragment otherwise, and the folded search for a track without a link. The
@@ -699,11 +715,14 @@ impl Library {
 		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or(msg_not_found(l))?;
 		let pos = p.tracks.iter().position(|t| track_key(t) == key);
 		let track = pos.map_or_else(|| info.clone(), |i| p.tracks[i].clone());
+		let known = p.removed.iter().any(|r| r.key == key);
+		// Past the limit, an old entry would have to go and its track would come back with the next
+		// update: refused instead.
+		if !known && p.removed.len() >= MAX_TRACKS {
+			return Err(msg_removed_full(l));
+		}
 		p.tracks.retain(|t| track_key(t) != key);
-		if !p.removed.iter().any(|r| r.key == key) {
-			if p.removed.len() >= MAX_TRACKS {
-				p.removed.remove(0);
-			}
+		if !known {
 			let by: String = by.chars().filter(|c| !c.is_control()).collect();
 			let by = crate::text::truncate(by.trim(), 100);
 			p.removed.push(RemovedTrack { key, track, at: now(), by: Some(by), pos: pos.unwrap_or(p.tracks.len()) });
@@ -720,9 +739,14 @@ impl Library {
 		let mut data = self.data.lock().unwrap();
 		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or(msg_not_found(l))?;
 		let i = p.removed.iter().position(|r| r.key == key).ok_or(msg_not_removed(l))?;
+		let present = p.tracks.iter().any(|t| track_key(t) == key);
+		// Checked before taking it out of the removed list, so that it is not lost.
+		if !present && p.tracks.len() >= MAX_TRACKS {
+			return Err(msg_playlist_full(l));
+		}
 		let r = p.removed.remove(i);
 		let title = r.track.title.clone();
-		if p.tracks.len() < MAX_TRACKS && !p.tracks.iter().any(|t| track_key(t) == key) {
+		if !present {
 			let at = r.pos.min(p.tracks.len());
 			p.tracks.insert(at, r.track);
 		}
@@ -730,6 +754,23 @@ impl Library {
 		let name = p.name.clone();
 		self.save(&data);
 		Ok((title, name))
+	}
+
+	/// Tests: fills the removed list of playlist `id` up to the limit with made-up tracks.
+	#[cfg(test)]
+	pub(crate) fn fill_removed(&self, id: &str) {
+		let mut data = self.data.lock().unwrap();
+		let p = data.playlists.iter_mut().find(|p| p.id == id).unwrap();
+		while p.removed.len() < MAX_TRACKS {
+			let t = TrackInfo {
+				title: format!("gone{}", p.removed.len()),
+				source: Source::Url(format!("https://youtu.be/gone{}", p.removed.len())),
+				duration: None,
+				link: None,
+				meta: None,
+			};
+			p.removed.push(RemovedTrack { key: track_key(&t), track: t, at: 0, by: None, pos: 0 });
+		}
 	}
 
 	pub fn delete(&self, id: &str, l: Lang) -> Result<String, String> {
@@ -1181,6 +1222,46 @@ mod tests {
 		assert_eq!(titles(&lib, &s.id), ["b", "c"]);
 		lib.restore_track(&s.id, &track_key(&track("a")), Lang::Fr).unwrap();
 		assert_eq!(titles(&lib, &s.id), ["a", "b", "c"]);
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	/// At the size limits nothing is lost silently: putting a track back in a full playlist is
+	/// refused and keeps it in the removed list; removing one more track than the limit is refused
+	/// instead of letting an old one come back.
+	#[test]
+	fn removed_at_the_limits() {
+		let (dir, path) = temp_path();
+		let lib = Library::load(&path);
+		let url = "https://www.youtube.com/playlist?list=PLbig";
+		let all: Vec<String> = (0..=MAX_TRACKS).map(|i| format!("t{}", i)).collect();
+		let all: Vec<&str> = all.iter().map(String::as_str).collect();
+		let (s, _) = lib.import(url, Some("Big"), resolved(&all), &Editor::owner(), Lang::Fr).unwrap();
+		lib.remove_track(&s.id, &track("t0"), "Arthur", Lang::Fr).unwrap();
+		// The next update fills the playlist up to the limit again, without t0.
+		assert_eq!(lib.replace_tracks(&s.id, resolved(&all), Lang::Fr).unwrap().count, MAX_TRACKS);
+		let key = track_key(&track("t0"));
+		assert_eq!(lib.restore_track(&s.id, &key, Lang::Fr).unwrap_err(), "La playlist est pleine (5000 titres).");
+		assert_eq!(lib.restore_track(&s.id, &key, Lang::En).unwrap_err(), "The playlist is full (5000 tracks).");
+		let p = lib.get(&s.id).unwrap();
+		assert_eq!((p.tracks.len(), p.removed.len(), p.removed[0].key.as_str()), (MAX_TRACKS, 1, key.as_str()));
+		// Room made: it goes back in.
+		lib.remove_track(&s.id, &track("t1"), "Arthur", Lang::Fr).unwrap();
+		assert_eq!(lib.restore_track(&s.id, &key, Lang::Fr).unwrap().0, "t0");
+		assert_eq!(titles(&lib, &s.id)[0], "t0");
+		// Removed list full: one more is refused, the playlist and the list stay as they were.
+		lib.fill_removed(&s.id);
+		let err = lib.remove_track(&s.id, &track("t2"), "Arthur", Lang::En).unwrap_err();
+		assert_eq!(err, "5000 tracks were already removed from this playlist: put some back first.");
+		assert_eq!(
+			lib.remove_track(&s.id, &track("t2"), "Arthur", Lang::Fr).unwrap_err(),
+			"5000 titres ont déjà été retirés de cette playlist : remettez-en d'abord."
+		);
+		let p = lib.get(&s.id).unwrap();
+		assert_eq!(p.removed.len(), MAX_TRACKS);
+		assert!(p.tracks.iter().any(|t| t.title == "t2"));
+		assert_eq!(p.removed[0].key, track_key(&track("t1")));
+		// One already in the list can still be removed again (nothing changes).
+		lib.remove_track(&s.id, &track("t1"), "Arthur", Lang::Fr).unwrap();
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 

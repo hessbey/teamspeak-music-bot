@@ -482,3 +482,15 @@
     -webkit-box-orient: vertical;
   }
 }
+
+/* Narrowest phones: the five round buttons (with "remove from the playlist") stay on one line,
+   Lyrics goes to the next one. 44px keeps a comfortable touch target. */
+@media (max-width: 340px) {
+  .controls {
+    gap: var(--s-1);
+  }
+  .controls :global(.btn--round:not(.btn--primary)) {
+    width: 44px;
+    height: 44px;
+  }
+}

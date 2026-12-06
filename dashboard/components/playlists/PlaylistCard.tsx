@@ -16,7 +16,7 @@ import styles from './PlaylistCard.module.css';
 import SourceCrest, { sourceClass, sourceName } from './SourceCrest';
 import { useTilt } from './useTilt';
 import { stepsEase } from '@/components/fx/PageTransition';
-import { fmtAgo, fmtTotal, sourceHref } from './util';
+import { fmtAgo, fmtTotal, sourceHref, updatesFromSource } from './util';
 
 export type Fresh = 'created' | 'updated';
 
@@ -335,7 +335,7 @@ function PlaylistCard(props: Props) {
                     </span>
                   )}
                   <span className={styles.toolBtns}>
-                    {p.source_url && (
+                    {updatesFromSource(p) && (
                       <button
                         type="button"
                         className={`btn btn--ghost btn--icon ${styles.iconBtn}`}

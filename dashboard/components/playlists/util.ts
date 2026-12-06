@@ -279,3 +279,9 @@ export function sourceHref(url: string | null | undefined): string | undefined {
   const m = /^spotify:(?:user:[^:]+:)?(playlist|album|track|artist|show|episode):([A-Za-z0-9]+)$/i.exec(url.trim());
   return safeHref(m ? `https://open.spotify.com/${m[1].toLowerCase()}/${m[2]}` : url);
 }
+
+/** The playlist can be updated from its source (it has an original link): the Refresh button, and
+ *  the note that removed tracks stay out of those updates. */
+export function updatesFromSource(p: Pick<PlaylistSummary, 'source_url'>): boolean {
+  return !!p.source_url;
+}

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import type { PlaylistSummary } from '../../lib/types';
 import { messages } from './messages.ts';
-import { errorText, fmtAgo, fmtTotal, SORT_KEYS, sortPlaylists } from './util.ts';
+import { errorText, fmtAgo, fmtTotal, SORT_KEYS, sortPlaylists, updatesFromSource } from './util.ts';
 
 test('error toast: what failed, then the bot reason', () => {
   assert.equal(errorText('Import impossible.', new Error('la playlist est privée')), 'Import impossible. La playlist est privée.');
@@ -40,4 +40,10 @@ test('sort orders: every key has a label, names sort naturally', () => {
   const names = (l: PlaylistSummary[]) => l.map((x) => x.name);
   assert.deepEqual(names(sortPlaylists('en', [p('b10'), p('B2'), p('a')], 'name')), ['a', 'B2', 'b10']);
   assert.deepEqual(names(sortPlaylists('fr', [p('été'), p('Ete 2'), p('abc')], 'name')), ['abc', 'été', 'Ete 2']);
+});
+
+test('only playlists with an original link are updated from a source', () => {
+  assert.equal(updatesFromSource({ source_url: 'https://www.youtube.com/playlist?list=PLx' }), true);
+  // Saved from the queue: no source, so no note about updates under its removed tracks.
+  assert.equal(updatesFromSource({ source_url: '' }), false);
 });

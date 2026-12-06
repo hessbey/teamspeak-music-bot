@@ -118,13 +118,16 @@ export function playlistEditReason(lang: Lang, s: Snapshot, p: EditablePlaylist)
   return p.added_by ? adderOnly(lang, p.added_by.name) : messages[lang].adminOnly;
 }
 
-/** Why the current track cannot be taken out of the saved playlist it was queued from, or null:
- *  controlling the music (like skipping) and editing that playlist. Null as well when the track
- *  does not come from a saved playlist (the button is not shown then). */
+/** The "remove the current track from its playlist" button is shown: the track was queued from a
+ *  saved playlist this person may edit. */
+export function canDislike(s: Snapshot): boolean {
+  return !!s.origin && canEditPlaylist(s, s.origin);
+}
+
+/** Why the shown "remove the current track from its playlist" button (see `canDislike`) is
+ *  disabled, or null: like skipping, it needs control of the music. */
 export function dislikeReason(lang: Lang, s: Snapshot): string | null {
-  const denied = disabledReason(lang, s, 'control');
-  if (denied) return denied;
-  return s.origin ? playlistEditReason(lang, s, s.origin) : null;
+  return disabledReason(lang, s, 'control');
 }
 
 /** Note under the import field, and the button tooltip. */

@@ -510,7 +510,7 @@ impl Bot {
 				// Same rights as editing the playlist: its author or a bot administrator.
 				let by = crate::library::Editor { uid: from_uid.clone(), name: from_name.to_string(), admin: is_admin };
 				let r = self.dislike_current(&by, None, l);
-				self.say(con, reply, &dislike_chat(&r, prefix, l));
+				self.say(con, reply, &dislike_chat(&r, prefix, self.cfg.dashboard.enabled, l));
 				if r.is_ok() && self.player.is_idle() {
 					self.say(con, reply, tr!(l, en: "End of the queue.", fr: "La file d'attente est terminée."));
 				}

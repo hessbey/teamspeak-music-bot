@@ -123,11 +123,13 @@ password and add the identifiers in **Settings › Chat and commands › Adminis
   next to **Next** on the **Music** page, or `!dislike` in TeamSpeak. It is skipped, leaves the
   queue if it was queued again from the same playlist, and repeat does not bring it back. It stays
   out when the playlist is refreshed or its link imported again. The button only shows for a
-  track played from a saved playlist; it is disabled, with the reason, for someone who may not
-  edit that playlist.
+  track played from a saved playlist, to someone who may edit that playlist; it is disabled, with
+  the reason, when they may not skip (outside the bot's channel, for example). Up to 5000 tracks
+  can be removed from one playlist.
 - Removed tracks are listed at the bottom of the playlist's track list (**Tracks** on its card),
   with who removed them and when; **Restore** puts a track back where it was. A track that
-  appeared several times in the playlist is put back once.
+  appeared several times in the playlist is put back once. A playlist that already holds 5000
+  tracks has no room for it.
 - How many tracks a playlist or an album adds to the queue is limited by `bot.max_playlist` (300
   by default), and the queue itself by `bot.max_queue` (1000 by default); see the
   [configuration file](configuration.md#configuration-file).

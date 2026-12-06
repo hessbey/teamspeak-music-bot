@@ -13,7 +13,7 @@ import PlayOptions, { allowedMode } from './PlayOptions';
 import SourceCrest, { sourceClass, sourceName } from './SourceCrest';
 import { messages } from './tracks.messages';
 import styles from './TracksDialog.module.css';
-import { errorText, fmtTotal, fold, sourceHref } from './util';
+import { errorText, fmtTotal, fold, sourceHref, updatesFromSource } from './util';
 
 const PAGE = 200;
 
@@ -80,11 +80,14 @@ const TrackRows = memo(function TrackRows({ rows }: { rows: Row[] }) {
 /** Tracks taken out of the playlist, with a button to put each one back. */
 function RemovedTracks({
   removed,
+  fromSource,
   denied,
   busyKey,
   onRestore,
 }: {
   removed: RemovedTrack[];
+  /** The playlist is updated from a source: say that these tracks stay out of it. */
+  fromSource: boolean;
   denied: string | null;
   busyKey: string | null;
   onRestore: (r: RemovedTrack) => void;
@@ -96,7 +99,7 @@ function RemovedTracks({
   return (
     <details className={styles.removed}>
       <summary className={styles.removedSummary}>{t.removedTitle(removed.length)}</summary>
-      <p className={`small muted ${styles.removedHint}`}>{t.removedHint}</p>
+      {fromSource && <p className={`small muted ${styles.removedHint}`}>{t.removedHint}</p>}
       <ul className={styles.list}>
         {rows.map((r) => {
           const date = fmtDate(lang, r.at);
@@ -413,7 +416,10 @@ function TracksDialog({
               </p>
             )}
             {data && !query && (data.removed?.length ?? 0) > 0 && (
-              <RemovedTracks removed={data.removed ?? []} denied={editDenied} busyKey={restoring} onRestore={restore} />
+              <RemovedTracks
+                removed={data.removed ?? []}
+                fromSource={updatesFromSource(data)}
+                denied={editDenied} busyKey={restoring} onRestore={restore} />
             )}
           </div>
 

@@ -12,6 +12,7 @@ const perm: typeof import('./perm') = await import('./perm' + '.ts');
 const {
   canAdminMusic,
   canControl,
+  canDislike,
   canEditPlaylist,
   canJoinChannel,
   canSetVolume,
@@ -298,24 +299,28 @@ test('every English reason is English', () => {
 test('remove the current track from its playlist: control and the right to edit that playlist', () => {
   const origin = (added_by: string | null, mine: boolean) => ({ id: '0123456789ab', name: 'Taverne', added_by: added_by ? { name: added_by } : null, mine });
   const member = snap(ts('member'));
-  // Track added by hand: nothing to remove it from.
+  // Track added by hand: nothing to remove it from, no button.
+  assert.equal(canDislike(member), false);
   assert.equal(dislikeReason('fr', member), null);
   member.origin = origin('Merlin', true);
+  assert.equal(canDislike(member), true);
   assert.equal(dislikeReason('fr', member), null);
+  // A playlist this member may not edit: no button at all.
   member.origin = origin('Perceval', false);
-  assert.equal(dislikeReason('fr', member), 'Réservé aux administrateurs du bot et à Perceval, qui a ajouté cette playlist.');
-  assert.equal(dislikeReason('en', member), 'Reserved for bot administrators and Perceval, who added this playlist.');
+  assert.equal(canDislike(member), false);
   member.origin = origin(null, false);
-  assert.equal(dislikeReason('fr', member), 'Réservé aux administrateurs du bot.');
+  assert.equal(canDislike(member), false);
   // Administrators and the password session: any playlist.
   for (const me of [OWNER, ts('admin')]) {
     const s = snap(me);
     s.origin = origin('Perceval', false);
+    assert.equal(canDislike(s), true);
     assert.equal(dislikeReason('fr', s), null);
   }
-  // Like skipping: in the bot's channel, never during a game.
+  // Shown but disabled, like skipping: outside the bot's channel, during a game.
   const outside = snap(ts('member', { in_channel: false, can: { control: false, admin: false, library: true, settings: false } }));
   outside.origin = origin('Merlin', true);
+  assert.equal(canDislike(outside), true);
   assert.equal(dislikeReason('fr', outside), 'Rejoins le canal « Taverne » du bot pour interagir.');
   const game = snap(OWNER, GAME);
   game.origin = origin('Merlin', true);

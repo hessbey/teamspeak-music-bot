@@ -14,7 +14,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   track is skipped and taken out of the saved playlist it was played from for good: it stays out
   when the playlist is refreshed or its link imported again, and repeat does not bring it back.
   Removed tracks are listed in the playlist's track list on the dashboard, where they can be put
-  back. Same rights as editing the playlist: administrators and the person who added it. Older
+  back. Same rights as editing the playlist (administrators and the person who added it), from
+  the bot's channel, like skipping. Older
   versions do not know about removed tracks: going back to one forgets them. See
   [Playlists](docs/dashboard.md#playlists).
 

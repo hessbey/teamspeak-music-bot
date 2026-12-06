@@ -59,9 +59,10 @@ already imported only updates its playlist for administrators and for the person
 (see [Permissions](dashboard.md#permissions)).<br>
 ³ Same rights as editing that playlist: administrators and the person who added it. The track also
 leaves the queue if it was queued again from that playlist, and repeat does not bring it back. It
-stays out when the playlist is updated from its source; it can be put back from the playlist's
-track list on the dashboard (see [Playlists](dashboard.md#playlists)). For a track that was not
-played from a saved playlist, the bot suggests `!skip`.
+stays out when the playlist is updated from its source; it can only be put back from the
+playlist's track list on the dashboard (see [Playlists](dashboard.md#playlists)), so with the
+dashboard turned off a removal cannot be undone. For a track that was not played from a saved
+playlist, the bot suggests `!skip`.
 
 Accepted values:
 

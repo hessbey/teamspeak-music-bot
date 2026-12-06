@@ -19,6 +19,8 @@ pub(super) enum DislikeRefusal {
 	PlaylistGone,
 	/// Not allowed to edit that playlist (reason in the request language).
 	Forbidden(String),
+	/// The playlist refused it (too many tracks already removed; reason in the request language).
+	Refused(String),
 }
 
 /// Track taken out of its playlist.
@@ -46,7 +48,13 @@ impl Bot {
 			return Err(DislikeRefusal::Forbidden(crate::library::edit_refusal(added_by.as_ref(), l)));
 		}
 		let info = cur.info.clone();
-		let playlist = self.library.remove_track(&id, &info, &by.name, l).map_err(|_| DislikeRefusal::PlaylistGone)?;
+		let playlist = self.library.remove_track(&id, &info, &by.name, l).map_err(|e| {
+			if self.library.meta(&id).is_none() {
+				DislikeRefusal::PlaylistGone
+			} else {
+				DislikeRefusal::Refused(e)
+			}
+		})?;
 		let (track, copies) = self.player.drop_current(&by.name).ok_or(DislikeRefusal::Idle)?;
 		tracing::info!(
 			"\"{}\" removed from playlist \"{}\" by \"{}\" ({} more queued cop{} dropped)",
@@ -69,27 +77,30 @@ pub(super) fn editor_for(by: &Requester, bot: &crate::config::BotConfig) -> Edit
 	}
 }
 
-/// Chat reply to `!dislike` (BBCode, names escaped).
-pub(super) fn dislike_chat(r: &Result<Disliked, DislikeRefusal>, prefix: &str, l: Lang) -> String {
+/// Chat reply to `!dislike` (BBCode, names escaped). `dashboard`: whether the dashboard is on,
+/// the only place where a removed track can be put back.
+pub(super) fn dislike_chat(r: &Result<Disliked, DislikeRefusal>, prefix: &str, dashboard: bool, l: Lang) -> String {
 	match r {
 		Ok(d) => {
 			let (title, playlist) = (escape(&d.title), escape(&d.playlist));
-			tr!(l,
-				en: format!(
-					"👎 {} removed from \"{}\" and skipped. It can be put back from the dashboard (Playlists page).",
-					title, playlist
-				),
-				fr: format!(
-					"👎 {} retiré de « {} » et passé. Il peut être remis depuis le tableau de bord (page Playlists).",
-					title, playlist
-				),
-			)
+			let done = tr!(l,
+				en: format!("👎 {} removed from \"{}\" and skipped.", title, playlist),
+				fr: format!("👎 {} retiré de « {} » et passé.", title, playlist),
+			);
+			if !dashboard {
+				return done;
+			}
+			let undo = tr!(l,
+				en: "It can be put back from the dashboard (Playlists page).",
+				fr: "Il peut être remis depuis le tableau de bord (page Playlists).",
+			);
+			format!("{} {}", done, undo)
 		}
 		Err(DislikeRefusal::NotFromPlaylist) => tr!(l,
 			en: format!("This track was not played from a saved playlist: {}skip to skip it.", prefix),
 			fr: format!("Ce titre ne vient pas d'une playlist enregistrée : {}skip pour le passer.", prefix),
 		),
-		Err(DislikeRefusal::Forbidden(why)) => format!("[color=red]{}[/color]", escape(why)),
+		Err(DislikeRefusal::Forbidden(why) | DislikeRefusal::Refused(why)) => format!("[color=red]{}[/color]", escape(why)),
 		Err(e) => refusal_text(e, l).to_string(),
 	}
 }
@@ -103,6 +114,7 @@ pub(super) fn dislike_web(r: Result<Disliked, DislikeRefusal>, l: Lang) -> std::
 		)),
 		Err(DislikeRefusal::Blind) => Err(WebError::blindtest_running(blind::msg_running(l))),
 		Err(DislikeRefusal::Forbidden(why)) => Err(WebError::forbidden(why)),
+		Err(DislikeRefusal::Refused(why)) => Err(why.into()),
 		Err(DislikeRefusal::Changed) => Err(WebError::track_changed_removed(l)),
 		Err(DislikeRefusal::NotFromPlaylist) => Err(tr!(l,
 			en: "This track was not played from a saved playlist.",
@@ -128,6 +140,7 @@ fn refusal_text(e: &DislikeRefusal, l: Lang) -> &'static str {
 			fr: "Ce titre ne vient pas d'une playlist enregistrée.",
 		),
 		DislikeRefusal::Forbidden(_) => crate::access::msg_admin_only(l),
+		DislikeRefusal::Refused(_) => tr!(l, en: "Refused.", fr: "Refusé."),
 	}
 }
 
@@ -144,15 +157,23 @@ mod tests {
 	#[test]
 	fn messages_in_both_languages() {
 		assert_eq!(
-			dislike_chat(&ok(), "!", Lang::Fr),
+			dislike_chat(&ok(), "!", true, Lang::Fr),
 			"👎 Song (b)x(/b) retiré de « Tavern » et passé. Il peut être remis depuis le tableau de bord (page Playlists)."
 		);
 		assert_eq!(
-			dislike_chat(&Err(DislikeRefusal::NotFromPlaylist), "!", Lang::Fr),
+			dislike_chat(&Err(DislikeRefusal::NotFromPlaylist), "!", true, Lang::Fr),
 			"Ce titre ne vient pas d'une playlist enregistrée : !skip pour le passer."
 		);
-		assert_eq!(dislike_chat(&Err(DislikeRefusal::Idle), "!", Lang::Fr), "Rien en cours de lecture.");
-		assert_eq!(dislike_chat(&Err(DislikeRefusal::Forbidden("[x]".into())), "!", Lang::Fr), "[color=red](x)[/color]");
+		assert_eq!(dislike_chat(&Err(DislikeRefusal::Idle), "!", true, Lang::Fr), "Rien en cours de lecture.");
+		assert_eq!(dislike_chat(&Err(DislikeRefusal::Forbidden("[x]".into())), "!", true, Lang::Fr), "[color=red](x)[/color]");
+		// Without the dashboard, nothing points to it.
+		assert_eq!(dislike_chat(&ok(), "!", false, Lang::Fr), "👎 Song (b)x(/b) retiré de « Tavern » et passé.");
+		assert_eq!(dislike_chat(&ok(), "!", false, Lang::En), "👎 Song (b)x(/b) removed from \"Tavern\" and skipped.");
+		// Refused by the playlist: its reason, as is.
+		let full = DislikeRefusal::Refused("Plein [b].".into());
+		assert_eq!(dislike_chat(&Err(full.clone()), "!", true, Lang::Fr), "[color=red]Plein (b).[/color]");
+		let e = dislike_web(Err(full), Lang::Fr).unwrap_err();
+		assert_eq!((e.status, e.code, e.message.as_str()), (StatusCode::BAD_REQUEST, None, "Plein [b]."));
 		assert_eq!(
 			dislike_web(ok(), Lang::Fr).unwrap(),
 			"« Song [b]x[/b] » retiré de « Tavern » (il peut être remis depuis la page Playlists)."
@@ -177,13 +198,19 @@ mod tests {
 			DislikeRefusal::NotFromPlaylist,
 			DislikeRefusal::PlaylistGone,
 			DislikeRefusal::Forbidden("Reserved.".into()),
+			DislikeRefusal::Refused("Refused.".into()),
 		];
-		let mut texts = vec![dislike_chat(&ok(), "!", Lang::En), dislike_web(ok(), Lang::En).unwrap()];
+		let mut texts = vec![dislike_chat(&ok(), "!", true, Lang::En), dislike_web(ok(), Lang::En).unwrap()];
 		for e in all {
-			texts.push(dislike_chat(&Err(e.clone()), "!", Lang::En));
+			texts.push(dislike_chat(&Err(e.clone()), "!", true, Lang::En));
 			texts.push(dislike_web(Err(e.clone()), Lang::En).unwrap_err().message);
-			if !matches!(e, DislikeRefusal::Forbidden(_)) {
-				assert_ne!(dislike_chat(&Err(e.clone()), "!", Lang::En), dislike_chat(&Err(e.clone()), "!", Lang::Fr), "{:?}", e);
+			if !matches!(e, DislikeRefusal::Forbidden(_) | DislikeRefusal::Refused(_)) {
+				assert_ne!(
+					dislike_chat(&Err(e.clone()), "!", true, Lang::En),
+					dislike_chat(&Err(e.clone()), "!", true, Lang::Fr),
+					"{:?}",
+					e
+				);
 			}
 		}
 		assert_eq!(

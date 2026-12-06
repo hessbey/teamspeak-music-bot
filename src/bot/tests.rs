@@ -886,7 +886,7 @@ async fn dislike_from_the_chat_and_the_dashboard() {
 	let perceval = crate::library::Editor { uid: Some("perceval=".into()), name: "Perceval".into(), admin: false };
 	let r = bot.dislike_current(&perceval, None, Lang::Fr);
 	assert_eq!(
-		dislike_chat(&r, "!", Lang::Fr),
+		dislike_chat(&r, "!", true, Lang::Fr),
 		"[color=red]Réservé aux administrateurs du bot et à Arthur, qui a ajouté cette playlist.[/color]"
 	);
 	// The track shown on the dashboard is no longer playing.
@@ -926,7 +926,7 @@ async fn dislike_from_the_chat_and_the_dashboard() {
 	assert_eq!(bot.player.current.as_ref().unwrap().playlist, None);
 	let r = bot.dislike_current(&arthur, None, Lang::Fr);
 	assert_eq!(r, Err(DislikeRefusal::NotFromPlaylist));
-	assert_eq!(dislike_chat(&r, "!", Lang::Fr), "Ce titre ne vient pas d'une playlist enregistrée : !skip pour le passer.");
+	assert_eq!(dislike_chat(&r, "!", true, Lang::Fr), "Ce titre ne vient pas d'une playlist enregistrée : !skip pour le passer.");
 	// Playlist deleted in the meantime.
 	playing_from(&mut bot, 900, "z", Some("0123456789ab"));
 	assert_eq!(bot.dislike_current(&arthur, None, Lang::Fr), Err(DislikeRefusal::PlaylistGone));
@@ -937,6 +937,27 @@ async fn dislike_from_the_chat_and_the_dashboard() {
 	let key = crate::library::track_key(&song("a"));
 	bot.library.restore_track(&p.id, &key, Lang::Fr).unwrap();
 	assert_eq!(titles(&bot), ["a", "c"]);
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Too many tracks already removed from the playlist: refused with the reason, and the current
+/// track keeps playing.
+#[tokio::test]
+async fn dislike_refused_when_the_removed_list_is_full() {
+	let dir = std::env::temp_dir().join(format!("bot-test-{}", crate::auth::random_token()));
+	std::fs::create_dir_all(&dir).unwrap();
+	let mut bot = bot_in(&dir, &[]);
+	let res = Resolved { tracks: vec![song("a"), song("b")], collection: Some("Taverne".into()), truncated: false };
+	let (p, _) = bot.library.import("", None, res, &crate::library::Editor::owner(), Lang::Fr).unwrap();
+	bot.library.fill_removed(&p.id);
+	playing_from(&mut bot, 7, "a", Some(&p.id));
+	let r = bot.dislike_current(&crate::library::Editor::owner(), None, Lang::En);
+	assert_eq!(
+		dislike_chat(&r, "!", true, Lang::En),
+		"[color=red]5000 tracks were already removed from this playlist: put some back first.[/color]"
+	);
+	assert_eq!(bot.player.current.as_ref().unwrap().id, 7);
+	assert_eq!(bot.library.get(&p.id).unwrap().tracks.len(), 2);
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
