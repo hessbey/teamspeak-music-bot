@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-06
+
 ### Added
 
 - A track you do not like can be removed from its playlist while it plays: `!dislike` (or
@@ -15,9 +17,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   when the playlist is refreshed or its link imported again, and repeat does not bring it back.
   Removed tracks are listed in the playlist's track list on the dashboard, where they can be put
   back. Same rights as editing the playlist (administrators and the person who added it), from
-  the bot's channel, like skipping. Older
-  versions do not know about removed tracks: going back to one forgets them. See
-  [Playlists](docs/dashboard.md#playlists).
+  the bot's channel, like skipping. Older versions do not know about removed tracks: going back
+  to one forgets them. See [Playlists](docs/dashboard.md#playlists).
 
 ## [1.9.2] - 2026-12-05
 
@@ -125,7 +126,8 @@ First public release.
 - Docker image and Docker Compose file, systemd unit for installations without Docker, and an
   end-to-end test scenario against a TeamSpeak 6 server.
 
-[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.2...HEAD
+[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.2...v1.10.0
 [1.9.2]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/hessbey/teamspeak-music-bot/releases/tag/v1.9.0
