@@ -1,8 +1,9 @@
 //! The people behind the statistics. A TeamSpeak nickname can change at any time, the identity
 //! (UID) cannot: the history records both, and the statistics count per identity. This module
 //! keeps what links the two:
-//! - `nicknames.json`: the nicknames the bot has seen on the server, with their identity (written
-//!   automatically, bounded). A nickname seen with two identities is never linked again.
+//! - `nicknames.json`: the nicknames the bot has seen on the server, with their identities (written
+//!   automatically, bounded). A nickname seen with several identities links only when an
+//!   administrator merged them all; with more than a few, it is never linked again.
 //! - `people.json`: the members an administrator merged by hand ("same person as…"), and the secret
 //!   that makes the opaque member identifiers sent to the dashboard.
 
@@ -21,6 +22,8 @@ pub const MAX_MERGES: usize = 500;
 /// Maximum number of nicknames and identities remembered (the oldest are forgotten first).
 const MAX_NAMES: usize = 10_000;
 const MAX_UIDS: usize = 10_000;
+/// Identities remembered per nickname: one more, and the nickname is shared for good.
+pub const MAX_NAME_UIDS: usize = 4;
 /// A sighting is dated again only once its date is this old: a person who stays connected does not
 /// cause a write every few seconds.
 const REFRESH_SECS: u64 = 3600;
@@ -69,10 +72,15 @@ struct PeopleFile {
 /// A nickname seen on the server.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct NameSeen {
-	/// The only identity seen with it (`None` once `many`).
+	/// The only identity seen with it (`None` once there are several).
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub uid: Option<String>,
-	/// Seen with several identities: never linked.
+	/// The identities seen with it once there are several, at most `MAX_NAME_UIDS` (empty once
+	/// `many`). Kept apart from `uid`: a version that does not know this field does not link the
+	/// nickname to the first one.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub uids: Vec<String>,
+	/// Seen with more identities than that: never linked.
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub many: bool,
 	/// Last seen (Unix seconds, refreshed hourly).
@@ -104,6 +112,13 @@ pub struct Directory {
 	pub merge_list: Vec<Merge>,
 	pub names: BTreeMap<String, NameSeen>,
 	pub uids: BTreeMap<String, UidSeen>,
+}
+
+impl NameSeen {
+	/// The identities seen with it (none once `many`).
+	pub fn identities(&self) -> impl Iterator<Item = &str> {
+		self.uid.iter().chain(&self.uids).map(String::as_str)
+	}
 }
 
 impl Directory {
@@ -215,14 +230,20 @@ fn see(names: &mut BTreeMap<String, NameSeen>, uids: &mut BTreeMap<String, UidSe
 	let mut changed = false;
 	match names.get_mut(name) {
 		None => {
-			names.insert(name.to_string(), NameSeen { uid: Some(uid.to_string()), many: false, t });
+			names.insert(name.to_string(), NameSeen { uid: Some(uid.to_string()), uids: Vec::new(), many: false, t });
 			changed = true;
 		}
 		Some(n) => {
-			if !n.many && n.uid.as_deref() != Some(uid) {
-				// A second identity: this nickname is never linked again.
-				n.many = true;
-				n.uid = None;
+			if !n.many && !n.identities().any(|u| u == uid) {
+				// Another identity: linked only if an administrator merges them all; past the limit,
+				// never linked again.
+				let mut all: Vec<String> = n.uid.take().into_iter().chain(std::mem::take(&mut n.uids)).collect();
+				all.push(uid.to_string());
+				if all.len() > MAX_NAME_UIDS {
+					n.many = true;
+				} else {
+					n.uids = all;
+				}
 				n.t = t;
 				changed = true;
 			} else if t >= n.t + REFRESH_SECS {
@@ -246,11 +267,11 @@ fn see(names: &mut BTreeMap<String, NameSeen>, uids: &mut BTreeMap<String, UidSe
 	changed
 }
 
-/// Forgets the oldest entries once a map is 10 % over `max`. Nicknames known to be shared are
-/// forgotten last, so they are not linked again by mistake.
+/// Forgets the oldest entries once a map is 10 % over `max`. Nicknames seen with several identities
+/// are forgotten last, so they are not linked again by mistake.
 fn prune(names: &mut BTreeMap<String, NameSeen>, uids: &mut BTreeMap<String, UidSeen>, max_names: usize, max_uids: usize) {
 	if names.len() > max_names + max_names / 10 {
-		let mut order: Vec<(bool, u64, String)> = names.iter().map(|(k, v)| (v.many, v.t, k.clone())).collect();
+		let mut order: Vec<(bool, u64, String)> = names.iter().map(|(k, v)| (v.uid.is_none(), v.t, k.clone())).collect();
 		order.sort();
 		for (_, _, k) in order.into_iter().take(names.len() - max_names) {
 			names.remove(&k);
@@ -447,19 +468,45 @@ mod tests {
 	fn one_then_many() {
 		let (mut names, mut uids) = (BTreeMap::new(), BTreeMap::new());
 		assert!(see(&mut names, &mut uids, "Arthur", "u1", 100));
-		assert_eq!(names["Arthur"], NameSeen { uid: Some("u1".into()), many: false, t: 100 });
+		assert_eq!(names["Arthur"], NameSeen { uid: Some("u1".into()), uids: vec![], many: false, t: 100 });
 		assert!(!see(&mut names, &mut uids, "Arthur", "u1", 200), "nothing new within the hour");
 		assert!(see(&mut names, &mut uids, "Arthur", "u1", 100 + REFRESH_SECS), "dated again after an hour");
+		// Other identities: all kept, the merges decide.
 		assert!(see(&mut names, &mut uids, "Arthur", "u2", 5000));
-		assert_eq!(names["Arthur"], NameSeen { uid: None, many: true, t: 5000 });
-		assert!(!see(&mut names, &mut uids, "Arthur", "u1", 5001), "shared for good");
-		assert!(names["Arthur"].many);
+		assert_eq!(names["Arthur"], NameSeen { uid: None, uids: vec!["u1".into(), "u2".into()], many: false, t: 5000 });
+		assert!(!see(&mut names, &mut uids, "Arthur", "u1", 5001), "known already");
+		for (i, u) in ["u3", "u4"].iter().enumerate() {
+			assert!(see(&mut names, &mut uids, "Arthur", u, 5002 + i as u64));
+		}
+		assert_eq!(names["Arthur"].identities().collect::<Vec<_>>(), ["u1", "u2", "u3", "u4"]);
+		// One more than the limit: shared for good.
+		assert!(see(&mut names, &mut uids, "Arthur", "u5", 5010));
+		assert_eq!(names["Arthur"], NameSeen { uid: None, uids: vec![], many: true, t: 5010 });
+		see(&mut names, &mut uids, "Arthur", "u6", 5011);
+		assert_eq!(names["Arthur"], NameSeen { uid: None, uids: vec![], many: true, t: 5010 }, "shared for good");
 		// The latest nickname of each identity.
 		assert!(see(&mut names, &mut uids, "Arthur le Roi", "u1", 6000));
 		assert_eq!(uids["u1"], UidSeen { name: "Arthur le Roi".into(), t: 6000 });
-		assert!(!see(&mut names, &mut uids, DASHBOARD_REQUESTER, "u3", 1), "never the dashboard name");
-		assert!(!see(&mut names, &mut uids, "", "u3", 1));
-		assert!(!uids.contains_key("u3"));
+		assert!(!see(&mut names, &mut uids, DASHBOARD_REQUESTER, "u9", 1), "never the dashboard name");
+		assert!(!see(&mut names, &mut uids, "", "u9", 1));
+		assert!(!uids.contains_key("u9"));
+	}
+
+	#[test]
+	fn older_sightings_file() {
+		let d = dir();
+		std::fs::write(d.join("nicknames.json"), r#"{"v":1,"names":{"A":{"uid":"u1","t":5},"B":{"many":true,"t":6}},"uids":{}}"#)
+			.unwrap();
+		let names = People::load(&d).directory().names;
+		assert_eq!(names["A"].identities().collect::<Vec<_>>(), ["u1"]);
+		assert!(names["B"].many && names["B"].identities().next().is_none(), "still shared");
+		// What a version without the list reads from a nickname seen with several: no identity.
+		let mut p = BTreeMap::new();
+		see(&mut p, &mut BTreeMap::new(), "C", "u1", 1);
+		see(&mut p, &mut BTreeMap::new(), "C", "u2", 2);
+		let json = serde_json::to_value(&p["C"]).unwrap();
+		assert_eq!(json, serde_json::json!({"uids": ["u1", "u2"], "t": 2}));
+		let _ = std::fs::remove_dir_all(&d);
 	}
 
 	#[test]
@@ -472,7 +519,7 @@ mod tests {
 		see(&mut names, &mut uids, "n0", "autre", 1000);
 		prune(&mut names, &mut uids, 100, 50);
 		assert_eq!(names.len(), 100);
-		assert!(names["n0"].many, "the shared nickname is kept");
+		assert_eq!(names["n0"].uids, ["u0", "autre"], "the shared nickname is kept");
 		assert!(!names.contains_key("n1") && names.contains_key("n119"), "the oldest are forgotten");
 		assert_eq!(uids.len(), 50);
 		assert!(uids.contains_key("u119") && !uids.contains_key("u5"));

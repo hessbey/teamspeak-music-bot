@@ -28,7 +28,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `data/nicknames.json` (cleared when the statistics are reset). Older nicknames merged together
   still follow their owner when they come back; a nickname merged with an identity stays with it,
   whoever takes it later. After a reset, the merges keep the names they were made under. When two
-  members share a name, everyone sees which one holds the older plays of that nickname.
+  members share a name, everyone sees which one holds the older plays of that nickname. Two
+  identities merged (one person's computer and phone) share the older plays of a nickname both
+  used, and count once for a track they both heard.
 
 ## [1.10.0] - 2026-12-06
 

@@ -152,7 +152,8 @@ Administrators**.
   time.
 - Plays recorded by older versions only have a nickname. They count for the person who uses
   that nickname when the bot has only ever seen one identity with it (in the history or on the
-  server); a nickname seen with two identities is never linked. The same goes for a track at the
+  server); a nickname seen with two identities is not linked, unless an administrator merged
+  them (one person's computer and phone, say). The same goes for a track at the
   end of which two identities had the same nickname. This is a best guess: someone who takes a
   nickname nobody else uses on the server gets its older plays, and a nickname used by a second
   identity, even on purpose, unlinks them. An administrator's merge always wins.
@@ -166,8 +167,10 @@ Administrators**.
   later counts apart. Two identities merged together share their nicknames.
 - Administrators see "(nickname only)" next to members without a TeamSpeak identity, the older
   plays of a nickname. When such a member has the same name as another one, everyone sees
-  "(older plays)" next to it. Members and administrators without the settings right do not see
-  the merge controls.
+  "(older plays)" next to it. In the **Same person as…** list, members still shown the same are
+  told apart by their other nicknames and their last visit; in **Merged members**, a side that was
+  a nickname's older plays is marked "(older plays)". Members and administrators without the
+  settings right do not see the merge controls.
 - The blind test hall of fame is described in [Blind test](blind-test.md#scoring-and-hall-of-fame).
 
 ## Listening time

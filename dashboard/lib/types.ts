@@ -422,7 +422,7 @@ export interface StatsMerge {
   id: string;
   /** Name of the merged member. */
   from: string;
-  /** `from` is a TeamSpeak identity (false: a nickname only). */
+  /** `from` is a TeamSpeak identity (false: a nickname's older plays, which may follow an identity since). */
   from_linked: boolean;
   /** Name of the member the administrator chose. */
   into: string;

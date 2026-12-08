@@ -120,6 +120,9 @@ const en = {
   nicknameOnlyHint: 'Nickname only: older plays, with no TeamSpeak identity',
   /** After the name of such a member when another member has the same name (everyone but administrators). */
   olderPlays: 'older plays',
+  /** In the merge dialog, to tell apart members with the same name. */
+  alsoKnown: (names: string) => `also ${names}`,
+  seenWhen: (when: string) => `seen ${when}`,
   sameAs: 'Same person as…',
   mergeTitle: (name: string) => `Merge ${name}`,
   mergeText: (name: string) =>
@@ -208,6 +211,8 @@ const fr: MembersMessages = {
   nicknameOnly: 'pseudo seul',
   nicknameOnlyHint: 'Pseudo seul : anciennes écoutes, sans identité TeamSpeak',
   olderPlays: 'anciennes écoutes',
+  alsoKnown: (names) => `aussi ${names}`,
+  seenWhen: (when) => `vu ${when}`,
   sameAs: 'Même personne que…',
   mergeTitle: (name) => `Fusionner ${name}`,
   mergeText: (name) =>

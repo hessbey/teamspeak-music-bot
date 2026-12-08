@@ -10,7 +10,7 @@ import { assertEnglish, walk } from '../../lib/i18n/testing.ts';
 import type { StatsView, UserStats } from '../../lib/types';
 import { buildSeries, compact, fmtListen, fmtPct, nb, partialLabel } from './compute.ts';
 import { dayAt, hourLabel, hourName, hourPhrase, hourRange, ordinal, premier, shownName, WEEKDAYS } from './locale.ts';
-import { awardHonors, dePrefix, honorsOf, metricDef, metrics, nameMarker, sharedNames, sortMembers } from './members.ts';
+import { awardHonors, dePrefix, honorsOf, mergeChoices, metricDef, metrics, nameMarker, sharedNames, sortMembers } from './members.ts';
 import { messages as membersMessages } from './members.messages.ts';
 import { messages } from './messages.ts';
 import { sourceDef, sourceShares } from './sources.ts';
@@ -172,7 +172,7 @@ test('members are told apart by their identifier, not their nickname', () => {
   // « Séparer Testeur de Sire Testeur », « Séparer Merlin d’Arthur ».
   assert.equal(messages.fr.page.undoOf('Testeur', 'Sire Testeur'), 'Testeur de Sire Testeur');
   assert.equal(messages.fr.page.undoOf('Merlin', 'Arthur'), 'Merlin d’Arthur');
-  assert.equal(messages.fr.page.mergedRow(messages.fr.page.bare('Testeur'), 'Testeur'), 'Testeur (pseudo seul) et Testeur : même personne');
+  assert.equal(messages.fr.page.mergedRow(messages.fr.page.bare('Testeur'), 'Testeur'), 'Testeur (anciennes écoutes) et Testeur : même personne');
 });
 
 test('members of the same name are told apart for everyone', () => {
@@ -192,6 +192,35 @@ test('members of the same name are told apart for everyone', () => {
   assert.equal(nameMarker('en', today, shared, true), null);
   assert.deepEqual([...sharedNames([today, user({ id: '1111000000000000' })])], ['Arthur'], 'two identities under one nickname');
   assert.equal(sharedNames([merlin, today]).size, 0);
+});
+
+test('the merge dialog tells members of the same name apart', () => {
+  const now = view().now;
+  const users = [
+    user({ id: 'a000000000000000', name: 'Kay', last_seen: now - 2 * 3600 }),
+    user({ id: 'b000000000000000', name: 'Kay', aka: ['Sir Kay', 'Keu', 'K'], last_seen: now - 600 }),
+    user({ id: 'c000000000000000', name: 'Kay', linked: false, last_seen: now - 86_400 * 30 }),
+    user({ id: 'd000000000000000', name: 'Bob', last_seen: now - 60 }),
+    user({ id: 'e000000000000000', name: 'Bob', last_seen: now - 60 }),
+    user({ id: 'f000000000000000', name: 'Gareth', last_seen: now - 60 }),
+  ];
+  const en = mergeChoices('en', users, now);
+  assert.deepEqual(
+    en.map((c) => [c.value[0], c.label]),
+    [
+      ['d', 'Bob · seen 1\u00a0min ago #1'],
+      ['e', 'Bob · seen 1\u00a0min ago #2'],
+      ['f', 'Gareth'],
+      ['b', 'Kay · also Sir Kay, Keu · seen 10\u00a0min ago'],
+      ['a', 'Kay · seen 2\u00a0h ago'],
+      ['c', 'Kay (nickname only)'],
+    ],
+  );
+  const fr = mergeChoices('fr', users, now).map((c) => c.label);
+  assert.ok(fr.includes('Kay · aussi Sir Kay, Keu · vu il y a 10\u00a0min'), fr.join(' | '));
+  assert.ok(fr.includes('Kay (pseudo seul)'));
+  assert.equal(new Set(fr).size, users.length, 'every label differs');
+  for (const l of en) assertEnglish(l.label);
 });
 
 test('sources follow the language', () => {

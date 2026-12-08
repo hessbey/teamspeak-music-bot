@@ -217,11 +217,12 @@ pub struct MergeView {
 	pub id: String,
 	/// Name of the merged person.
 	pub from: String,
-	/// `from` is a TeamSpeak identity (`false`: a nickname only).
+	/// `from` is a TeamSpeak identity (`false`: a nickname's older plays, which may follow an
+	/// identity since the merge).
 	pub from_linked: bool,
 	/// Name of the member the administrator chose.
 	pub into: String,
-	/// `into` is a TeamSpeak identity (`false`: a nickname only).
+	/// `into` is a TeamSpeak identity (`false`: a nickname's older plays).
 	pub into_linked: bool,
 	/// Name the merged member is shown under (the latest nickname of the group).
 	pub shown: String,
@@ -262,7 +263,7 @@ impl History {
 #[derive(Default)]
 struct Users<'a> {
 	of: HashMap<&'a str, HashSet<&'a str>>,
-	/// Seen with several identities on the server: never linked (the server forgets which).
+	/// Seen with too many identities on the server to remember them: never linked.
 	shared: HashSet<&'a str>,
 }
 
@@ -401,7 +402,8 @@ impl<'a> Resolver<'a> {
 		for (name, seen) in &dir.names {
 			if seen.many {
 				users.shared.insert(name);
-			} else if let Some(u) = &seen.uid {
+			}
+			for u in seen.identities() {
 				users.add(name, u);
 			}
 		}
@@ -446,16 +448,24 @@ impl<'a> Resolver<'a> {
 				links.push((g, t));
 			}
 		}
+		// The nodes that joined their group through such a link (not by an administrator's merge).
+		let joined: Vec<bool> = {
+			let linked: HashSet<usize> = links.iter().map(|(g, _)| *g).collect();
+			(0..sets.nodes.len()).map(|i| linked.contains(&sets.find(i))).collect()
+		};
 		for (a, b) in links {
 			sets.union(a, b);
 		}
-		// What a group goes by: a node no merge starts from (a new merge may start from it), an
-		// identity first, then the smallest.
+		// What a group goes by: a node no merge starts from (a new merge may start from it), then
+		// one of the administrators' own groups rather than a nickname linked to it (a merge made
+		// with that key must land on the identity's side, not tie an identity to the nickname, which
+		// would stop its link), an identity first, then the smallest. Every administrators' group
+		// has a node no merge starts from: the key never falls on a linked nickname.
 		let from: HashSet<Node> = dir.merge_list.iter().map(|m| Node::of(&m.from)).collect();
 		let mut best: HashMap<usize, usize> = HashMap::new();
 		for i in 0..sets.nodes.len() {
 			let g = sets.find(i);
-			let rank = |j: usize| (from.contains(&sets.nodes[j]), sets.nodes[j]);
+			let rank = |j: usize| (from.contains(&sets.nodes[j]), joined[j], sets.nodes[j]);
 			match best.get(&g) {
 				Some(b) if rank(*b) <= rank(i) => {}
 				_ => {
@@ -673,6 +683,19 @@ pub fn shown_name(entries: &[Entry], dir: &Directory, k: &PersonKey) -> String {
 	Resolver::new(entries, dir).shown_name(k)
 }
 
+/// Who heard a play, per person, and for how long: identities an administrator merged (a computer
+/// and a phone in the channel together) count once, for the longest of their times.
+fn heard_by(e: &Entry, r: &Resolver) -> HashMap<usize, u64> {
+	let mut out: HashMap<usize, u64> = HashMap::new();
+	for (name, uid, secs) in e.listeners() {
+		if let Some(p) = r.of(name, uid).filter(|_| secs > 0) {
+			let s = out.entry(p).or_default();
+			*s = (*s).max(secs);
+		}
+	}
+	out
+}
+
 fn totals(entries: &[&Entry], r: &Resolver) -> Totals {
 	let mut tracks = HashSet::new();
 	let mut people = HashSet::new();
@@ -683,11 +706,9 @@ fn totals(entries: &[&Entry], r: &Resolver) -> Totals {
 			t.failures += 1;
 			continue;
 		}
-		for (name, uid, secs) in e.listeners() {
-			if let Some(p) = r.of(name, uid).filter(|_| secs > 0) {
-				t.heard_secs += secs;
-				listeners.insert(p);
-			}
+		for (p, secs) in heard_by(e, r) {
+			t.heard_secs += secs;
+			listeners.insert(p);
 		}
 		t.plays += 1;
 		t.listened_secs += e.secs;
@@ -741,13 +762,11 @@ fn users(played: &[&&Entry], r: &Resolver) -> (Vec<UserStats>, bool) {
 			*u.sources.entry(e.src.as_str()).or_default() += 1;
 			u.seen(e.t);
 		}
-		for (name, uid, secs) in e.listeners() {
-			if let Some(p) = r.of(name, uid).filter(|_| secs > 0) {
-				let u = acc.entry(p).or_default();
-				u.listened_secs += secs;
-				u.tracks_heard += 1;
-				u.seen(e.t);
-			}
+		for (p, secs) in heard_by(e, r) {
+			let u = acc.entry(p).or_default();
+			u.listened_secs += secs;
+			u.tracks_heard += 1;
+			u.seen(e.t);
 		}
 		if let Some(p) = e.skipper().and_then(|(name, uid)| r.of(name, uid)) {
 			let u = acc.entry(p).or_default();
@@ -1694,5 +1713,209 @@ mod tests {
 		let titles: Vec<String> = h.load().into_iter().map(|e| e.title).collect();
 		assert_eq!(titles, ["A", "B", "C"]);
 		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	/// One person's computer and phone, merged, both in the channel for a track: one listener,
+	/// for the track's length.
+	#[test]
+	fn merged_devices_heard_once() {
+		let now = 100_000_000;
+		let entries = vec![
+			heard_by(uid(e(now - 100, "T", "Bob", 100, "fini"), U1), &[("Bob", U1, 100), ("Bob phone", U2, 90)]),
+			heard_by(uid(e(now - 50, "S", "Bob", 40, "fini"), U1), &[("Bob phone", U2, 40)]),
+		];
+		let dir = merged(&[(ident(U2), ident(U1))]);
+		let v = compute(&entries, &dir, now, 30);
+		assert_eq!(v.users.len(), 1);
+		let bob = &v.users[0];
+		assert_eq!((bob.listened_secs, bob.tracks_heard), (140, 2), "each track once, the longest time");
+		assert_eq!((v.period.heard_secs, v.period.distinct_listeners, v.period.listened_secs), (140, 1, 140));
+		// Not merged: two people, each with their own time.
+		let apart = compute(&entries, &Directory::default(), now, 30);
+		let mut each: Vec<_> = apart.users.iter().map(|u| (u.listened_secs, u.tracks_heard)).collect();
+		each.sort();
+		assert_eq!(each, [(100, 1), (130, 2)]);
+		assert_eq!(apart.period.heard_secs, 230);
+	}
+
+	/// One person, a computer and a phone, both "Xav", merged; older "Xav" plays. The server saw
+	/// the nickname with both, as it does for anyone online: the older plays are theirs all the
+	/// same, as when only the history says so.
+	#[test]
+	fn merged_devices_share_their_nickname() {
+		let now = 100_000_000;
+		let entries = vec![
+			e(now - 900, "A", "Xav", 10, "fini"),
+			uid(e(now - 500, "B", "Xav", 10, "fini"), U1),
+			uid(e(now - 400, "C", "Xav", 10, "fini"), U2),
+		];
+		let mut dir = merged(&[(ident(U2), ident(U1))]);
+		assert_eq!(members(&entries, &dir), [m("Xav", true, 3)]);
+		dir.see("Xav", U1, now - 500);
+		dir.see("Xav", U2, now - 400);
+		assert_eq!(members(&entries, &dir), [m("Xav", true, 3)], "the server's sightings say the same");
+		// Seen on the server only, under other nicknames in the history.
+		let renamed = vec![
+			e(now - 900, "A", "Xav", 10, "fini"),
+			uid(e(now - 500, "B", "Xavier", 10, "fini"), U1),
+			uid(e(now - 400, "C", "Xavi", 10, "fini"), U2),
+		];
+		assert_eq!(members(&renamed, &dir), [m("Xavi", true, 3)]);
+		// Without the merge, two people used it: the older plays stay apart.
+		let mut apart = Directory::default();
+		apart.see("Xav", U1, now - 500);
+		apart.see("Xav", U2, now - 400);
+		assert_eq!(members(&renamed, &apart), [m("Xav", false, 1), m("Xavi", true, 1), m("Xavier", true, 1)]);
+		// A third identity, not merged: shared again.
+		dir.see("Xav", D, now - 300);
+		assert_eq!(members(&renamed, &dir), [m("Xav", false, 1), m("Xavi", true, 2)]);
+		// Too many to remember: shared for good, merges or not.
+		let mut many = merged(&[(ident(U2), ident(U1))]);
+		for u in [U1, U2, D, E, "x5"] {
+			many.see("Xav", u, now - 600);
+		}
+		assert!(many.names["Xav"].many);
+		assert_eq!(members(&renamed, &many), [m("Xav", false, 1), m("Xavi", true, 2)]);
+	}
+
+	/// Identity U1 (shown "Bob") merged into the older nickname "Zed"; older "Bob" plays follow U1.
+	/// The member's key is not the linked "Bob": a reinstall merged with it, either way, makes one
+	/// member of all of them.
+	#[test]
+	fn merge_with_a_member_after_a_link() {
+		let now = 100_000_000;
+		let mut entries = vec![
+			e(now - 900, "A", "Bob", 10, "fini"),
+			e(now - 850, "B", "Zed", 10, "fini"),
+			uid(e(now - 800, "C", "Bob", 10, "fini"), U1),
+		];
+		let dir = merged(&[(ident(U1), nick("Zed"))]);
+		assert_eq!(members(&entries, &dir), [m("Bob", true, 3)]);
+		let v = compute(&entries, &dir, now, 30);
+		let found = find_people(&entries, &dir, &[&v.users[0].id]).remove(0).unwrap();
+		assert_eq!(found.key, nick("Zed"), "an end of the merge, not the linked nickname");
+		// A reinstall: a new identity, "Robert".
+		entries.push(uid(e(now - 100, "D", "Robert", 10, "fini"), D));
+		let v = compute(&entries, &dir, now, 30);
+		let ids: Vec<&str> = v.users.iter().map(|u| u.id.as_str()).collect();
+		let f = find_people(&entries, &dir, &ids);
+		let key = |name: &str| f.iter().flatten().find(|x| x.name == name).unwrap().key.clone();
+		let (robert, bob) = (key("Robert"), key("Bob"));
+		for (from, into) in [(robert.clone(), bob.clone()), (bob, robert)] {
+			let mut d = dir.clone();
+			d.merge(from.clone(), into.clone());
+			assert_eq!(members(&entries, &d), [m("Robert", true, 4)], "{from:?} into {into:?}");
+		}
+	}
+
+	/// Small random histories and sightings, merged the way the dashboard does (with the keys
+	/// `find_people` gives): a merge never splits a member, puts both sides together, and leaves
+	/// fewer members (older plays may follow); identities are only ever joined by merges; undoing a merge restores the
+	/// statistics.
+	#[test]
+	fn merges_never_split_members() {
+		const NOW: u64 = 100_000_000;
+		const NAMES: [&str; 5] = ["Ann", "Bob", "Cid", "Dan", "Eve"];
+		const UIDS: [&str; 4] = ["u1", "u2", "u3", "u4"];
+		let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+		let mut rnd = |n: usize| {
+			seed ^= seed << 13;
+			seed ^= seed >> 7;
+			seed ^= seed << 17;
+			(seed % n as u64) as usize
+		};
+		// Every recorded (name, uid) → key of its member.
+		type Part = BTreeMap<(String, Option<String>), PersonKey>;
+		let partition = |entries: &[Entry], dir: &Directory| -> Part {
+			let r = Resolver::new(entries, dir);
+			let mut out = BTreeMap::new();
+			for x in entries {
+				let recs = std::iter::once((x.by.as_str(), x.by_uid.as_deref())).chain(x.listeners().map(|(n, u, _)| (n, u)));
+				for (n, u) in recs {
+					if let Some(p) = r.of(n, u) {
+						out.insert((n.to_string(), u.map(str::to_string)), r.keys[p].clone());
+					}
+				}
+			}
+			out
+		};
+		let json = |entries: &[Entry], dir: &Directory| serde_json::to_string(&compute(entries, dir, NOW, 30)).unwrap();
+		let mut merges = 0;
+		for case in 0..300 {
+			let n = 3 + rnd(14);
+			let switch = rnd(n + 1);
+			let mut entries = Vec::new();
+			for i in 0..n {
+				let mut x = e(NOW - 10_000 + i as u64 * 100, &format!("T{}", rnd(4)), NAMES[rnd(5)], 10 + rnd(50) as u64, "fini");
+				if i >= switch {
+					x.by_uid = Some(UIDS[rnd(4)].into());
+				}
+				for _ in 0..rnd(3) {
+					let name = NAMES[rnd(5)];
+					let u = UIDS[rnd(4)];
+					if x.heard.contains_key(name) || (i >= switch && x.heard_uid.values().any(|v| v == u)) {
+						continue;
+					}
+					x.heard.insert(name.into(), rnd(60) as u64);
+					if i >= switch {
+						x.heard_uid.insert(name.into(), u.into());
+					}
+				}
+				entries.push(x);
+			}
+			let mut dir = Directory::with_key("cle");
+			for k in 0..rnd(4) {
+				dir.see(NAMES[rnd(5)], UIDS[rnd(4)], NOW - 50 + k as u64);
+			}
+			for step in 0..5 {
+				let v = compute(&entries, &dir, NOW, 30);
+				let sum = |f: fn(&UserStats) -> u64| v.users.iter().map(f).sum::<u64>();
+				assert_eq!(sum(|u| u.listened_secs), v.period.heard_secs, "case {case} step {step}");
+				assert_eq!(sum(|u| u.requested), v.period.requested_plays, "case {case} step {step}");
+				if v.users.len() < 2 {
+					break;
+				}
+				let part = partition(&entries, &dir);
+				let (i, j) = (rnd(v.users.len()), rnd(v.users.len() - 1));
+				let j = if j >= i { j + 1 } else { j };
+				let f = find_people(&entries, &dir, &[&v.users[i].id, &v.users[j].id]);
+				let (from, into) = (f[0].clone().unwrap().key, f[1].clone().unwrap().key);
+				assert!(!dir.merge_list.iter().any(|m| m.from == from), "case {case}: {from:?} is merged already");
+				let before = json(&entries, &dir);
+				let mut after = dir.clone();
+				after.merge(from.clone(), into.clone());
+				merges += 1;
+				let p2 = partition(&entries, &after);
+				let log = || format!("case {case} step {step}: {from:?} into {into:?}, merges {:?}", after.merge_list);
+				for (a, ka) in &part {
+					for (b, kb) in &part {
+						assert!(ka != kb || p2[a] == p2[b], "{a:?} and {b:?} split, {}", log());
+					}
+				}
+				let side = |k: &PersonKey| part.iter().find(|(_, x)| *x == k).map(|(r, _)| p2[r].clone());
+				assert_eq!(side(&from), side(&into), "sides apart, {}", log());
+				assert!(compute(&entries, &after, NOW, 30).users.len() < v.users.len(), "{}", log());
+				// Identities of one member are joined by merges.
+				let mut joined = Sets::default();
+				for m in &after.merge_list {
+					let (a, b) = (joined.id(Node::of(&m.from)), joined.id(Node::of(&m.into)));
+					joined.union(a, b);
+				}
+				let mut roots: HashMap<&PersonKey, HashSet<usize>> = HashMap::new();
+				for ((_, u), k) in &p2 {
+					if let Some(u) = u {
+						let id = joined.id(Node::Uid(u));
+						roots.entry(k).or_default().insert(joined.find(id));
+					}
+				}
+				assert!(roots.values().all(|r| r.len() == 1), "identities joined by a link, {}", log());
+				// Undone: as before.
+				let mut undone = after.clone();
+				undone.merge_list.pop();
+				assert_eq!(json(&entries, &undone), before, "{}", log());
+				dir = after;
+			}
+		}
+		assert!(merges > 500, "{merges} merges tried");
 	}
 }

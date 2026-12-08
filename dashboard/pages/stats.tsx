@@ -392,7 +392,8 @@ export default function StatsPage() {
                 <p className={styles.cardSub}>{tp.mergedSub}</p>
                 <ul className={styles.merged}>
                   {view.merges.map((m) => {
-                    // A nickname only is marked: the same name can be both a person and their older plays.
+                    // A nickname's older plays are marked: the same name can be both a person and their older plays.
+                    // Said of the merge's side, not of the member now: those plays may follow an identity since.
                     const name = (n: string, linked: boolean) => (linked ? shownName(lang, n) : tp.bare(shownName(lang, n)));
                     const [from, into] = [name(m.from, m.from_linked), name(m.into, m.into_linked)];
                     return (

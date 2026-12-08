@@ -77,8 +77,9 @@ const en = {
     mergedTitle: 'Merged members',
     mergedSub: 'Members an administrator tied to another one. Only administrators see this list.',
     mergedRow: (from: string, into: string) => `${from} and ${into}: same person`,
-    /** A member known by a nickname only (older plays, no TeamSpeak identity). */
-    bare: (name: string) => `${name} (nickname only)`,
+    /** A side of a merge that is a nickname's older plays (no TeamSpeak identity of its own; it
+     *  may follow one since). */
+    bare: (name: string) => `${name} (older plays)`,
     mergedShown: (name: string) => `Shown as ${name}`,
     mergedOn: (date: string) => `merged on ${date}`,
     undo: 'Undo',
@@ -308,7 +309,7 @@ const fr: StatsMessages = {
     mergedTitle: 'Membres fusionnés',
     mergedSub: "Les membres qu'un administrateur a rattachés à un autre. Seuls les administrateurs voient cette liste.",
     mergedRow: (from, into) => `${from} et ${into} : même personne`,
-    bare: (name) => `${name} (pseudo seul)`,
+    bare: (name) => `${name} (anciennes écoutes)`,
     mergedShown: (name) => `Affiché sous le nom ${name}`,
     mergedOn: (date) => `fusionnés le ${date}`,
     undo: 'Séparer',

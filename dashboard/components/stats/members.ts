@@ -5,7 +5,7 @@ import type { Lang } from '../../lib/i18n/core.ts';
 import { fmtNumber } from '../../lib/i18n/format.ts';
 import type { UserStats } from '../../lib/types';
 import { fmtListen } from './compute.ts';
-import { ordinal as rankOrdinal } from './locale.ts';
+import { dayAt, ordinal as rankOrdinal, shownName } from './locale.ts';
 import { messages } from './members.messages.ts';
 
 export { dePrefix } from './members.messages.ts';
@@ -227,6 +227,44 @@ export function nameMarker(lang: Lang, u: UserStats, shared: Set<string>, admin:
   if (u.linked) return null;
   if (admin) return messages[lang].nicknameOnly;
   return shared.has(u.name) ? messages[lang].olderPlays : null;
+}
+
+/** "il y a 3 h", "12 nov. à 21:40" (fr); "3 h ago", "Nov 12 at 9:40 PM" (en). */
+export function seenText(lang: Lang, t: number, now: number): string {
+  const m = messages[lang];
+  const d = Math.max(0, now - t);
+  if (d < 3600) return m.minutesAgo(Math.max(1, Math.floor(d / 60)));
+  if (d < 86_400) return m.hoursAgo(Math.floor(d / 3600));
+  return dayAt(lang, new Date(t * 1000));
+}
+
+/** The choices of the "Same person as" dialog, sorted by label. Members known by a nickname only
+ *  are marked; members whose label is still the same (one person's old and new identity under one
+ *  nickname, say) are told apart by their other nicknames and their last visit, then numbered. */
+export function mergeChoices(lang: Lang, users: UserStats[], now: number): { value: string; label: string }[] {
+  const t = messages[lang];
+  const base = (u: UserStats) => `${shownName(lang, u.name)}${u.linked ? '' : ` (${t.nicknameOnly})`}`;
+  const detailed = (u: UserStats) => {
+    const parts = [base(u)];
+    if (u.aka.length) parts.push(t.alsoKnown(u.aka.slice(0, 2).map((n) => shownName(lang, n)).join(', ')));
+    if (u.last_seen) parts.push(t.seenWhen(seenText(lang, u.last_seen, now)));
+    return parts.join(' · ');
+  };
+  const count = (labels: string[]) => labels.reduce((m, l) => m.set(l, (m.get(l) ?? 0) + 1), new Map<string, number>());
+  const bases = count(users.map(base));
+  // Most recent first, so that the numbers follow the last visits.
+  const ordered = [...users].sort((a, b) => b.last_seen - a.last_seen || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const labels = ordered.map((u) => ((bases.get(base(u)) ?? 0) > 1 ? detailed(u) : base(u)));
+  const still = count(labels);
+  const nth = new Map<string, number>();
+  const out = ordered.map((u, i) => {
+    const l = labels[i];
+    if ((still.get(l) ?? 0) < 2) return { value: u.id, label: l };
+    const n = (nth.get(l) ?? 0) + 1;
+    nth.set(l, n);
+    return { value: u.id, label: `${l} #${n}` };
+  });
+  return out.sort((a, b) => a.label.localeCompare(b.label, lang, { sensitivity: 'base' }));
 }
 
 /** Titles won by a person (`UserStats.id`), for their card. */

@@ -170,16 +170,26 @@ pub(super) async fn stats_unmerge(State(st): State<St>, headers: HeaderMap, Json
 	let history = st.history.clone();
 	let done = tokio::task::spawn_blocking(move || {
 		let dir = people.directory();
-		// The name as the list of merges shows it.
+		// The name as the list of merges shows it; the older plays of a nickname marked when the
+		// other side has the same name.
 		let views = crate::stats::merge_views(&history.load(), &dir, l);
-		let name = views.into_iter().find(|m| m.id == body.id).map(|m| m.from).unwrap_or_else(|| crate::stats::unnamed(l).into());
+		let name = views
+			.into_iter()
+			.find(|m| m.id == body.id)
+			.map(|m| (m.from_linked || m.from != m.into, m.from))
+			.unwrap_or_else(|| (true, crate::stats::unnamed(l).into()));
 		people.remove_merge(|k| dir.id_of(k) == body.id).map(|_| name)
 	})
 	.await;
 	match done {
-		Ok(Ok(name)) => {
+		Ok(Ok((plain, name))) => {
 			tracing::info!("Statistics: \"{}\" counted apart again by \"{}\"", name, me.name);
 			let name = crate::i18n::shown_name(&name, l);
+			let name = if plain {
+				name.to_string()
+			} else {
+				tr!(l, en: format!("{} (older plays)", name), fr: format!("{} (anciennes écoutes)", name))
+			};
 			json_ok(tr!(l,
 				en: format!("\"{}\" counts separately again.", name),
 				fr: format!("« {} » compte de nouveau à part.", name),

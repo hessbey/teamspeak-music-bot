@@ -14,20 +14,22 @@ import {
 
 import { SelectDialog } from '@/components/music/Dialog';
 import { safeHref } from '@/lib/api';
-import { fmtDate, fmtNumber, useLang, useT, type Lang } from '@/lib/i18n';
+import { fmtDate, fmtNumber, useLang, useT } from '@/lib/i18n';
 import type { StatsView, UserStats } from '@/lib/types';
 import { fmtListen, fmtPct, nb, pct } from './compute';
 import { useMediaQuery } from './hooks';
-import { dayAt, shownName } from './locale';
+import { shownName } from './locale';
 import {
   awardHonors,
   crestColor,
   honorsOf,
   initial,
+  mergeChoices,
   metricDef,
   metrics,
   nameMarker,
   ordinal,
+  seenText,
   serverOrder,
   sharedNames,
   sortMembers,
@@ -40,15 +42,6 @@ import { sourceDef } from './sources';
 import styles from './Stats.module.css';
 
 const FIRST = 10;
-
-/** "il y a 3 h", "12 nov. à 21:40" (fr); "3 h ago", "Nov 12 at 9:40 PM" (en). */
-function seenText(lang: Lang, t: number, now: number): string {
-  const m = messages[lang];
-  const d = Math.max(0, now - t);
-  if (d < 3600) return m.minutesAgo(Math.max(1, Math.floor(d / 60)));
-  if (d < 86_400) return m.hoursAgo(Math.floor(d / 3600));
-  return dayAt(lang, new Date(t * 1000));
-}
 
 function Crest({ name, big = false }: { name: string; big?: boolean }) {
   const { lang } = useLang();
@@ -376,16 +369,10 @@ function Members({ view, animated, range, onMerge }: Props) {
     setFocusFiche((n) => n + 1);
   };
 
-  // The other members, by name; those known by a nickname only are marked.
+  // The other members, by name, told apart when several share one.
   const mergeOptions = useMemo(
-    () =>
-      merging
-        ? users
-            .filter((u) => u.id !== merging.id)
-            .map((u) => ({ value: u.id, label: `${shownName(lang, u.name)}${u.linked ? '' : ` (${t.nicknameOnly})`}` }))
-            .sort((a, b) => a.label.localeCompare(b.label, lang, { sensitivity: 'base' }))
-        : [],
-    [merging, users, lang, t.nicknameOnly],
+    () => (merging ? mergeChoices(lang, users.filter((u) => u.id !== merging.id), view.now) : []),
+    [merging, users, lang, view.now],
   );
 
   const merge = async (into: string) => {

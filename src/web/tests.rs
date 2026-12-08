@@ -1628,6 +1628,31 @@ async fn stats_merge_routes() {
 	let en = headers(&[("cookie", &format!("{}={}", COOKIE, pw)), ("accept-language", "en")]);
 	let (code, v) = unmerge(&pw, &arthur_id, Some(en)).await;
 	assert_eq!((code, v["message"].as_str()), (StatusCode::OK, Some("\"Arthur\" counts separately again.")));
+	// The same nickname on both sides (two identities used it, and older plays): the older plays
+	// are marked, when merged and when undone.
+	const U2: &str = "R2F1dmFpblNlY29uZElkZW50aXR5";
+	const U3: &str = "R2F1dmFpblRoaXJkSWRlbnRpdHk9";
+	st.history.append(&[
+		entry(now - 100, "Gauvain", None),
+		entry(now - 90, "Gauvain", Some(U2)),
+		entry(now - 80, "Gauvain", Some(U3)),
+	]);
+	let v = stats(&pw).await;
+	let gauvain = |linked: bool| {
+		v["users"].as_array().unwrap().iter().find(|u| u["name"] == "Gauvain" && u["linked"] == linked).unwrap()["id"]
+			.as_str()
+			.unwrap()
+			.to_string()
+	};
+	let (old, ident) = (gauvain(false), gauvain(true));
+	let (code, v) = merge(&pw, &old, &ident).await;
+	assert_eq!(
+		(code, v["message"].as_str()),
+		(StatusCode::OK, Some("« Gauvain (pseudo seul) » et « Gauvain » ne font plus qu'un, sous le nom « Gauvain »."))
+	);
+	let en = headers(&[("cookie", &format!("{}={}", COOKIE, pw)), ("accept-language", "en")]);
+	let (code, v) = unmerge(&pw, &old, Some(en)).await;
+	assert_eq!((code, v["message"].as_str()), (StatusCode::OK, Some("\"Gauvain (older plays)\" counts separately again.")));
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
