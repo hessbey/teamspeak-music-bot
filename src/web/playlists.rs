@@ -11,7 +11,15 @@ pub(super) async fn playlists_list(State(st): State<St>, headers: HeaderMap) -> 
 		Ok(c) => c,
 		Err(e) => return web_err(e),
 	};
-	let list: Vec<_> = st.library.list().into_iter().map(|s| s.seen_by(me.uid())).collect();
+	let list: Vec<_> = st
+		.library
+		.list()
+		.into_iter()
+		.map(|mut s| {
+			current_adder(&st, &mut s.added_by);
+			s.seen_by(me.uid())
+		})
+		.collect();
 	Json(list).into_response()
 }
 
@@ -24,7 +32,7 @@ pub(super) async fn playlist_get(
 		Ok(c) => c,
 		Err(e) => return web_err(e),
 	};
-	let Some(p) = st.library.get(&id).filter(|_| valid_id(&id)) else {
+	let Some(mut p) = st.library.get(&id).filter(|_| valid_id(&id)) else {
 		return json_err(StatusCode::NOT_FOUND, msg_playlist_not_found(me.lang));
 	};
 	// Its content would give away the answers of the running blind test.
@@ -33,7 +41,17 @@ pub(super) async fn playlist_get(
 		return json_err_code(StatusCode::LOCKED, "locked", msg_playlist_locked(me.lang));
 	}
 	// The UID of the person who added it is never exposed: only their nickname.
+	current_adder(&st, &mut p.added_by);
 	Json(p.public_view(me.uid())).into_response()
+}
+
+/// The person who added a playlist, under the nickname they use now (when the bot has seen it).
+pub(super) fn current_adder(st: &AppState, added_by: &mut Option<crate::library::AddedBy>) {
+	if let Some(a) = added_by {
+		if let Some(name) = st.people.current_name(&a.uid) {
+			a.name = name;
+		}
+	}
 }
 
 #[derive(Deserialize)]

@@ -52,14 +52,16 @@ export function metricDef(lang: Lang, key: MetricKey): MetricDef {
   return all.find((m) => m.key === key) ?? all[0];
 }
 
-/** Descending sort on the chosen measure, then listening time, requests and name (stable order). */
+/** Descending sort on the chosen measure, then listening time, requests, name and identifier
+ *  (stable order, even for two members with the same nickname). */
 export function sortMembers(users: UserStats[], key: MetricKey): UserStats[] {
   return [...users].sort(
     (a, b) =>
       b[key] - a[key] ||
       b.listened_secs - a.listened_secs ||
       b.requested - a.requested ||
-      a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }),
+      a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
 }
 
@@ -209,9 +211,9 @@ export function awardHonors(lang: Lang, users: UserStats[], cutBy: MetricKey | n
   return out;
 }
 
-/** Titles won by a person (for their card). */
-export function honorsOf(honors: Honor[], name: string): HonorDef[] {
-  return honors.filter((h) => h.winner.name === name || h.tied.some((t) => t.name === name)).map((h) => h.def);
+/** Titles won by a person (`UserStats.id`), for their card. */
+export function honorsOf(honors: Honor[], id: string): HonorDef[] {
+  return honors.filter((h) => h.winner.id === id || h.tied.some((t) => t.id === id)).map((h) => h.def);
 }
 
 /* ------------------------------------------------------------------ */

@@ -338,6 +338,7 @@ fn test_state(name: &str) -> (St, mpsc::UnboundedReceiver<Internal>) {
 		code_slots: tokio::sync::Semaphore::new(2),
 		library: Arc::new(crate::library::Library::load(&dir.join("library.json"))),
 		history: Arc::new(crate::stats::History::new(&dir.join("history.jsonl"))),
+		people: Arc::new(crate::people::People::load(&dir)),
 		import_slots: tokio::sync::Semaphore::new(1),
 		blind: Arc::new(Mutex::new(Engine::default())),
 		blind_store: Arc::new(Store::open(dir.join("blindtest.jsonl"))),
@@ -1106,6 +1107,18 @@ async fn library_open_to_members() {
 		raw
 	);
 	assert_eq!(body_json(playlist_get(State(st.clone()), cookie(&tok), axum::extract::Path(mine2)).await).await["mine"], true);
+	// Perceval changed nickname since: shown under the one the bot sees now, still without a UID.
+	st.people.observe([("u2", "Perceval le Gallois")], 1);
+	let raw = String::from_utf8(
+		axum::body::to_bytes(playlists_list(State(st.clone()), cookie(&tok)).await.into_body(), usize::MAX)
+			.await
+			.unwrap()
+			.to_vec(),
+	)
+	.unwrap();
+	assert!(!raw.contains("\"u2\"") && raw.contains("\"added_by\":{\"name\":\"Perceval le Gallois\"}"), "{}", raw);
+	let v = body_json(playlist_get(State(st.clone()), cookie(&tok), axum::extract::Path(theirs.clone())).await).await;
+	assert_eq!(v["added_by"]["name"], "Perceval le Gallois");
 
 	// Saving the queue: passed to the bot, even outside the channel.
 	let bot = answer_next(rx);
@@ -1478,7 +1491,122 @@ async fn router_paths() {
 	assert_eq!(res.status(), reqwest::StatusCode::OK);
 	assert_eq!(res.headers()["x-frame-options"], "DENY");
 	assert_eq!(get("/api/stats?days=7").await.unwrap().status(), reqwest::StatusCode::OK);
+	// Merging members: wired, and refused from another site.
+	let merge = |origin: &str| {
+		http.post(format!("{}/api/stats/merge", base))
+			.header("cookie", &auth)
+			.header("origin", origin)
+			.json(&serde_json::json!({ "from": "x", "into": "y" }))
+			.send()
+	};
+	assert_eq!(merge(&base).await.unwrap().status(), reqwest::StatusCode::BAD_REQUEST);
+	assert_eq!(merge("http://ailleurs.example").await.unwrap().status(), reqwest::StatusCode::FORBIDDEN);
 	server.abort();
+}
+
+/// Merging two members of the statistics, and undoing it: password session and listed
+/// administrators only, by opaque identifiers; no TeamSpeak identity ever reaches the page.
+#[tokio::test]
+async fn stats_merge_routes() {
+	const U1: &str = "QXJ0aHVyU2VjcmV0SWRlbnRpdHk9";
+	let dir = std::env::temp_dir().join(format!("tsmb-web-{}-{}", "merge", std::process::id()));
+	std::fs::create_dir_all(&dir).unwrap();
+	let (st, _rx) = test_state("merge");
+	let entry = |t: u64, by: &str, uid: Option<&str>| crate::stats::Entry {
+		t,
+		title: format!("Titre {}", t),
+		link: None,
+		src: "youtube".into(),
+		by: by.into(),
+		secs: 60,
+		dur: Some(100),
+		end: "fini".into(),
+		listeners: Some(1),
+		heard: [(by.to_string(), 60)].into(),
+		skipped_by: None,
+		by_uid: uid.map(str::to_string),
+		heard_uid: uid.map(|u| (by.to_string(), u.to_string())).into_iter().collect(),
+		skipped_uid: None,
+	};
+	let now = crate::library::now();
+	st.history.append(&[entry(now - 300, "Vieux", None), entry(now - 200, "Arthur", Some(U1))]);
+	let (pw, member) = ("a".repeat(64), "b".repeat(64));
+	open(&st, &pw, SessionKind::Password);
+	open(&st, &member, SessionKind::Ts { uid: "u-merlin".into(), name: "Merlin".into() });
+	online(&st, vec![arthur(1)]);
+	let stats = |tok: &str| {
+		let st = st.clone();
+		let h = cookie(tok);
+		async move {
+			let res = stats_get(State(st), h, axum::extract::Query(StatsQuery { days: Some(30) })).await;
+			let text = String::from_utf8(axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+			assert!(!text.contains(U1) && !text.contains("u-merlin"), "no identity in {}", text);
+			serde_json::from_str::<serde_json::Value>(&text).unwrap()
+		}
+	};
+	let v = stats(&pw).await;
+	assert_eq!(v["merges"], serde_json::json!([]), "for those who may merge");
+	assert!(stats(&member).await.get("merges").is_none(), "not for the others");
+	let id = |v: &serde_json::Value, name: &str| {
+		v["users"].as_array().unwrap().iter().find(|u| u["name"] == name).unwrap()["id"].as_str().unwrap().to_string()
+	};
+	let (old, arthur_id) = (id(&v, "Vieux"), id(&v, "Arthur"));
+	assert_eq!(v["users"].as_array().unwrap().len(), 2);
+	let merge = |tok: &str, from: &str, into: &str| {
+		let body = JsonBody(MergeBody { from: from.into(), into: into.into() });
+		let st = st.clone();
+		let h = cookie(tok);
+		async move {
+			let res = stats_merge(State(st), h, body).await;
+			(res.status(), body_json(res).await)
+		}
+	};
+	// A member (even with an empty administrator list) may not.
+	assert_eq!(merge(&member, &old, &arthur_id).await.0, StatusCode::FORBIDDEN);
+	assert_eq!(merge(&pw, "XYZ", &arthur_id).await.0, StatusCode::BAD_REQUEST);
+	assert_eq!(
+		merge(&pw, &old, &old).await,
+		(StatusCode::BAD_REQUEST, serde_json::json!({ "ok": false, "error": "C'est déjà le même membre." }))
+	);
+	let (code, v) = merge(&pw, "0123456789abcdef", &arthur_id).await;
+	assert_eq!(
+		(code, v["error"].as_str()),
+		(StatusCode::NOT_FOUND, Some("Ce membre n'est plus dans les statistiques : recharge la page."))
+	);
+	let (code, v) = merge(&pw, &old, &arthur_id).await;
+	assert_eq!((code, v["message"].as_str()), (StatusCode::OK, Some("« Vieux » compte maintenant comme « Arthur ».")));
+	let v = stats(&pw).await;
+	let users = v["users"].as_array().unwrap();
+	assert_eq!(users.len(), 1);
+	assert_eq!((users[0]["name"].clone(), users[0]["requested"].clone()), ("Arthur".into(), 2.into()));
+	assert_eq!(users[0]["aka"], serde_json::json!(["Vieux"]));
+	let merges = v["merges"].as_array().unwrap();
+	assert_eq!((merges[0]["from"].clone(), merges[0]["into"].clone()), ("Vieux".into(), "Arthur".into()));
+	assert_eq!(merges[0]["id"], old.as_str(), "undone by the identifier of the merged member");
+	// Merged already: no longer a member of its own.
+	assert_eq!(merge(&pw, &old, &arthur_id).await.0, StatusCode::NOT_FOUND);
+	// Undo, in English.
+	let unmerge = |tok: &str, id: &str, h: Option<HeaderMap>| {
+		let body = JsonBody(UnmergeBody { id: id.into() });
+		let st = st.clone();
+		let h = h.unwrap_or_else(|| cookie(tok));
+		async move {
+			let res = stats_unmerge(State(st), h, body).await;
+			(res.status(), body_json(res).await)
+		}
+	};
+	assert_eq!(unmerge(&member, &old, None).await.0, StatusCode::FORBIDDEN);
+	let en = headers(&[("cookie", &format!("{}={}", COOKIE, pw)), ("accept-language", "en")]);
+	let (code, v) = unmerge(&pw, &old, Some(en.clone())).await;
+	assert_eq!((code, v["message"].as_str()), (StatusCode::OK, Some("\"Vieux\" counts separately again.")));
+	let (code, v) = unmerge(&pw, &old, Some(en)).await;
+	assert_eq!(
+		(code, v["error"].as_str()),
+		(StatusCode::NOT_FOUND, Some("This member is no longer in the statistics: reload the page."))
+	);
+	assert_eq!(stats(&pw).await["users"].as_array().unwrap().len(), 2);
+	assert!(crate::people::People::load(&dir).directory().merges.is_empty(), "saved");
+	let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Taking the playing track out of its playlist: the viewer sees which playlist it comes from

@@ -18,6 +18,7 @@ use crate::config::{AudioConfig, ToolsConfig};
 use crate::i18n::Lang;
 use crate::info_cache;
 use crate::resolve::{self, Source, TrackInfo};
+use crate::stats::Who;
 use crate::text::{escape, fmt_duration};
 use crate::web::Notify;
 
@@ -54,11 +55,46 @@ const PREPARE_CHECK_FRAMES: u64 = 5 * FRAMES_PER_SEC;
 
 type Frame = Box<[i16]>;
 
+/// Key of a listener in `Player::heard`: their identity, or their nickname when there is none.
+fn heard_key(w: &Who) -> String {
+	match &w.uid {
+		Some(u) => u.clone(),
+		None => format!("\0{}", w.name),
+	}
+}
+
+/// Listening of a track for the history: seconds per nickname, and the identity behind each one.
+/// Two identities ending the track under the same nickname (only through a nickname change during
+/// the track) are added up, without an identity rather than a guessed one.
+fn heard_by_name(heard: HashMap<String, (String, u64)>) -> (BTreeMap<String, u64>, BTreeMap<String, String>) {
+	let mut secs: BTreeMap<String, u64> = BTreeMap::new();
+	let mut uids: BTreeMap<String, Option<String>> = BTreeMap::new();
+	for (key, (name, frames)) in heard {
+		let s = frames * FRAME_SAMPLES as u64 / 48_000;
+		if s == 0 {
+			continue;
+		}
+		let uid = (!key.starts_with('\0')).then_some(key);
+		*secs.entry(name.clone()).or_default() += s;
+		match uids.get_mut(&name) {
+			None => {
+				uids.insert(name, uid);
+			}
+			Some(known) if *known != uid => *known = None,
+			Some(_) => {}
+		}
+	}
+	(secs, uids.into_iter().filter_map(|(n, u)| Some((n, u?))).collect())
+}
+
 #[derive(Debug, Clone)]
 pub struct Track {
 	pub id: u64,
 	pub info: TrackInfo,
 	pub requested_by: String,
+	/// TeamSpeak identity of the requester (`None`: password session, blind test), for the
+	/// statistics.
+	pub requested_uid: Option<String>,
 	/// TeamSpeak client to notify privately if playback fails (public messages disabled).
 	pub notify: Option<Notify>,
 	/// Saved playlist (library id) this track was queued from.
@@ -267,11 +303,11 @@ pub struct Stash {
 	frames_played: u64,
 	pub paused: bool,
 	pub loop_mode: LoopMode,
-	heard: HashMap<String, u64>,
+	heard: HashMap<String, (String, u64)>,
 	heard_frames: u64,
 	current_started: u64,
-	skip_by: Option<String>,
-	last_listeners: Vec<String>,
+	skip_by: Option<Who>,
+	last_listeners: Vec<Who>,
 	/// Link actually played for a `Search` track (avoids a new search that could land on another video).
 	resolved_url: Option<String>,
 	/// Unknown duration (live stream, radio): no resume at a position.
@@ -319,14 +355,15 @@ pub struct Player {
 	pub finished: Vec<crate::stats::Entry>,
 	/// Start of playback of the current track (Unix seconds).
 	current_started: u64,
-	/// Frames of the current track heard by each listener (display name → frames).
-	heard: HashMap<String, u64>,
+	/// Frames of the current track heard by each listener (`heard_key` → latest nickname, frames):
+	/// someone who changes nickname during the track stays one listener.
+	heard: HashMap<String, (String, u64)>,
 	/// Frames of the current track already credited to listeners.
 	heard_frames: u64,
 	/// Listeners present at the last measurement: they get the remainder at the end of the track.
-	last_listeners: Vec<String>,
+	last_listeners: Vec<Who>,
 	/// Who asked to skip the current track.
-	skip_by: Option<String>,
+	skip_by: Option<Who>,
 	/// Gap (frames) between the time actually played of the current track and its position,
 	/// accumulated over its seeks ("go to"): positive after seeking backwards.
 	seek_skew: i64,
@@ -484,13 +521,14 @@ impl Player {
 	pub fn enqueue(
 		&mut self,
 		info: TrackInfo,
-		requested_by: &str,
+		by: impl Into<Who>,
 		notify: Option<Notify>,
 		playlist: Option<&str>,
 		front: bool,
 	) -> Enqueued {
 		let playlist = playlist.map(str::to_string);
-		let track = Track { id: self.new_id(), info, requested_by: requested_by.to_string(), notify, playlist };
+		let Who { name, uid } = by.into();
+		let track = Track { id: self.new_id(), info, requested_by: name, requested_uid: uid, notify, playlist };
 		if let Some(stash) = self.stash.as_mut() {
 			// Blind test: nothing is started, the track waits for the end of the game.
 			let pos = if front {
@@ -582,13 +620,13 @@ impl Player {
 	}
 
 	/// Skips the current track; `by` is recorded in the history (who skipped it).
-	pub fn skip(&mut self, by: &str) -> Option<Track> {
+	pub fn skip(&mut self, by: impl Into<Who>) -> Option<Track> {
 		if self.blind {
 			return None;
 		}
 		let skipped = self.current.clone();
 		if skipped.is_some() {
-			self.skip_by = Some(by.to_string());
+			self.skip_by = Some(by.into());
 			self.end_current(EndReason::Skipped);
 		}
 		skipped
@@ -597,7 +635,7 @@ impl Player {
 	/// Skips the current track because `by` took it out of its saved playlist: the repeat modes do not
 	/// play it again, and its later copies from the same playlist leave the queue (those added by
 	/// hand or from another playlist stay). Returns the track and the number of copies removed.
-	pub fn drop_current(&mut self, by: &str) -> Option<(Track, usize)> {
+	pub fn drop_current(&mut self, by: impl Into<Who>) -> Option<(Track, usize)> {
 		if self.blind {
 			return None;
 		}
@@ -608,7 +646,7 @@ impl Player {
 			self.queue.retain(|t| t.playlist.as_ref() != Some(from) || crate::library::track_key(&t.info) != key);
 		}
 		let copies = before - self.queue.len();
-		self.skip_by = Some(by.to_string());
+		self.skip_by = Some(by.into());
 		self.end_current(EndReason::Removed);
 		Some((track, copies))
 	}
@@ -616,25 +654,29 @@ impl Player {
 	/// Periodic measurement (every second) of the people present in the bot's channel: the audio
 	/// sent since the previous measurement is credited to them. The time counted is that of the
 	/// frames actually played, so pauses, buffering and dropouts are excluded.
-	pub fn note_listeners(&mut self, mut names: Vec<String>) {
-		names.sort_unstable();
-		names.dedup();
-		self.credit_heard(&names);
-		self.last_listeners = names;
+	pub fn note_listeners(&mut self, mut people: Vec<Who>) {
+		people.sort_unstable_by(|a, b| a.name.cmp(&b.name).then(a.uid.cmp(&b.uid)));
+		people.dedup();
+		self.credit_heard(&people);
+		self.last_listeners = people;
 	}
 
-	fn credit_heard(&mut self, names: &[String]) {
+	fn credit_heard(&mut self, people: &[Who]) {
 		let played = self.stream.as_ref().map_or(0, |s| s.frames_played);
 		let delta = played.saturating_sub(self.heard_frames);
 		self.heard_frames = played;
 		if delta == 0 || self.current.is_none() {
 			return;
 		}
-		for n in names {
-			if let Some(v) = self.heard.get_mut(n) {
+		for w in people {
+			let key = heard_key(w);
+			if let Some((name, v)) = self.heard.get_mut(&key) {
 				*v += delta;
+				if *name != w.name {
+					name.clone_from(&w.name);
+				}
 			} else if self.heard.len() < MAX_HEARD {
-				self.heard.insert(n.clone(), delta);
+				self.heard.insert(key, (w.name.clone(), delta));
 			}
 		}
 	}
@@ -655,8 +697,8 @@ impl Player {
 		if frames == 0 && end != "echec" {
 			return;
 		}
-		let heard: BTreeMap<String, u64> =
-			heard_frames.into_iter().map(|(name, f)| (name, f * FRAME_SAMPLES as u64 / 48_000)).filter(|(_, s)| *s > 0).collect();
+		let (heard, heard_uid) = heard_by_name(heard_frames);
+		let skipped_by = skipped_by.filter(|_| end == "passe");
 		self.finished.push(crate::stats::Entry {
 			t: self.current_started,
 			title: t.info.title.clone(),
@@ -668,7 +710,10 @@ impl Player {
 			end: end.to_string(),
 			listeners: None,
 			heard,
-			skipped_by: if end == "passe" { skipped_by } else { None },
+			skipped_uid: skipped_by.as_ref().and_then(|w| w.uid.clone()),
+			skipped_by: skipped_by.map(|w| w.name),
+			by_uid: t.requested_uid.clone(),
+			heard_uid,
 		});
 	}
 

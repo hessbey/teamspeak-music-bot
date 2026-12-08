@@ -55,7 +55,7 @@ impl Bot {
 				DislikeRefusal::Refused(e)
 			}
 		})?;
-		let (track, copies) = self.player.drop_current(&by.name).ok_or(DislikeRefusal::Idle)?;
+		let (track, copies) = self.player.drop_current(Who::new(&by.name, by.uid.clone())).ok_or(DislikeRefusal::Idle)?;
 		tracing::info!(
 			"\"{}\" removed from playlist \"{}\" by \"{}\" ({} more queued cop{} dropped)",
 			track.info.title,

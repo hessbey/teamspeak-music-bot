@@ -684,7 +684,8 @@ fn now_playing_translates_the_dashboard_requester() {
 			meta: None,
 		};
 		let by = crate::stats::DASHBOARD_REQUESTER.to_string();
-		bot.player.current = Some(crate::player::Track { id: 1, info, requested_by: by, notify: None, playlist: None });
+		bot.player.current =
+			Some(crate::player::Track { id: 1, info, requested_by: by, requested_uid: None, notify: None, playlist: None });
 		let text = bot.now_playing_text();
 		assert_eq!(text, expected);
 		if l == Lang::En {
@@ -711,6 +712,7 @@ fn snapshot_hides_the_game() {
 			id: 1,
 			info: info(title),
 			requested_by: "Arthur".into(),
+			requested_uid: None,
 			notify: None,
 			playlist: None,
 		});
@@ -856,6 +858,7 @@ fn playing_from(bot: &mut Bot, id: u64, title: &str, playlist: Option<&str>) {
 		id,
 		info: song(title),
 		requested_by: "Arthur".into(),
+		requested_uid: None,
 		notify: None,
 		playlist: playlist.map(str::to_string),
 	});

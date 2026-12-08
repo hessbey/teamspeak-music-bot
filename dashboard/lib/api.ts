@@ -178,6 +178,10 @@ export const api = {
 
   stats: (days: number) => request<StatsView>(`/api/stats?days=${days}`),
   resetStats: () => request<ApiMessage>('/api/stats/reset', {}),
+  /** All of member `from`'s statistics now count for member `into` (`UserStats.id`). */
+  mergeMembers: (from: string, into: string) => request<ApiMessage>('/api/stats/merge', { from, into }),
+  /** Undo a merge (`StatsMerge.id`). */
+  unmergeMember: (id: string) => request<ApiMessage>('/api/stats/unmerge', { id }),
 
   blindtest: () => request<BlindView>('/api/blindtest', undefined, 4000),
   blindStart: (body: BlindStartBody) => request<ApiMessage>('/api/blindtest/start', body),

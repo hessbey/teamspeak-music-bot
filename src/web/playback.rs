@@ -79,7 +79,8 @@ impl OriginView {
 			return None;
 		}
 		let id = snap.current.as_ref()?.playlist.as_deref()?;
-		let (name, added_by) = st.library.meta(id)?;
+		let (name, mut added_by) = st.library.meta(id)?;
+		current_adder(st, &mut added_by);
 		Some(Self {
 			id: id.to_string(),
 			name,

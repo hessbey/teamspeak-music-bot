@@ -1,5 +1,6 @@
 // Modal dialogs (native <dialog> element: focus trap, Escape, focus returned to the originating
-// button), styled as a nailed parchment poster. Two variants: confirmation and name input.
+// button), styled as a nailed parchment poster. Three variants: confirmation, name input and a
+// choice from a list.
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { useLang } from '@/lib/i18n';
@@ -187,6 +188,87 @@ export function PromptDialog({
             {t.cancel}
           </button>
           <button type="submit" className="btn btn--primary" disabled={busy || !value.trim()}>
+            {busy && <Icon name="sablier" className={styles.wait} />}
+            {busy ? t.saving : submitLabel}
+          </button>
+        </div>
+      </form>
+    </Frame>
+  );
+}
+
+export function SelectDialog({
+  open,
+  title,
+  message,
+  label,
+  options,
+  submitLabel,
+  onSubmit,
+  onClose,
+}: BaseProps & {
+  message?: ReactNode;
+  label: string;
+  /** Choices, in display order. */
+  options: { value: string; label: string }[];
+  submitLabel: string;
+  /** Returns true if the operation succeeded (the dialog then closes). */
+  onSubmit: (value: string) => Promise<boolean>;
+}) {
+  const t = messages[useLang().lang].dialog;
+  const id = useId();
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const first = options[0]?.value ?? '';
+
+  useEffect(() => {
+    if (open) {
+      setValue(first);
+      setBusy(false);
+    }
+  }, [open, first]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!value || busy) return;
+    setBusy(true);
+    const ok = await onSubmit(value);
+    setBusy(false);
+    if (ok) onClose();
+  }
+
+  return (
+    <Frame
+      open={open}
+      title={title}
+      onClose={onClose}
+      titleId={`${id}-t`}
+      describedBy={message ? `${id}-d` : undefined}
+    >
+      <form onSubmit={submit} className={styles.form} aria-busy={busy}>
+        <h2 id={`${id}-t`} className={styles.title}>
+          {title}
+        </h2>
+        {message && (
+          <div id={`${id}-d`} className={styles.text}>
+            {message}
+          </div>
+        )}
+        <label className="field">
+          <span>{label}</span>
+          <select className="select" value={value} onChange={(e) => setValue(e.target.value)} disabled={busy} autoFocus>
+            {options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className={styles.actions}>
+          <button type="button" className="btn btn--ghost" onClick={onClose}>
+            {t.cancel}
+          </button>
+          <button type="submit" className="btn btn--primary" disabled={busy || !value}>
             {busy && <Icon name="sablier" className={styles.wait} />}
             {busy ? t.saving : submitLabel}
           </button>

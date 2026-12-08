@@ -682,6 +682,8 @@ pub enum Op {
 	PlaylistReplace,
 	Stats,
 	StatsReset,
+	/// Merge two members of the statistics, or undo it.
+	StatsMerge,
 	/// State of the blind test game.
 	BlindView,
 	BlindStart,
@@ -707,7 +709,7 @@ impl Op {
 			Stop | Clear | Volume | PlaylistReplace => Need::AdminControl,
 			PlaylistSync | PlaylistRename | PlaylistDelete | PlaylistRestore => Need::PlaylistEdit,
 			Join => Need::Admin,
-			Settings | Theme | ConfigGet | ConfigPost | StatsReset | LeaderboardReset => Need::Settings,
+			Settings | Theme | ConfigGet | ConfigPost | StatsReset | StatsMerge | LeaderboardReset => Need::Settings,
 			Password => Need::Owner,
 		}
 	}
@@ -997,6 +999,8 @@ mod tests {
 			(StatsReset, A, true, Pr, ok), (Settings, M, true, Pr, forbidden), (ConfigGet, M, true, Pr, forbidden),
 			(ConfigPost, M, true, Pr, forbidden), (StatsReset, M, true, Pr, forbidden),
 			(Settings, O, false, Pr, ok), (ConfigGet, O, false, Pr, ok), (ConfigPost, O, false, Pr, ok), (StatsReset, O, false, Pr, ok),
+			// Merging members of the statistics: same rights as the reset.
+			(StatsMerge, A, false, Ab, ok), (StatsMerge, M, true, Pr, forbidden), (StatsMerge, O, false, Pr, ok),
 			// Christmas theme: same rights as the other settings.
 			(Theme, A, false, Pr, ok), (Theme, A, false, Ab, ok), (Theme, M, true, Pr, forbidden), (Theme, O, false, Pr, ok),
 			// Dashboard password: password session only.
@@ -1101,7 +1105,7 @@ mod tests {
 		for op in [Stop, Volume, PlaylistImport, PlaylistDelete] {
 			assert!(c.check(op.need(), "Taverne").is_ok(), "{:?}", op);
 		}
-		for op in [Settings, Theme, ConfigGet, ConfigPost, StatsReset, LeaderboardReset, Password] {
+		for op in [Settings, Theme, ConfigGet, ConfigPost, StatsReset, StatsMerge, LeaderboardReset, Password] {
 			assert_eq!(c.check(op.need(), "").unwrap_err().code, Some("forbidden"), "{:?}", op);
 		}
 		let e = c.check(Need::Settings, "").unwrap_err();

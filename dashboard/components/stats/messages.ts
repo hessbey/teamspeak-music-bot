@@ -4,6 +4,7 @@
 
 import type { Catalog } from '../../lib/i18n/core.ts';
 import { fmtNumber, plural } from '../../lib/i18n/format.ts';
+import { dePrefix } from './members.messages.ts';
 
 /** Piece of a sentence: plain text, bold (`b`) or a quoted title (`q`, quotes included). */
 export type Seg = string | { b: string } | { q: string };
@@ -73,6 +74,16 @@ const en = {
     resetConfirm: 'Confirm the reset',
     resetYes: 'Yes, clear everything',
     resetButton: 'Reset',
+    mergedTitle: 'Merged members',
+    mergedSub: 'Nicknames an administrator tied to another member. Only administrators see this list.',
+    mergedRow: (from: string, into: string) => `${from} counts as ${into}`,
+    mergedOn: (date: string) => `Merged on ${date}`,
+    undo: 'Undo',
+    undoing: 'Undoing…',
+    /** Hidden end of the Undo button: " the merge of Arthur". */
+    undoOf: (name: string) => `the merge of ${name}`,
+    merged: 'Members merged.',
+    unmerged: 'Member counted separately again.',
   },
   chart: {
     backToChart: 'Back to the chart',
@@ -291,6 +302,15 @@ const fr: StatsMessages = {
     resetConfirm: 'Confirmer la remise à zéro',
     resetYes: 'Oui, tout effacer',
     resetButton: 'Remettre à zéro',
+    mergedTitle: 'Membres fusionnés',
+    mergedSub: "Les pseudos qu'un administrateur a rattachés à un autre membre. Seuls les administrateurs voient cette liste.",
+    mergedRow: (from, into) => `${from} compte comme ${into}`,
+    mergedOn: (date) => `Fusionné le ${date}`,
+    undo: 'Séparer',
+    undoing: 'Séparation…',
+    undoOf: (name) => `la fusion ${dePrefix(name)}${name}`,
+    merged: 'Membres fusionnés.',
+    unmerged: 'Membre de nouveau compté à part.',
   },
   chart: {
     backToChart: 'Revenir au graphique',

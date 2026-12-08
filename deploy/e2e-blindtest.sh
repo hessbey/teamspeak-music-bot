@@ -4,8 +4,10 @@
 # intro, queue restored), bot away, listening time (sound muted, away, microphone muted, bot muted
 # for the test client only), playlists open to members (added from any channel, edited by their
 # author and the admins, UID never sent), removing the playing track from its playlist (skipped,
-# not replayed by repeat, kept out, restored; refused during a game and for others' playlists), bot language (French run, then English replies in the
-# chat and the dashboard API), end of TeamSpeak sessions and server outage.
+# not replayed by repeat, kept out, restored; refused during a game and for others' playlists),
+# statistics through a nickname change (one member, old lines, merging members and undoing it),
+# bot language (French run, then English replies in the chat and the dashboard API), end of
+# TeamSpeak sessions and server outage.
 #
 # Requirements: running Docker daemon, cargo, ffmpeg, yt-dlp, python3, curl and jq.
 # Usage, from the repository root: deploy/e2e-blindtest.sh
@@ -84,10 +86,12 @@ trap cleanup EXIT
 # api METHOD PATH [BODY] [COOKIE_FILE]: response body in $BODY, status in $STATUS.
 # Without API_LANG, no Accept-Language header is sent: the bot answers in its own language.
 # API_LANG=en|fr api ...: request language for that call only.
+# API_ORIGIN=<url> api ...: Origin header, like a browser sends with a POST.
 api() {
 	local method="$1" path="$2" data="${3:-}" jar="${4:-}"
 	local args=(-s -o "$W/body" -w '%{http_code}' -X "$method" -H 'Content-Type: application/json')
 	[ -n "${API_LANG:-}" ] && args+=(-H "Accept-Language: $API_LANG")
+	[ -n "${API_ORIGIN:-}" ] && args+=(-H "Origin: $API_ORIGIN")
 	[ -n "$jar" ] && args+=(-b "$jar" -c "$jar")
 	[ -n "$data" ] && args+=(--data "$data")
 	STATUS="$(curl "${args[@]}" "$BASE$path")"
@@ -870,6 +874,89 @@ api POST "/api/playlists/$PT/delete" '{}' "$JAR"
 check "Testeur deletes his own → 200" is "$STATUS" 200
 api POST /api/action '{"action":"stop"}' "$JAR"
 check "stop → 200" is "$STATUS" 200
+
+# --- Statistics through a nickname change ------------------------------------------------------
+
+say "Statistics: one member through a nickname change"
+HIST_BEFORE="$(wc -l <"$DATA/history.jsonl" 2>/dev/null | tr -d ' ')"
+listens_as() { api GET /api/state "" "$JAR"; [ "$(jq -r --arg n "$1" '.listening | index($n) != null' <<<"$BODY")" = true ]; }
+api POST /api/action "{\"action\":\"play\",\"query\":\"$(url_of 'Fond sonore - Glissando.mp3')\"}" "$JAR"
+check "play as Testeur → 200" is "$STATUS" 200
+check "background track playing" wait_for 40 playing_fond
+sleep 5
+ts "0|NICK Testeur2"
+check "nickname changed in the middle of the track: Testeur2 listening" wait_for 15 listens_as Testeur2
+sleep 3
+api POST /api/action '{"action":"skip"}' "$JAR"
+check "skip → 200" is "$STATUS" 200
+api POST /api/action "{\"action\":\"play\",\"query\":\"$(url_of 'Fond sonore - Glissando.mp3')\"}" "$JAR"
+check "play as Testeur2 → 200" is "$STATUS" 200
+check "background track playing" wait_for 40 playing_fond
+sleep 5
+api POST /api/action '{"action":"skip"}' "$JAR"
+check "skip → 200" is "$STATUS" 200
+nick_entries() { tail -n +"$((${HIST_BEFORE:-0} + 1))" "$DATA/history.jsonl" 2>/dev/null | grep '"end":"passe"'; }
+two_entries() { [ "$(nick_entries | wc -l)" -ge 2 ]; }
+check "both plays recorded" wait_for 10 two_entries
+E1="$(nick_entries | sed -n 1p)"
+E2="$(nick_entries | sed -n 2p)"
+check "1st play: requested as Testeur, with the identity" is "$(jq -r '"\(.by)/\(.by_uid)"' <<<"$E1")" "Testeur/$TESTEUR_UID"
+check "... heard once, under the new nickname" is "$(jq -r '"\(.heard | has("Testeur"))/\(.heard | has("Testeur2"))/\(.heard_uid.Testeur2)"' <<<"$E1")" "false/true/$TESTEUR_UID"
+check "... skipped by Testeur2, with the identity" is "$(jq -r '"\(.skipped_by)/\(.skipped_uid)"' <<<"$E1")" "Testeur2/$TESTEUR_UID"
+check "2nd play: requested as Testeur2, same identity" is "$(jq -r '"\(.by)/\(.by_uid)"' <<<"$E2")" "Testeur2/$TESTEUR_UID"
+check "history.jsonl readable by its owner only" is "$(stat -c %a "$DATA/history.jsonl")" 600
+
+api GET "/api/stats?days=3650" "" "$JAR"
+check "statistics: one member Testeur2, also known as Testeur" \
+	is "$(jqb '[.users[] | select(.name == "Testeur2")] | "\(length)/\(.[0].aka | index("Testeur") != null)/\(.[0].linked)"')" "1/true/true"
+check "... no member Testeur left" is "$(jqb '[.users[] | select(.name == "Testeur")] | length')" 0
+check "... top DJ: Testeur2" is "$(jqb '.top_requesters[0].name')" Testeur2
+check "... recent plays keep the names of the time" is "$(jqb '[.recent[0].by, .recent[1].by] | join("/")')" "Testeur2/Testeur"
+check "... no TeamSpeak identifier in the statistics" bash -c '! grep -qF -- "$1" <<<"$2"' _ "$TESTEUR_UID" "$BODY"
+check "... merged members listed for a listed admin" is "$(jqb '.merges | type')" array
+api GET "/api/stats?days=3650" "" "$AJAR"
+check "member: no merged members list" is "$STATUS/$(jqb 'has("merges")')" "200/false"
+check "member: no TeamSpeak identifier" bash -c '! grep -qF -- "$1" <<<"$2"' _ "$TESTEUR_UID" "$BODY"
+
+# Old line, recorded before identities were: merged by hand, then undone.
+printf '{"t":%s,"title":"Air ancien","src":"autre","by":"Ancien","secs":30,"end":"fini"}\n' "$(( $(date +%s) - 100 ))" >>"$DATA/history.jsonl"
+api GET "/api/stats?days=3650" "" "$JAR"
+N_USERS="$(jqb '.users | length')"
+FROM_ID="$(jqb '.users[] | select(.name == "Ancien") | .id')"
+INTO_ID="$(jqb '.users[] | select(.name == "Testeur2") | .id')"
+check "old line read: member Ancien, nickname only" is "$(jqb '.users[] | select(.name == "Ancien") | .linked')" false
+MERGE="{\"from\":\"$FROM_ID\",\"into\":\"$INTO_ID\"}"
+API_ORIGIN="http://ailleurs.example" api POST /api/stats/merge "$MERGE" "$JAR"
+check "merge from another site → 403" is "$STATUS" 403
+API_ORIGIN="$BASE" api POST /api/stats/merge "$MERGE" "$AJAR"
+check "merge by a member → 403" is "$STATUS/$(jqb .code)" "403/forbidden"
+API_ORIGIN="$BASE" api POST /api/stats/merge "$MERGE" "$JAR"
+check "merge by the admin → 200" is "$STATUS/$(jqb .message)" "200/« Ancien » compte maintenant comme « Testeur2 »."
+api GET "/api/stats?days=3650" "" "$JAR"
+check "... one member fewer, Ancien counted for Testeur2" \
+	is "$(jqb '.users | length')/$(jqb '[.users[] | select(.name == "Testeur2")][0].aka | index("Ancien") != null')" "$((N_USERS - 1))/true"
+check "... listed: Ancien → Testeur2" is "$(jqb '.merges[0] | "\(.from)/\(.into)"')" "Ancien/Testeur2"
+MERGE_ID="$(jqb '.merges[0].id')"
+check "people.json readable by its owner only" is "$(stat -c %a "$DATA/people.json")" 600
+API_ORIGIN="$BASE" api POST /api/stats/unmerge "{\"id\":\"$MERGE_ID\"}" "$AJAR"
+check "undo by a member → 403" is "$STATUS" 403
+API_ORIGIN="$BASE" api POST /api/stats/unmerge "{\"id\":\"$MERGE_ID\"}" "$JAR"
+check "undo by the admin → 200" is "$STATUS/$(jqb .message)" "200/« Ancien » compte de nouveau à part."
+api GET "/api/stats?days=3650" "" "$JAR"
+check "... Ancien counted apart again" is "$(jqb '.users | length')/$(jqb '.merges | length')" "$N_USERS/0"
+
+# The chat summary counts the same way.
+n="$(pm_count)"
+ts "0|PM !stats"
+check "!stats → answer" wait_for 15 pm_after "$n"
+check "... top DJ: Testeur2" bash -c 'grep -q "Plus gros DJ :\[/b\] Testeur2 (" <<<"$1"' _ "$(last_pm)"
+# Nicknames seen on the server: written at most once a minute.
+nick_saved() { jq -e --arg u "$TESTEUR_UID" '.uids[$u].name == "Testeur2"' "$DATA/nicknames.json" >/dev/null 2>&1; }
+check "nicknames.json: Testeur2 with its identity" wait_for 80 nick_saved
+check "nicknames.json readable by its owner only" is "$(stat -c %a "$DATA/nicknames.json" 2>/dev/null)" 600
+ts "0|NICK Testeur"
+check "back to Testeur" wait_for 15 name_listed Testeur
+
 to_member 5 "0|QUIT"
 to_member 6 "0|QUIT"
 exec 5>&- 6>&-

@@ -32,6 +32,7 @@ use crate::login::{self, Login, TsRefusal};
 use crate::player::{Announcement, Enqueued, ExcerptEvent, LoopMode, Player, SeekError};
 use crate::resolve::{self, Resolved};
 use crate::settings::Settings;
+use crate::stats::Who;
 use crate::text::{clean_input, escape, fmt_duration, split_message};
 use crate::web::{
 	now_ms, ChannelView, ClientInfo, Notify, Requester, Snapshot, TrackView, WebCmd, WebError, WebReply, WebRequest,
@@ -77,7 +78,7 @@ impl ReplyTo {
 pub enum Internal {
 	Resolved {
 		reply: ReplyTo,
-		requester: String,
+		requester: Who,
 		notify: Option<Notify>,
 		front: bool,
 		result: Result<Resolved, String>,
@@ -166,6 +167,8 @@ pub struct Bot {
 	library: Arc<crate::library::Library>,
 	/// Playback history (statistics).
 	history: Arc<crate::stats::History>,
+	/// Who is who in the statistics (nicknames seen, merges).
+	people: Arc<crate::people::People>,
 	/// People present in the bot's channel (last measurement).
 	listeners: Option<u32>,
 	/// Among them, those who are listening (sound not muted, not away, bot not muted for them).
@@ -226,6 +229,7 @@ impl Bot {
 		let data_dir = settings_path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
 		let library = Arc::new(crate::library::Library::load(&data_dir.join("library.json")));
 		let history = Arc::new(crate::stats::History::new(&data_dir.join("history.jsonl")));
+		let people = Arc::new(crate::people::People::load(&data_dir));
 		// Excerpt info files: outside the served folder, emptied at startup.
 		let blind_tmp = data_dir.join("tmp");
 		if let Err(e) = std::fs::create_dir_all(&blind_tmp) {
@@ -268,6 +272,7 @@ impl Bot {
 			reconnect_requested: false,
 			library,
 			history,
+			people,
 			listeners: None,
 			listening: Vec::new(),
 			mute_watch: crate::reception::MuteWatch::default(),
@@ -319,6 +324,10 @@ impl Bot {
 
 	pub fn history(&self) -> Arc<crate::stats::History> {
 		self.history.clone()
+	}
+
+	pub fn people(&self) -> Arc<crate::people::People> {
+		self.people.clone()
 	}
 
 	pub fn login_handle(&self) -> Arc<parking_lot::Mutex<Login>> {
@@ -438,7 +447,7 @@ impl Bot {
 			Internal::Resolved { requester, notify, front, result, .. } => {
 				self.pending = self.pending.saturating_sub(1);
 				if let Ok(res) = result {
-					self.add_tracks(res, &requester, notify, None, front, self.lang());
+					self.add_tracks(res, requester, notify, None, front, self.lang());
 				}
 				None
 			}
@@ -763,7 +772,7 @@ impl Bot {
 							let msg = request_failed(&e, self.lang());
 							self.say(&mut con, reply, &msg);
 						}
-						Ok(res) => match self.add_tracks(res, &requester, notify, None, front, self.lang()) {
+						Ok(res) => match self.add_tracks(res, requester, notify, None, front, self.lang()) {
 							Some(msg) => {
 								self.say(&mut con, reply, &msg);
 							}

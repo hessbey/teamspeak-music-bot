@@ -87,6 +87,7 @@ TeamSpeak identifier and a button to copy it):
 | Remove the playing track from its playlist, put a removed track back | the ones they added ⁴ | ✓ ⁴ | ✓ |
 | Bot settings (server, chat, audio, automation, sources, access, Christmas theme) | | ✓ ² | ✓ |
 | Reset the statistics and the blind test leaderboard | | ✓ ² | ✓ |
+| Merge members in the statistics | | ✓ ² | ✓ |
 | Change the dashboard password | | | ✓ |
 
 ¹ From the bot's channel in TeamSpeak, like the [chat commands](commands.md#who-may-use-which-command).
@@ -106,8 +107,9 @@ added before it remembered this, or with the administrator password, can only be
 administrators.
 
 When the administrator list is **empty**, everyone has the "Bot administrator" rights for music
-and playlists, but not for the settings or the resets: log in once with the administrator
-password and add the identifiers in **Settings › Chat and commands › Administrators**.
+and playlists, but not for the settings, the resets or merging members: log in once with the
+administrator password and add the identifiers in **Settings › Chat and commands ›
+Administrators**.
 
 ## Playlists
 
@@ -141,7 +143,19 @@ password and add the identifiers in **Settings › Chat and commands › Adminis
 - The **Statistics** page shows the most played tracks, activity by day and hour, and a member
   leaderboard: who listens the longest, who adds the most music, who skips the most.
 - Statistics can be reset from **Settings › Danger zone**; a copy is kept as
-  `history.jsonl.bak`.
+  `history.jsonl.bak`. Merged members and the nicknames the bot has seen are kept.
+- Statistics follow each person, not their nickname: every play records the TeamSpeak identity of
+  whoever requested it, listened to it or skipped it, along with their nickname at the time. A
+  member keeps their numbers when they change nickname, and shows under their latest one; their
+  card lists the others ("Other nicknames"). The **Recent plays** log keeps the nicknames of the
+  time.
+- Plays recorded by older versions only have a nickname. They count for the person who uses
+  that nickname when the bot has only ever seen one identity with it (in the history or on the
+  server); a nickname seen with two identities is never linked.
+- Otherwise, an administrator can tie two members together: **Same person as…** on a member's
+  card, then the member they are. All of the first member's numbers then count for the second.
+  The **Merged members** card lists the merges, each with **Undo**. Members and administrators
+  without the settings right do not see these controls.
 - The blind test hall of fame is described in [Blind test](blind-test.md#scoring-and-hall-of-fame).
 
 ## Listening time

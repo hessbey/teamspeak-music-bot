@@ -24,6 +24,7 @@
 //!   NOOUTPUT / OUTPUT  disables / enables its audio output (client_output_hardware)
 //!   MICMUTE / MICUNMUTE  mutes / unmutes its microphone (client_input_muted)
 //!   AWAY [message]   marks itself away; BACK: back again
+//!   NICK <nickname>  changes its nickname (same identity)
 //!   MUTEBOT / UNMUTEBOT  mutes / unmutes the bot for this client only (clientmute /
 //!                    clientunmute): the server stops sending us its voice, without telling the bot
 //!   SPEAK <s>        talks for <s> seconds (330 Hz tone, 50 voice packets per second)
@@ -111,6 +112,8 @@ enum Status {
 	InputMuted(bool),
 	/// Away with this message, or back (None).
 	Away(Option<String>),
+	/// New nickname.
+	Nick(String),
 }
 
 #[derive(Debug, Clone)]
@@ -151,7 +154,7 @@ fn parse_step(s: &str) -> Result<Step, String> {
 		"MICUNMUTE" => Some(Status::InputMuted(false)),
 		"AWAY" => Some(Status::Away(Some(String::new()))),
 		"BACK" => Some(Status::Away(None)),
-		_ => arg("AWAY ").map(|m| Status::Away(Some(m))),
+		_ => arg("AWAY ").map(|m| Status::Away(Some(m))).or_else(|| arg("NICK ").map(Status::Nick)),
 	};
 	let action = if let Some(n) = arg("SPEAK ") {
 		let secs: f64 = n.parse().map_err(|_| format!("step \"{}\": invalid duration", s))?;
@@ -625,6 +628,7 @@ fn describe(a: &Action) -> String {
 		Action::Status(Status::Away(Some(m))) if m.is_empty() => "AWAY".into(),
 		Action::Status(Status::Away(Some(m))) => format!("AWAY {}", m),
 		Action::Status(Status::Away(None)) => "BACK".into(),
+		Action::Status(Status::Nick(n)) => format!("NICK {}", n),
 		Action::MuteBot(true) => "MUTEBOT".into(),
 		Action::MuteBot(false) => "UNMUTEBOT".into(),
 		Action::Speak(secs) => format!("SPEAK {}", secs),
@@ -692,6 +696,7 @@ fn execute(con: &mut Connection, opts: &Opts, action: Action) -> anyhow::Result<
 					Status::Output(on) => u.set_output_hardware_enabled(*on),
 					Status::InputMuted(on) => u.set_input_muted(*on),
 					Status::Away(m) => u.set_away(m.as_deref()),
+					Status::Nick(n) => u.set_name(n),
 				};
 				u.to_packet()
 			}
@@ -761,6 +766,8 @@ mod tests {
 		assert_eq!(status("0|AWAY"), Some(Status::Away(Some(String::new()))));
 		assert_eq!(status("0|AWAY Parti manger"), Some(Status::Away(Some("Parti manger".into()))));
 		assert_eq!(status("0|BACK"), Some(Status::Away(None)));
+		assert_eq!(status("0|NICK Testeur 2"), Some(Status::Nick("Testeur 2".into())));
+		assert_eq!(status("0|NICK"), None, "a plain message without a nickname");
 		assert!(matches!(parse_step("0|MUTEBOT").unwrap().action, Action::MuteBot(true)));
 		assert!(matches!(parse_step("0|UNMUTEBOT").unwrap().action, Action::MuteBot(false)));
 		assert!(matches!(parse_step("0|SPEAK 6").unwrap().action, Action::Speak(s) if s == 6.0));

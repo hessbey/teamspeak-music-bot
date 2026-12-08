@@ -12,6 +12,7 @@ import {
   type Ref,
 } from 'react';
 
+import { SelectDialog } from '@/components/music/Dialog';
 import { safeHref } from '@/lib/api';
 import { fmtDate, fmtNumber, useLang, useT, type Lang } from '@/lib/i18n';
 import type { StatsView, UserStats } from '@/lib/types';
@@ -109,12 +110,14 @@ interface FicheProps {
   id: string;
   headingRef?: Ref<HTMLHeadingElement>;
   onEscape?: () => void;
+  /** Administrators: "same person as…" (absent for the others: no button at all). */
+  onMerge?: (u: UserStats) => void;
 }
 
-function Fiche({ user, view, rank, count, metric, honors, hasListening, id, headingRef, onEscape }: FicheProps) {
+function Fiche({ user, view, rank, count, metric, honors, hasListening, id, headingRef, onEscape, onMerge }: FicheProps) {
   const { lang } = useLang();
   const t = useT(messages);
-  const won = honorsOf(honors, user.name);
+  const won = honorsOf(honors, user.id);
   const fav = user.favorite;
   const favHref = fav ? safeHref(fav.link) : undefined;
   const src = user.top_source ? sourceDef(lang, user.top_source) : null;
@@ -138,6 +141,7 @@ function Fiche({ user, view, rank, count, metric, honors, hasListening, id, head
             {name}
           </h3>
           <p className={ms.ficheRank}>{nb(t.rankLine(ordinal(lang, rank), count, m.label.toLowerCase()))}</p>
+          {user.aka.length > 0 && <p className={ms.ficheAka}>{t.aka(user.aka.map((n) => shownName(lang, n)).join(', '))}</p>}
         </div>
       </header>
       {won.length > 0 && (
@@ -252,6 +256,15 @@ function Fiche({ user, view, rank, count, metric, honors, hasListening, id, head
           </dd>
         </div>
       </dl>
+      {onMerge && (
+        <div className={ms.ficheAdmin}>
+          {!user.linked && <span className="px-chip">{t.nicknameOnly}</span>}
+          <button type="button" className="btn btn--ghost btn--small" onClick={() => onMerge(user)}>
+            <span className="px-icon px-icon--utilisateur px-icon--s" aria-hidden="true" />
+            {t.sameAs}
+          </button>
+        </div>
+      )}
     </article>
   );
 }
@@ -264,9 +277,12 @@ interface Props {
   view: StatsView;
   animated: boolean;
   range: string;
+  /** Administrators: merge `from` into the member `into` (`UserStats.id`). Resolves to true once
+   *  done and the statistics reloaded. Absent for the others. */
+  onMerge?: (from: UserStats, into: string) => Promise<boolean>;
 }
 
-function Members({ view, animated, range }: Props) {
+function Members({ view, animated, range, onMerge }: Props) {
   const { lang } = useLang();
   const t = useT(messages);
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
@@ -288,6 +304,8 @@ function Members({ view, animated, range }: Props) {
   const [focusFiche, setFocusFiche] = useState(0);
   // "Voir la fiche" button of a plate that opened the card: Escape brings focus back there.
   const opener = useRef<HTMLElement | null>(null);
+  // Member being merged into another one (dialog open).
+  const [merging, setMerging] = useState<UserStats | null>(null);
 
   // New period: back to listening time if it exists, otherwise to requests.
   useEffect(() => {
@@ -304,8 +322,8 @@ function Members({ view, animated, range }: Props) {
   const shownList = all ? sorted : sorted.slice(0, FIRST);
 
   // On a large screen the card always shows someone: the chosen member, otherwise the top of the leaderboard.
-  const pinned = sorted.find((u) => u.name === selected) ?? null;
-  const previewed = sorted.find((u) => u.name === preview) ?? null;
+  const pinned = sorted.find((u) => u.id === selected) ?? null;
+  const previewed = sorted.find((u) => u.id === preview) ?? null;
   const ficheUser = previewed ?? pinned ?? (wide ? (sorted[0] ?? null) : null);
   const ficheId = `${uid}-fiche`;
 
@@ -314,10 +332,10 @@ function Members({ view, animated, range }: Props) {
   }, [focusFiche]);
 
   const choose = useCallback(
-    (name: string, viaKeyboard: boolean) => {
+    (id: string, viaKeyboard: boolean) => {
       setPreview(null);
       opener.current = null;
-      setSelected((cur) => (!wide && cur === name ? null : name));
+      setSelected((cur) => (!wide && cur === id ? null : id));
       // With the keyboard, on a large screen, focus is taken into the card (Escape to go back).
       if (viaKeyboard && wide) setFocusFiche((n) => n + 1);
     },
@@ -331,9 +349,9 @@ function Members({ view, animated, range }: Props) {
       from.focus();
       return;
     }
-    const name = ficheUser?.name;
-    if (!name) return;
-    const row = listRef.current?.querySelector<HTMLButtonElement>(`button[data-member="${CSS.escape(name)}"]`);
+    const id = ficheUser?.id;
+    if (!id) return;
+    const row = listRef.current?.querySelector<HTMLButtonElement>(`button[data-member="${CSS.escape(id)}"]`);
     row?.focus();
   }, [ficheUser]);
 
@@ -341,11 +359,35 @@ function Members({ view, animated, range }: Props) {
     opener.current = from;
     setMetric(h.def.metric);
     setAsTable(false);
-    const idx = sortMembers(users, h.def.metric).findIndex((u) => u.name === h.winner.name);
+    const idx = sortMembers(users, h.def.metric).findIndex((u) => u.id === h.winner.id);
     if (idx >= FIRST) setAll(true);
     setPreview(null);
-    setSelected(h.winner.name);
+    setSelected(h.winner.id);
     setFocusFiche((n) => n + 1);
+  };
+
+  // The other members, by name; those known by a nickname only are marked.
+  const mergeOptions = useMemo(
+    () =>
+      merging
+        ? users
+            .filter((u) => u.id !== merging.id)
+            .map((u) => ({ value: u.id, label: `${shownName(lang, u.name)}${u.linked ? '' : ` (${t.nicknameOnly})`}` }))
+            .sort((a, b) => a.label.localeCompare(b.label, lang, { sensitivity: 'base' }))
+        : [],
+    [merging, users, lang, t.nicknameOnly],
+  );
+
+  const merge = async (into: string) => {
+    if (!merging || !onMerge) return false;
+    const ok = await onMerge(merging, into);
+    if (ok) {
+      // The merged member is gone: the card shows the one it now counts as.
+      setPreview(null);
+      setSelected(into);
+      requestAnimationFrame(() => setFocusFiche((n) => n + 1));
+    }
+    return ok;
   };
 
   const rankOf = (u: UserStats) => sorted.indexOf(u);
@@ -421,7 +463,7 @@ function Members({ view, animated, range }: Props) {
         </thead>
         <tbody>
           {sorted.map((u, i) => (
-            <tr key={u.name}>
+            <tr key={u.id}>
               <td className={styles.num}>{i + 1}</td>
               <th scope="row">{shownName(lang, u.name)}</th>
               {allMetrics.map((m) => (
@@ -452,6 +494,7 @@ function Members({ view, animated, range }: Props) {
       id={inline ? `${ficheId}-${rankOf(u)}` : ficheId}
       headingRef={ficheHeading}
       onEscape={backToRow}
+      onMerge={onMerge && users.length > 1 ? setMerging : undefined}
     />
   );
 
@@ -513,31 +556,31 @@ function Members({ view, animated, range }: Props) {
             <>
               <ol ref={listRef} className={ms.list} aria-label={t.listLabel(def.label.toLowerCase())}>
                 {shownList.map((u, i) => {
-                  const on = ficheUser?.name === u.name;
-                  const isPinned = pinned?.name === u.name || (!pinned && wide && i === 0);
+                  const on = ficheUser?.id === u.id;
+                  const isPinned = pinned?.id === u.id || (!pinned && wide && i === 0);
                   const value = u[metric];
                   const empty = def.key === 'listened_secs' && !hasListening;
                   return (
-                    <li key={u.name} className={ms.item}>
+                    <li key={u.id} className={ms.item}>
                       <button
                         type="button"
-                        data-member={u.name}
+                        data-member={u.id}
                         className={`${ms.row} ${on ? ms.rowOn : ''} ${styles.rise}`}
                         style={animated ? { animationDelay: `${i * 30}ms` } : undefined}
                         aria-pressed={isPinned}
                         aria-controls={wide ? ficheId : undefined}
-                        aria-expanded={wide ? undefined : pinned?.name === u.name}
-                        onClick={(e: MouseEvent) => choose(u.name, e.detail === 0)}
-                        onPointerEnter={(e) => wide && e.pointerType === 'mouse' && setPreview(u.name)}
+                        aria-expanded={wide ? undefined : pinned?.id === u.id}
+                        onClick={(e: MouseEvent) => choose(u.id, e.detail === 0)}
+                        onPointerEnter={(e) => wide && e.pointerType === 'mouse' && setPreview(u.id)}
                         onPointerLeave={(e) => e.pointerType === 'mouse' && setPreview(null)}
-                        onFocus={() => wide && setPreview(u.name)}
+                        onFocus={() => wide && setPreview(u.id)}
                         onBlur={(e) => {
                           // Focus moves from the row to the card: this member is pinned, otherwise the card would go back
                           // to the pinned member (or the first one) and the targeted element would disappear.
                           const next = e.relatedTarget;
                           if (wide && next instanceof Node && ficheBox.current?.contains(next)) {
                             opener.current = null;
-                            setSelected(u.name);
+                            setSelected(u.id);
                           }
                           setPreview(null);
                         }}
@@ -569,7 +612,7 @@ function Members({ view, animated, range }: Props) {
                           <span className="visually-hidden">, {empty ? t.notCountedYet : def.spoken(value)}</span>
                         </span>
                       </button>
-                      {!wide && pinned?.name === u.name && <div className={ms.inlineFiche}>{fiche(u, true)}</div>}
+                      {!wide && pinned?.id === u.id && <div className={ms.inlineFiche}>{fiche(u, true)}</div>}
                     </li>
                   );
                 })}
@@ -599,6 +642,18 @@ function Members({ view, animated, range }: Props) {
           </div>
         )}
       </div>
+      {onMerge && (
+        <SelectDialog
+          open={!!merging}
+          title={merging ? t.mergeTitle(shownName(lang, merging.name)) : ''}
+          message={merging ? <p>{t.mergeText(shownName(lang, merging.name))}</p> : undefined}
+          label={t.mergeLabel}
+          options={mergeOptions}
+          submitLabel={t.mergeSubmit}
+          onSubmit={merge}
+          onClose={() => setMerging(null)}
+        />
+      )}
     </section>
   );
 }

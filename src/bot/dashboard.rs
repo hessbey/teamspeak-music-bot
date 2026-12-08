@@ -94,8 +94,10 @@ impl Bot {
 			}
 		}
 		let notify = by.notify.clone();
+		// Who the statistics record (the password session has no identity).
+		let who = Who::new(&by.name, by.uid.clone());
 		match cmd {
-			WebCmd::Add { tracks, front } => Ok(match self.add_tracks(tracks, &by.name, notify, None, front, l) {
+			WebCmd::Add { tracks, front } => Ok(match self.add_tracks(tracks, who, notify, None, front, l) {
 				Some(msg) => crate::text::strip_bbcode(&msg),
 				None => playback_started(l).to_string(),
 			}),
@@ -115,7 +117,7 @@ impl Bot {
 				let r = self.dislike_current(&editor, Some(id), l);
 				dislike_web(r, l)
 			}
-			WebCmd::Skip => match self.player.skip(&by.name) {
+			WebCmd::Skip => match self.player.skip(who) {
 				Some(t) => Ok(skipped(&t.info.title, l)),
 				None => Err(Answer::NothingToSkip.text(l).into()),
 			},
@@ -212,7 +214,7 @@ impl Bot {
 				}
 				let res = Resolved { tracks, collection: Some(name), truncated: false };
 				let front = mode == crate::web::PlayMode::Next;
-				Ok(match self.add_tracks(res, &by.name, notify, Some(&id), front, l) {
+				Ok(match self.add_tracks(res, who, notify, Some(&id), front, l) {
 					Some(msg) => crate::text::strip_bbcode(&msg),
 					None => playback_started(l).into(),
 				})

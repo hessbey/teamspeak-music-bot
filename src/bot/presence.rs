@@ -80,9 +80,14 @@ impl Bot {
 			let online: Vec<ClientId> = state.clients.keys().copied().collect();
 			let ids: Vec<ClientId> = candidates.iter().map(|c| c.id).collect();
 			let ask = self.mute_watch.update(now, &online, &ids);
-			let names: Vec<String> = candidates.iter().filter(|c| self.mute_watch.counts(c.id)).map(|c| c.name.clone()).collect();
-			self.listening = names.clone();
-			self.player.note_listeners(names);
+			// With their identity: a nickname change during a track does not make a new listener.
+			let people: Vec<Who> = candidates
+				.iter()
+				.filter(|c| self.mute_watch.counts(c.id))
+				.map(|c| Who::new(c.name.clone(), c.uid.as_ref().map(|u| B64.encode(&u.0))))
+				.collect();
+			self.listening = people.iter().map(|w| w.name.clone()).collect();
+			self.player.note_listeners(people);
 			let ask = ask.and_then(|id| state.clients.get(&id).map(|c| (id, c.connection_info().to_packet())));
 			(n, me.channel, ask)
 		};

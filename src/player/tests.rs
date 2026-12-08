@@ -12,6 +12,7 @@ fn playing(p: &mut Player, by: &str) {
 			meta: None,
 		},
 		requested_by: by.into(),
+		requested_uid: None,
 		notify: None,
 		playlist: None,
 	});
@@ -44,7 +45,14 @@ fn queued(p: &mut Player, title: &str) -> u64 {
 fn queued_from(p: &mut Player, title: &str, playlist: Option<&str>) -> u64 {
 	let id = p.new_id();
 	let playlist = playlist.map(str::to_string);
-	p.queue.push_back(Track { id, info: info(title, Some(180)), requested_by: "Arthur".into(), notify: None, playlist });
+	p.queue.push_back(Track {
+		id,
+		info: info(title, Some(180)),
+		requested_by: "Arthur".into(),
+		requested_uid: None,
+		notify: None,
+		playlist,
+	});
 	id
 }
 
@@ -500,6 +508,54 @@ async fn listening_time() {
 }
 
 #[tokio::test]
+async fn identities_recorded() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	// The requester's identity travels with the track.
+	assert!(matches!(
+		p.enqueue(info("Deux", Some(100)), Who::new("Arthur", Some("u-arthur".into())), None, None, false),
+		Enqueued::Queued(1)
+	));
+	assert_eq!(p.queue[0].requested_uid.as_deref(), Some("u-arthur"));
+	p.current.as_mut().unwrap().requested_uid = Some("u-arthur".into());
+	p.queue.clear();
+	p.note_listeners(vec![
+		Who::new("Arthur", Some("u-arthur".into())),
+		Who::new("Merlin", Some("u-merlin".into())),
+		"Invité".into(),
+	]);
+	// 10 s, then Merlin changes nickname: still one listener, under his new nickname.
+	p.stream.as_mut().unwrap().frames_played = 500;
+	p.note_listeners(vec![
+		Who::new("Arthur", Some("u-arthur".into())),
+		Who::new("Merlin l'Enchanteur", Some("u-merlin".into())),
+		"Invité".into(),
+	]);
+	p.stream.as_mut().unwrap().frames_played = 1000;
+	assert!(p.skip(Who::new("Merlin l'Enchanteur", Some("u-merlin".into()))).is_some());
+	let e = p.finished.pop().unwrap();
+	assert_eq!((e.by.as_str(), e.by_uid.as_deref()), ("Arthur", Some("u-arthur")));
+	assert_eq!((e.skipped_by.as_deref(), e.skipped_uid.as_deref()), (Some("Merlin l'Enchanteur"), Some("u-merlin")));
+	let heard: Vec<(&str, u64)> = e.heard.iter().map(|(n, s)| (n.as_str(), *s)).collect();
+	assert_eq!(heard, [("Arthur", 20), ("Invité", 20), ("Merlin l'Enchanteur", 20)]);
+	let uids: Vec<(&str, &str)> = e.heard_uid.iter().map(|(n, u)| (n.as_str(), u.as_str())).collect();
+	assert_eq!(uids, [("Arthur", "u-arthur"), ("Merlin l'Enchanteur", "u-merlin")], "no identity for a guest without one");
+
+	// Two identities ending under the same nickname: added up, without guessing an identity.
+	playing(&mut p, "Arthur");
+	p.note_listeners(vec![Who::new("Perceval", Some("u1".into())), Who::new("Karadoc", Some("u2".into()))]);
+	p.stream.as_mut().unwrap().frames_played = 250;
+	p.note_listeners(vec![Who::new("Perceval", Some("u1".into())), Who::new("Perceval", Some("u2".into()))]);
+	p.stream.as_mut().unwrap().frames_played = 500;
+	p.end_current(EndReason::Finished);
+	let e = p.finished.pop().unwrap();
+	assert_eq!(e.heard.get("Perceval"), Some(&20));
+	assert_eq!(e.heard.len(), 1);
+	assert!(e.heard_uid.is_empty());
+	assert_eq!((e.by_uid, e.skipped_uid), (None, None));
+}
+
+#[tokio::test]
 async fn stop_and_dashboard_skip() {
 	let (tx, _rx) = mpsc::unbounded_channel();
 	let mut p = Player::new(AudioConfig::default(), ToolsConfig::default(), tx).unwrap();
@@ -531,7 +587,7 @@ async fn heard_is_bounded() {
 	let mut p = Player::new(AudioConfig::default(), ToolsConfig::default(), tx).unwrap();
 	playing(&mut p, "Arthur");
 	p.stream.as_mut().unwrap().frames_played = 100;
-	p.note_listeners((0..100).map(|i| format!("p{:03}", i)).collect());
+	p.note_listeners((0..100).map(|i| Who::from(format!("p{:03}", i))).collect());
 	p.stream.as_mut().unwrap().frames_played = 200;
 	p.note_listeners(vec!["p099".into(), "p000".into()]);
 	p.end_current(EndReason::Finished);

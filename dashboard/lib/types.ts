@@ -356,7 +356,15 @@ export interface Totals {
 
 /** Stats of one person over the period (excluding the dashboard). */
 export interface UserStats {
+  /** Opaque identifier of the person (never their TeamSpeak identity): stable across nickname
+   *  changes. */
+  id: string;
+  /** Latest nickname. */
   name: string;
+  /** Other nicknames recorded in the history, the most recent first (at most 4). */
+  aka: string[];
+  /** Tied to a TeamSpeak identity (false: a nickname only, from an older history). */
+  linked: boolean;
   /** Tracks requested and actually played (failures excluded). */
   requested: number;
   /** Seconds played from their requests. */
@@ -404,6 +412,18 @@ export interface StatsView {
   users: UserStats[];
   /** The users list was truncated to 200 people. */
   users_truncated: boolean;
+  /** Members merged by an administrator: only sent to those who may change settings. */
+  merges?: StatsMerge[];
+}
+
+/** "`from` counts as `into`" (display names). */
+export interface StatsMerge {
+  /** Identifier of the merged member, to undo the merge. */
+  id: string;
+  from: string;
+  into: string;
+  /** When (Unix seconds). */
+  t: number;
 }
 
 export interface Lyrics {

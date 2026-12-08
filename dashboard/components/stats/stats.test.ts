@@ -10,7 +10,7 @@ import { assertEnglish, walk } from '../../lib/i18n/testing.ts';
 import type { StatsView, UserStats } from '../../lib/types';
 import { buildSeries, compact, fmtListen, fmtPct, nb, partialLabel } from './compute.ts';
 import { dayAt, hourLabel, hourName, hourPhrase, hourRange, ordinal, premier, shownName, WEEKDAYS } from './locale.ts';
-import { awardHonors, dePrefix, metricDef, metrics } from './members.ts';
+import { awardHonors, dePrefix, honorsOf, metricDef, metrics, sortMembers } from './members.ts';
 import { messages as membersMessages } from './members.messages.ts';
 import { messages } from './messages.ts';
 import { sourceDef, sourceShares } from './sources.ts';
@@ -31,7 +31,10 @@ function view(over: Partial<StatsView> = {}): StatsView {
 
 function user(over: Partial<UserStats> = {}): UserStats {
   return {
+    id: '0000000000000001',
     name: 'Arthur',
+    aka: [],
+    linked: true,
     listened_secs: 3 * 3600 + 5 * 60,
     requested: 12,
     requested_secs: 2 * 3600,
@@ -148,6 +151,24 @@ test('members: measures and honorary titles in both languages', () => {
   }
 });
 
+test('members are told apart by their identifier, not their nickname', () => {
+  // An old nickname nobody could tie to an identity, next to the member who uses it today.
+  const old = user({ id: 'ffff000000000000', linked: false, listened_secs: 0, requested: 3, tracks_heard: 0, skips: 0, favorite: null });
+  const today = user({ id: '0000ffff00000000', listened_secs: 0, requested: 3, tracks_heard: 0, skips: 0, favorite: null });
+  const merlin = user({ id: 'aaaa000000000000', name: 'Merlin', listened_secs: 0, requested: 9, tracks_heard: 0, skips: 0 });
+  const sorted = sortMembers([old, merlin, today], 'requested');
+  assert.deepEqual(sorted.map((u) => u.id), [merlin.id, today.id, old.id], 'same numbers and name: by identifier');
+  assert.deepEqual(sortMembers([today, merlin, old], 'requested').map((u) => u.id), sorted.map((u) => u.id), 'stable');
+  const honors = awardHonors('en', [old, merlin, today]);
+  const dj = honors.find((h) => h.def.key === 'dj');
+  assert.equal(dj?.winner.id, merlin.id);
+  assert.deepEqual(honorsOf(honors, merlin.id).map((h) => h.key), honors.filter((h) => h.winner.id === merlin.id).map((h) => h.def.key));
+  assert.deepEqual(honorsOf(honors, old.id), [], 'the namesake does not inherit the titles of the other');
+  assert.equal(membersMessages.en.aka('Arthur, Merlin'), 'Other nicknames: Arthur, Merlin');
+  assert.equal(membersMessages.fr.mergeText('Arthur'), "Toutes les statistiques d’Arthur compteront pour le membre choisi. Tu pourras annuler.");
+  assert.equal(messages.fr.page.undoOf('Lancelot'), 'la fusion de Lancelot');
+});
+
 test('sources follow the language', () => {
   assert.equal(sourceDef('fr', 'inconnue').label, 'Autre');
   assert.equal(sourceDef('en', 'inconnue').label, 'Other');
@@ -189,6 +210,11 @@ test('English statistics texts contain no French', () => {
     ...[0, 6, 12, 23].map((h) => hourPhrase('en', h)),
     ...buildSeries('en', view()).buckets.flatMap((b) => [b.long, b.short, b.phrase]),
     ...metrics('en').map((m) => m.spoken(2)),
+    t.page.mergedRow('Arthur', 'Merlin'),
+    t.page.mergedOn('November 2, 2026'),
+    t.page.undoOf('Arthur'),
+    membersMessages.en.mergeTitle('Arthur'),
+    membersMessages.en.mergeText('Arthur'),
   ];
   for (const s of out) assertEnglish(s);
 });

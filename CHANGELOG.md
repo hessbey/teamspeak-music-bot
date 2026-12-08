@@ -7,6 +7,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Statistics now follow each person through nickname changes. Every play records the TeamSpeak
+  identity of the requester, the listeners and whoever skipped it, next to their nickname: a
+  member who changes nickname keeps their numbers, shows under their latest nickname, and their
+  card lists the others. Older plays, recorded with the nickname only, count for the person who
+  uses that nickname when the bot has only ever seen one identity with it. `!stats` counts the
+  same way. Playlist cards show the current nickname of the person who added them. See
+  [Statistics](docs/dashboard.md#statistics).
+
+### Added
+
+- Administrators can merge two members of the statistics (**Same person as…** on a member's
+  card), for nicknames the bot cannot tie to anyone by itself, and undo it from the **Merged
+  members** card. Same rights as resetting the statistics; nobody else sees these controls. The
+  merges are kept in `data/people.json`, and the nicknames the bot has seen in
+  `data/nicknames.json`.
+
 ## [1.10.0] - 2026-12-06
 
 ### Added

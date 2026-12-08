@@ -112,6 +112,15 @@ const en = {
   /** Relative time of the last visit. */
   minutesAgo: (n: number) => `${n}\u00a0min ago`,
   hoursAgo: (n: number) => `${n}\u00a0h ago`,
+  /** Nicknames used before ("Arthur, Merlin"). */
+  aka: (names: string) => `Other nicknames: ${names}`,
+  /** Member known by a nickname only (older history, no TeamSpeak identity). */
+  nicknameOnly: 'nickname only',
+  sameAs: 'Same person as…',
+  mergeTitle: (name: string) => `Merge ${name}`,
+  mergeText: (name: string) => `All of ${name}’s statistics will count for the member you choose. You can undo this.`,
+  mergeLabel: 'Same person as',
+  mergeSubmit: 'Merge',
 };
 
 export type MembersMessages = typeof en;
@@ -189,6 +198,13 @@ const fr: MembersMessages = {
   hintNarrow: 'Touche un membre pour ouvrir sa fiche.',
   minutesAgo: (n) => `il y a ${n}\u00a0min`,
   hoursAgo: (n) => `il y a ${n}\u00a0h`,
+  aka: (names) => `Autres pseudos : ${names}`,
+  nicknameOnly: 'pseudo seul',
+  sameAs: 'Même personne que…',
+  mergeTitle: (name) => `Fusionner ${name}`,
+  mergeText: (name) => `Toutes les statistiques ${dePrefix(name)}${name} compteront pour le membre choisi. Tu pourras annuler.`,
+  mergeLabel: 'Même personne que',
+  mergeSubmit: 'Fusionner',
 };
 
 export const messages: Catalog<MembersMessages> = { en, fr };

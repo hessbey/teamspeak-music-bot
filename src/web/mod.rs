@@ -103,6 +103,8 @@ struct AppState {
 	code_slots: tokio::sync::Semaphore,
 	library: Arc<crate::library::Library>,
 	history: Arc<crate::stats::History>,
+	/// Who is who in the statistics (merges, nicknames seen).
+	people: Arc<crate::people::People>,
 	/// One playlist import / resync at a time.
 	import_slots: tokio::sync::Semaphore,
 	/// Blind test engine (shared with the bot loop).
@@ -122,14 +124,26 @@ pub struct WebShared {
 	pub auth: Option<DashboardAuth>,
 	pub library: Arc<crate::library::Library>,
 	pub history: Arc<crate::stats::History>,
+	pub people: Arc<crate::people::People>,
 	pub login: Arc<Mutex<Login>>,
 	pub blind: Arc<Mutex<Engine>>,
 	pub blind_store: Arc<Store>,
 }
 
 pub async fn start(shared: WebShared) {
-	let WebShared { cfg: cfg_handle, http, snapshot, bot, auth, library, history, login: login_state, blind, blind_store } =
-		shared;
+	let WebShared {
+		cfg: cfg_handle,
+		http,
+		snapshot,
+		bot,
+		auth,
+		library,
+		history,
+		people,
+		login: login_state,
+		blind,
+		blind_store,
+	} = shared;
 	let Some(auth) = auth else { return };
 	let cfg = cfg_handle.read().unwrap().clone();
 	let d = &cfg.dashboard;
@@ -148,6 +162,7 @@ pub async fn start(shared: WebShared) {
 		bot,
 		library,
 		history,
+		people,
 		import_slots: tokio::sync::Semaphore::new(1),
 		blind,
 		blind_store,
@@ -207,6 +222,8 @@ fn router(state: St) -> Router {
 		.route("/api/playlists/{id}/play", post(playlist_play))
 		.route("/api/stats", get(stats_get))
 		.route("/api/stats/reset", post(stats_reset))
+		.route("/api/stats/merge", post(stats_merge))
+		.route("/api/stats/unmerge", post(stats_unmerge))
 		.route("/api/blindtest", get(blind_get))
 		.route("/api/blindtest/start", post(blind_start))
 		.route("/api/blindtest/join", post(blind_join))

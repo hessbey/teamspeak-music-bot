@@ -199,12 +199,13 @@ impl Bot {
 	pub(super) fn add_tracks(
 		&mut self,
 		res: Resolved,
-		requester: &str,
+		requester: impl Into<Who>,
 		notify: Option<Notify>,
 		playlist: Option<&str>,
 		front: bool,
 		l: Lang,
 	) -> Option<String> {
+		let requester: Who = requester.into();
 		let room = self.cfg.bot.max_queue.saturating_sub(self.player.len());
 		if room == 0 {
 			return Some(
@@ -227,7 +228,7 @@ impl Bot {
 		if tracks.len() == 1 && res.collection.is_none() {
 			if let Some(info) = tracks.pop() {
 				let title = escape(&info.title);
-				return match self.player.enqueue(info, requester, notify, playlist, front) {
+				return match self.player.enqueue(info, &requester, notify, playlist, front) {
 					Enqueued::Playing => None,
 					Enqueued::Queued(pos) => Some(tr!(l,
 						en: format!("[b]Added[/b] (position {}): {}", pos, title),
@@ -246,11 +247,11 @@ impl Bot {
 		// track would start first).
 		if front && !self.player.is_idle() {
 			for info in tracks.into_iter().rev() {
-				self.player.enqueue(info, requester, notify.clone(), playlist, true);
+				self.player.enqueue(info, &requester, notify.clone(), playlist, true);
 			}
 		} else {
 			for info in tracks {
-				self.player.enqueue(info, requester, notify.clone(), playlist, false);
+				self.player.enqueue(info, &requester, notify.clone(), playlist, false);
 			}
 		}
 		let tracks_word = l.plural(n as u64, "track", "tracks");
@@ -413,7 +414,7 @@ impl Bot {
 					return;
 				}
 				let notify = Some(Notify { clid: from.0, uid: from_uid.clone() });
-				self.cmd_play(reply, from_name, notify, &cleaned, false);
+				self.cmd_play(reply, Who::new(from_name, from_uid.clone()), notify, &cleaned, false);
 				return;
 			}
 			text
@@ -443,6 +444,8 @@ impl Bot {
 		}
 		// Client to notify privately if playback of a requested track fails.
 		let notify = Some(Notify { clid: from.0, uid: from_uid.clone() });
+		// Who the statistics record: the nickname, and the identity that outlives it.
+		let who = Who::new(from_name, from_uid.clone());
 		if is_cmd(HEAVY_CMDS, &cmd) {
 			let now = Instant::now();
 			if self.cooldowns.get(&from).is_some_and(|t| now.duration_since(*t) < HEAVY_COOLDOWN) {
@@ -469,7 +472,7 @@ impl Bot {
 						self.say(con, reply, &msg);
 					}
 				} else {
-					self.cmd_play(reply, from_name, notify, &args, false);
+					self.cmd_play(reply, who, notify, &args, false);
 				}
 			}
 			c if CMD_PLAYNEXT.contains(&c) => {
@@ -480,7 +483,7 @@ impl Bot {
 					);
 					self.say(con, reply, &msg);
 				} else {
-					self.cmd_play(reply, from_name, notify, &args, true);
+					self.cmd_play(reply, who, notify, &args, true);
 				}
 			}
 			c if CMD_SKIP.contains(&c) => {
@@ -496,7 +499,7 @@ impl Bot {
 					self.say(con, reply, msg);
 				} else {
 					self.player.drop_next(count - 1);
-					if let Some(t) = self.player.skip(from_name) {
+					if let Some(t) = self.player.skip(who) {
 						let title = escape(&t.info.title);
 						let msg = tr!(l, en: format!("⏭ Skipped: {}", title), fr: format!("⏭ Passé : {}", title));
 						self.say(con, reply, &msg);
@@ -662,7 +665,7 @@ impl Bot {
 						tracks.shuffle(&mut rand::rng());
 					}
 					let res = Resolved { tracks, collection: Some(p.name.clone()), truncated: false };
-					if let Some(msg) = self.add_tracks(res, from_name, notify, Some(&p.id), false, l) {
+					if let Some(msg) = self.add_tracks(res, who, notify, Some(&p.id), false, l) {
 						self.say(con, reply, &msg);
 					}
 				} else {
@@ -728,13 +731,14 @@ impl Bot {
 					self.say(con, reply, &text);
 				} else if !self.stats_busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
 					let history = self.history.clone();
+					let people = self.people.clone();
 					let tx = self.internal_tx.clone();
 					let cache = self.stats_cache.clone();
 					let busy = self.stats_busy.clone();
 					let prefix = prefix.to_string();
 					tokio::spawn(async move {
 						let text = tokio::task::spawn_blocking(move || {
-							let v = crate::stats::compute(&history.load(), crate::library::now(), 30);
+							let v = crate::stats::compute(&history.load(), &people.directory(), crate::library::now(), 30);
 							crate::stats::chat_summary(&v, &prefix, l)
 						})
 						.await
@@ -778,11 +782,11 @@ impl Bot {
 		}
 	}
 
-	fn cmd_play(&mut self, reply: ReplyTo, requester: &str, notify: Option<Notify>, input: &str, front: bool) {
+	fn cmd_play(&mut self, reply: ReplyTo, requester: Who, notify: Option<Notify>, input: &str, front: bool) {
 		if self.player.len() + self.pending >= self.cfg.bot.max_queue {
 			let _ = self.internal_tx.send(Internal::Resolved {
 				reply,
-				requester: requester.into(),
+				requester,
 				notify,
 				front,
 				result: Err(tr!(self.lang(), en: "the queue is full.", fr: "la file d'attente est pleine.").into()),
@@ -795,7 +799,6 @@ impl Bot {
 		let http = self.http.clone();
 		let tx = self.internal_tx.clone();
 		let input = input.to_string();
-		let requester = requester.to_string();
 		let l = self.lang();
 		tokio::spawn(async move {
 			let result = resolve::resolve_to_play(&input, &cfg, &http, l).await;

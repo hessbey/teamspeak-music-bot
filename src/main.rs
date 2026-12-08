@@ -17,6 +17,7 @@ mod library;
 mod login;
 mod lyrics;
 mod panel_config;
+mod people;
 mod player;
 mod reception;
 mod resolve;
@@ -139,6 +140,9 @@ async fn main() -> Result<()> {
 	let dashboard_auth = web::prepare_auth(&cfg, &mut layer, &settings_path);
 	let dashboard_hash = dashboard_auth.as_ref().map(web::DashboardAuth::hash_handle);
 	let bot = bot::Bot::new(base, layer, settings_path, cfg, identity, dashboard_hash)?;
+	// Nicknames seen on the server, for the statistics (even without the dashboard).
+	let people = bot.people();
+	tokio::spawn(people::watch(bot.snapshot_handle(), people.clone()));
 	tokio::spawn(web::start(web::WebShared {
 		cfg: bot.config_handle(),
 		http: bot.http(),
@@ -147,6 +151,7 @@ async fn main() -> Result<()> {
 		auth: dashboard_auth,
 		library: bot.library(),
 		history: bot.history(),
+		people: people.clone(),
 		login: bot.login_handle(),
 		blind: bot.blindtest(),
 		blind_store: bot.blind_store(),
@@ -160,7 +165,9 @@ async fn main() -> Result<()> {
 		std::process::exit(1);
 	});
 
-	bot.run().await
+	let end = bot.run().await;
+	people.save_if_dirty(std::time::Duration::ZERO);
+	end
 }
 
 /// Logs whether a password is configured, without ever printing it.

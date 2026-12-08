@@ -7,12 +7,17 @@ use std::path::Path;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-/// Appends one JSON line per entry to `path` (created if missing). If a previous write was
-/// interrupted, the new lines start on a line of their own. Only the last byte of the file is
-/// read back: the file grows without limit and callers include the loop that sends audio.
+/// Appends one JSON line per entry to `path` (created if missing, readable by its owner only: the
+/// lines hold TeamSpeak identities). If a previous write was interrupted, the new lines start on a
+/// line of their own. Only the last byte of the file is read back: the file grows without limit and
+/// callers include the loop that sends audio.
 pub fn append<'a, T: Serialize + 'a>(path: &Path, entries: impl IntoIterator<Item = &'a T>) -> std::io::Result<()> {
 	// In append mode, writes always go to the end of the file, whatever the read position.
-	let mut f = OpenOptions::new().create(true).read(true).append(true).open(path)?;
+	let mut open = OpenOptions::new();
+	open.create(true).read(true).append(true);
+	#[cfg(unix)]
+	std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+	let mut f = open.open(path)?;
 	let mut buf = Vec::new();
 	if f.metadata()?.len() > 0 {
 		let mut last = [0u8; 1];
