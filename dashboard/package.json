@@ -1,6 +1,6 @@
 {
   "name": "teamspeak-music-bot-dashboard",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "private": true,
   "description": "Web dashboard of teamspeak-music-bot, exported as static files and embedded into the bot binary",
   "license": "MIT",

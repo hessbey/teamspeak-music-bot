@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-08
+
 ### Changed
 
 - Statistics now follow each person through nickname changes. Every play records the TeamSpeak
@@ -151,7 +153,8 @@ First public release.
 - Docker image and Docker Compose file, systemd unit for installations without Docker, and an
   end-to-end test scenario against a TeamSpeak 6 server.
 
-[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.2...v1.10.0
 [1.9.2]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.0...v1.9.1
