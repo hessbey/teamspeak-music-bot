@@ -253,6 +253,9 @@ done
 docker info >/dev/null 2>&1 || die "the Docker daemon does not respond"
 mkdir -p "$DATA" "$W/www"
 echo "Working directory: $W"
+# A history left by an older version, readable by everyone: made private at start.
+: >"$DATA/history.jsonl"
+chmod 644 "$DATA/history.jsonl"
 
 say "Build"
 (cd "$ROOT" && cargo build --release --bin teamspeak-music-bot --example test_client) || die "build failed"
@@ -339,6 +342,7 @@ write_config ""
 start_bot
 echo "Bot: $BOT_NAME"
 [ "$BOT_NAME" = Barde-e2e ] || die "bot nickname \"$BOT_NAME\": another \"Barde-e2e\" client is connected"
+check "older history.jsonl made readable by its owner only" is "$(stat -c %a "$DATA/history.jsonl")" 600
 start_client
 # UID assigned by the server, as `!uid` gives it: a TeamSpeak 6 server does not use the UID
 # that --print-uid computes locally (TeamSpeak 3 formula).
@@ -931,11 +935,12 @@ check "merge from another site → 403" is "$STATUS" 403
 API_ORIGIN="$BASE" api POST /api/stats/merge "$MERGE" "$AJAR"
 check "merge by a member → 403" is "$STATUS/$(jqb .code)" "403/forbidden"
 API_ORIGIN="$BASE" api POST /api/stats/merge "$MERGE" "$JAR"
-check "merge by the admin → 200" is "$STATUS/$(jqb .message)" "200/« Ancien » compte maintenant comme « Testeur2 »."
+check "merge by the admin → 200" is "$STATUS/$(jqb .message)" "200/« Ancien » et « Testeur2 » ne font plus qu'un, sous le nom « Testeur2 »."
 api GET "/api/stats?days=3650" "" "$JAR"
 check "... one member fewer, Ancien counted for Testeur2" \
 	is "$(jqb '.users | length')/$(jqb '[.users[] | select(.name == "Testeur2")][0].aka | index("Ancien") != null')" "$((N_USERS - 1))/true"
-check "... listed: Ancien → Testeur2" is "$(jqb '.merges[0] | "\(.from)/\(.into)"')" "Ancien/Testeur2"
+check "... listed: Ancien (nickname only) and Testeur2, shown as Testeur2" \
+	is "$(jqb '.merges[0] | "\(.from)/\(.from_linked)/\(.into)/\(.into_linked)/\(.shown)"')" "Ancien/false/Testeur2/true/Testeur2"
 MERGE_ID="$(jqb '.merges[0].id')"
 check "people.json readable by its owner only" is "$(stat -c %a "$DATA/people.json")" 600
 API_ORIGIN="$BASE" api POST /api/stats/unmerge "{\"id\":\"$MERGE_ID\"}" "$AJAR"

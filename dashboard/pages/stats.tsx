@@ -391,23 +391,30 @@ export default function StatsPage() {
                 </h2>
                 <p className={styles.cardSub}>{tp.mergedSub}</p>
                 <ul className={styles.merged}>
-                  {view.merges.map((m) => (
-                    <li key={m.id} className={styles.mergedRow}>
-                      <span className={styles.mergedText}>
-                        {tp.mergedRow(shownName(lang, m.from), shownName(lang, m.into))}
-                        <span className={styles.mergedDate}>{tp.mergedOn(fmtDate(lang, m.t))}</span>
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--small"
-                        onClick={() => unmerge(m.id)}
-                        aria-disabled={!!undoing}
-                      >
-                        {undoing === m.id ? tp.undoing : tp.undo}
-                        <span className="visually-hidden"> {tp.undoOf(shownName(lang, m.from))}</span>
-                      </button>
-                    </li>
-                  ))}
+                  {view.merges.map((m) => {
+                    // A nickname only is marked: the same name can be both a person and their older plays.
+                    const name = (n: string, linked: boolean) => (linked ? shownName(lang, n) : tp.bare(shownName(lang, n)));
+                    const [from, into] = [name(m.from, m.from_linked), name(m.into, m.into_linked)];
+                    return (
+                      <li key={m.id} className={styles.mergedRow}>
+                        <span className={styles.mergedText}>
+                          {tp.mergedRow(from, into)}
+                          <span className={styles.mergedDate}>
+                            {tp.mergedShown(shownName(lang, m.shown))} · {tp.mergedOn(fmtDate(lang, m.t))}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--small"
+                          onClick={() => unmerge(m.id)}
+                          aria-disabled={!!undoing}
+                        >
+                          {undoing === m.id ? tp.undoing : tp.undo}
+                          <span className="visually-hidden"> {tp.undoOf(from, into)}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
             )}

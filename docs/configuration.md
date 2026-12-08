@@ -36,10 +36,10 @@ The `data/` folder holds the whole state of the bot. Keep it when updating.
 | `settings.json` | Settings saved from the dashboard (may contain the server and Spotify passwords; created readable by its owner only) |
 | `identity.json` | The bot's TeamSpeak identity (keeps its UID, and therefore its groups and permissions) |
 | `library.json` | Imported playlists (an unreadable file is copied to `library.json.bak`) |
-| `history.jsonl` | Listening history, source of the statistics, with the nickname and TeamSpeak identity of each requester and listener (copied to `history.jsonl.bak` on reset; created readable by its owner only) |
+| `history.jsonl` | Listening history, source of the statistics, with the nickname and TeamSpeak identity of each requester and listener (copied to `history.jsonl.bak` on reset; readable by its owner only, older files included) |
 | `people.json` | Members merged in the statistics, and the secret behind the member identifiers the dashboard uses (readable by its owner only) |
-| `nicknames.json` | Nicknames the bot has seen on the server, with their TeamSpeak identity, so that older statistics follow nickname changes (at most 10,000; readable by its owner only) |
-| `blindtest.jsonl` | Blind test games, source of the hall of fame (copied to `blindtest.jsonl.bak` on reset) |
+| `nicknames.json` | Nicknames of every client the bot has seen on the server, with their TeamSpeak identity and when they were last seen, so that older statistics follow nickname changes (at most 10,000; cleared when the statistics are reset; readable by its owner only) |
+| `blindtest.jsonl` | Blind test games, source of the hall of fame (copied to `blindtest.jsonl.bak` on reset; readable by its owner only) |
 | `tmp/` | Temporary files (blind test excerpts, stream information of the tracks about to play), emptied on startup |
 | `dashboard-initial-password.txt` | Initial password, deleted as soon as it is changed |
 

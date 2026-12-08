@@ -116,10 +116,14 @@ const en = {
   aka: (names: string) => `Other nicknames: ${names}`,
   /** Member known by a nickname only (older history, no TeamSpeak identity). */
   nicknameOnly: 'nickname only',
+  /** On the card of such a member (administrators only). */
+  nicknameOnlyHint: 'Nickname only: older plays, with no TeamSpeak identity',
   sameAs: 'Same person as…',
   mergeTitle: (name: string) => `Merge ${name}`,
-  mergeText: (name: string) => `All of ${name}’s statistics will count for the member you choose. You can undo this.`,
+  mergeText: (name: string) =>
+    `${name} and the member you choose will count as one, under the more recent nickname of the two. You can undo this.`,
   mergeLabel: 'Same person as',
+  mergePlaceholder: 'Choose a member…',
   mergeSubmit: 'Merge',
 };
 
@@ -200,10 +204,13 @@ const fr: MembersMessages = {
   hoursAgo: (n) => `il y a ${n}\u00a0h`,
   aka: (names) => `Autres pseudos : ${names}`,
   nicknameOnly: 'pseudo seul',
+  nicknameOnlyHint: 'Pseudo seul : anciennes écoutes, sans identité TeamSpeak',
   sameAs: 'Même personne que…',
   mergeTitle: (name) => `Fusionner ${name}`,
-  mergeText: (name) => `Toutes les statistiques ${dePrefix(name)}${name} compteront pour le membre choisi. Tu pourras annuler.`,
+  mergeText: (name) =>
+    `${name} et le membre choisi compteront comme un seul, sous le plus récent de leurs pseudos. Tu pourras les séparer plus tard.`,
   mergeLabel: 'Même personne que',
+  mergePlaceholder: 'Choisis un membre…',
   mergeSubmit: 'Fusionner',
 };
 

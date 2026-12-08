@@ -420,8 +420,15 @@ export interface StatsView {
 export interface StatsMerge {
   /** Identifier of the merged member, to undo the merge. */
   id: string;
+  /** Name of the merged member. */
   from: string;
+  /** `from` is a TeamSpeak identity (false: a nickname only). */
+  from_linked: boolean;
+  /** Name of the member the administrator chose. */
   into: string;
+  into_linked: boolean;
+  /** Name the merged member is shown under (the latest nickname of the two). */
+  shown: string;
   /** When (Unix seconds). */
   t: number;
 }

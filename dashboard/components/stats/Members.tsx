@@ -142,6 +142,7 @@ function Fiche({ user, view, rank, count, metric, honors, hasListening, id, head
           </h3>
           <p className={ms.ficheRank}>{nb(t.rankLine(ordinal(lang, rank), count, m.label.toLowerCase()))}</p>
           {user.aka.length > 0 && <p className={ms.ficheAka}>{t.aka(user.aka.map((n) => shownName(lang, n)).join(', '))}</p>}
+          {onMerge && !user.linked && <p className={ms.ficheAka}>{t.nicknameOnlyHint}</p>}
         </div>
       </header>
       {won.length > 0 && (
@@ -258,7 +259,6 @@ function Fiche({ user, view, rank, count, metric, honors, hasListening, id, head
       </dl>
       {onMerge && (
         <div className={ms.ficheAdmin}>
-          {!user.linked && <span className="px-chip">{t.nicknameOnly}</span>}
           <button type="button" className="btn btn--ghost btn--small" onClick={() => onMerge(user)}>
             <span className="px-icon px-icon--utilisateur px-icon--s" aria-hidden="true" />
             {t.sameAs}
@@ -465,7 +465,10 @@ function Members({ view, animated, range, onMerge }: Props) {
           {sorted.map((u, i) => (
             <tr key={u.id}>
               <td className={styles.num}>{i + 1}</td>
-              <th scope="row">{shownName(lang, u.name)}</th>
+              <th scope="row">
+                {shownName(lang, u.name)}
+                {onMerge && !u.linked && <span className={ms.bare}> ({t.nicknameOnly})</span>}
+              </th>
               {allMetrics.map((m) => (
                 <td key={m.key} className={styles.num}>
                   {(m.key === 'listened_secs' || m.key === 'tracks_heard') && !hasListening ? '—' : m.fmt(u[m.key])}
@@ -591,7 +594,11 @@ function Members({ view, animated, range, onMerge }: Props) {
                         </span>
                         <Crest name={u.name} />
                         <span className={ms.rowMain}>
-                          <span className={ms.rowName}>{shownName(lang, u.name)}</span>
+                          <span className={ms.rowName}>
+                            {shownName(lang, u.name)}
+                            {/* Administrators tell a person from the older plays of the same nickname. */}
+                            {onMerge && !u.linked && <span className={ms.bare}> ({t.nicknameOnly})</span>}
+                          </span>
                           <span className={styles.bar} aria-hidden="true">
                             {value > 0 && (
                               <span
@@ -649,6 +656,7 @@ function Members({ view, animated, range, onMerge }: Props) {
           message={merging ? <p>{t.mergeText(shownName(lang, merging.name))}</p> : undefined}
           label={t.mergeLabel}
           options={mergeOptions}
+          placeholder={t.mergePlaceholder}
           submitLabel={t.mergeSubmit}
           onSubmit={merge}
           onClose={() => setMerging(null)}

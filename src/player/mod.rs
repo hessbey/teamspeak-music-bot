@@ -65,7 +65,8 @@ fn heard_key(w: &Who) -> String {
 
 /// Listening of a track for the history: seconds per nickname, and the identity behind each one.
 /// Two identities ending the track under the same nickname (only through a nickname change during
-/// the track) are added up, without an identity rather than a guessed one.
+/// the track) are added up, without an identity: the statistics then count that line like one
+/// written before identities were recorded (for the nickname's only known identity, if any).
 fn heard_by_name(heard: HashMap<String, (String, u64)>) -> (BTreeMap<String, u64>, BTreeMap<String, String>) {
 	let mut secs: BTreeMap<String, u64> = BTreeMap::new();
 	let mut uids: BTreeMap<String, Option<String>> = BTreeMap::new();
@@ -668,8 +669,13 @@ impl Player {
 		if delta == 0 || self.current.is_none() {
 			return;
 		}
+		// The same identity connected twice (a computer and a phone) is credited once.
+		let mut credited = std::collections::HashSet::new();
 		for w in people {
 			let key = heard_key(w);
+			if !credited.insert(key.clone()) {
+				continue;
+			}
 			if let Some((name, v)) = self.heard.get_mut(&key) {
 				*v += delta;
 				if *name != w.name {

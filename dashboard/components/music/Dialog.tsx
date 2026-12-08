@@ -204,6 +204,7 @@ export function SelectDialog({
   label,
   options,
   submitLabel,
+  placeholder,
   onSubmit,
   onClose,
 }: BaseProps & {
@@ -211,6 +212,8 @@ export function SelectDialog({
   label: string;
   /** Choices, in display order. */
   options: { value: string; label: string }[];
+  /** First line, chosen at opening: nothing is selected (nor can be submitted) until a real choice. */
+  placeholder?: string;
   submitLabel: string;
   /** Returns true if the operation succeeded (the dialog then closes). */
   onSubmit: (value: string) => Promise<boolean>;
@@ -219,7 +222,7 @@ export function SelectDialog({
   const id = useId();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
-  const first = options[0]?.value ?? '';
+  const first = placeholder === undefined ? (options[0]?.value ?? '') : '';
 
   useEffect(() => {
     if (open) {
@@ -257,6 +260,11 @@ export function SelectDialog({
         <label className="field">
           <span>{label}</span>
           <select className="select" value={value} onChange={(e) => setValue(e.target.value)} disabled={busy} autoFocus>
+            {placeholder !== undefined && (
+              <option value="" disabled>
+                {placeholder}
+              </option>
+            )}
             {options.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}

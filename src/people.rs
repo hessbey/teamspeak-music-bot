@@ -157,6 +157,9 @@ pub enum MergeError {
 struct Inner {
 	file: PeopleFile,
 	seen: Sightings,
+	/// The files could be read at start: they may be written (otherwise they are left untouched).
+	people_writable: bool,
+	names_writable: bool,
 	/// Sightings changed since the last write.
 	dirty: bool,
 	last_save: Option<Instant>,
@@ -168,11 +171,12 @@ pub struct People {
 	inner: Mutex<Inner>,
 }
 
-/// Reads a JSON data file. A damaged one is renamed `.bak` (and reported): the bot starts with an
-/// empty one rather than not at all.
-fn load_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
+/// Reads a JSON data file (missing: empty). A damaged one is renamed `.bak` (and reported): the bot
+/// starts with an empty one rather than not at all. `None`: the file exists but cannot be read
+/// (permissions, I/O error); it must then not be overwritten.
+fn load_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Option<T> {
 	match std::fs::read(path) {
-		Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+		Ok(bytes) => Some(serde_json::from_slice(&bytes).unwrap_or_else(|e| {
 			let bak = path.with_extension("json.bak");
 			let kept = std::fs::rename(path, &bak).is_ok();
 			tracing::error!(
@@ -182,8 +186,12 @@ fn load_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
 				if kept { format!(" (copy kept: {})", bak.display()) } else { String::new() }
 			);
 			T::default()
-		}),
-		Err(_) => T::default(),
+		})),
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(T::default()),
+		Err(e) => {
+			tracing::error!("Could not read {} ({}): it is left as it is and not saved until the next start", path.display(), e);
+			None
+		}
 	}
 }
 
@@ -274,16 +282,21 @@ impl People {
 	pub fn load(data_dir: &Path) -> Self {
 		let people_path = data_dir.join("people.json");
 		let names_path = data_dir.join("nicknames.json");
-		let mut file: PeopleFile = load_json(&people_path);
-		let seen: Sightings = load_json(&names_path);
+		let file: Option<PeopleFile> = load_json(&people_path);
+		let seen: Option<Sightings> = load_json(&names_path);
+		let (people_writable, names_writable) = (file.is_some(), seen.is_some());
+		let (mut file, seen) = (file.unwrap_or_default(), seen.unwrap_or_default());
 		if file.key.len() != 64 {
 			file.key = crate::auth::random_token();
 			file.v = 1;
-			if let Err(e) = save_json(&people_path, &file) {
-				tracing::warn!("Could not save {}: {}", people_path.display(), e);
+			if people_writable {
+				if let Err(e) = save_json(&people_path, &file) {
+					tracing::warn!("Could not save {}: {}", people_path.display(), e);
+				}
 			}
 		}
-		Self { people_path, names_path, inner: Mutex::new(Inner { file, seen, dirty: false, last_save: None }) }
+		let inner = Inner { file, seen, people_writable, names_writable, dirty: false, last_save: None };
+		Self { people_path, names_path, inner: Mutex::new(inner) }
 	}
 
 	/// Notes the clients present on the server (`(uid, nickname)`). Returns whether something new
@@ -322,6 +335,9 @@ impl People {
 	/// `from` now counts as `into` (both as shown in the statistics). Saved right away.
 	pub fn add_merge(&self, from: PersonKey, into: PersonKey, by: &str, now: u64) -> Result<(), MergeError> {
 		let mut g = self.inner.lock();
+		if !g.people_writable {
+			return Err(MergeError::Save("people.json could not be read at start".into()));
+		}
 		let merges = &g.file.merges;
 		if from == into {
 			return Err(MergeError::Same);
@@ -349,6 +365,9 @@ impl People {
 	pub fn remove_merge(&self, matches: impl Fn(&PersonKey) -> bool) -> Result<Merge, MergeError> {
 		let mut g = self.inner.lock();
 		let Some(i) = g.file.merges.iter().position(|m| matches(&m.from)) else { return Err(MergeError::Unknown) };
+		if !g.people_writable {
+			return Err(MergeError::Save("people.json could not be read at start".into()));
+		}
 		let removed = g.file.merges.remove(i);
 		if let Err(e) = save_json(&self.people_path, &g.file) {
 			g.file.merges.insert(i, removed);
@@ -358,10 +377,21 @@ impl People {
 		Ok(removed)
 	}
 
+	/// Forgets the nicknames seen on the server (statistics reset): written right away.
+	pub fn forget_sightings(&self) {
+		{
+			let mut g = self.inner.lock();
+			g.seen.names.clear();
+			g.seen.uids.clear();
+			g.dirty = true;
+		}
+		self.save_if_dirty(Duration::ZERO);
+	}
+
 	/// Writes `nicknames.json` if it changed, at most once every `min_interval`.
 	pub fn save_if_dirty(&self, min_interval: Duration) {
 		let mut g = self.inner.lock();
-		if !g.dirty || g.last_save.is_some_and(|t| t.elapsed() < min_interval) {
+		if !g.dirty || !g.names_writable || g.last_save.is_some_and(|t| t.elapsed() < min_interval) {
 			return;
 		}
 		g.dirty = false;
@@ -467,6 +497,11 @@ mod tests {
 		// ... but on demand (shutdown).
 		p.save_if_dirty(Duration::ZERO);
 		assert_eq!(People::load(&d).current_name("u3").as_deref(), Some("Perceval"));
+		// A statistics reset forgets the sightings, not the merges.
+		p.forget_sightings();
+		let after = People::load(&d).directory();
+		assert!(after.names.is_empty() && after.uids.is_empty());
+		assert_eq!(after.merge_list.len(), 1);
 		#[cfg(unix)]
 		{
 			use std::os::unix::fs::PermissionsExt;
@@ -488,6 +523,46 @@ mod tests {
 		assert_eq!(std::fs::read_to_string(d.join("people.json.bak")).unwrap(), "{ cassé");
 		assert_eq!(std::fs::read_to_string(d.join("nicknames.json.bak")).unwrap(), r#"{"names":3}"#);
 		assert!(p.directory().names.is_empty());
+		let _ = std::fs::remove_dir_all(&d);
+	}
+
+	/// A file that exists but cannot be read (left to another user, I/O error) is never replaced:
+	/// the merges and the member identifiers survive.
+	#[cfg(unix)]
+	#[test]
+	fn unreadable_file_left_alone() {
+		use std::os::unix::fs::PermissionsExt;
+		let d = dir();
+		// A directory in place of the file reads as an error other than "not found", even as root.
+		std::fs::create_dir(d.join("people.json")).unwrap();
+		std::fs::create_dir(d.join("nicknames.json")).unwrap();
+		let p = People::load(&d);
+		assert_eq!(p.directory().key.len(), 64, "a key for this run only");
+		assert!(d.join("people.json").is_dir() && !d.join("people.json.bak").exists());
+		let (a, b) = (PersonKey::Uid("a".into()), PersonKey::Uid("b".into()));
+		assert!(matches!(p.add_merge(a, b, "x", 1), Err(MergeError::Save(_))), "refused rather than lost at the next start");
+		assert!(p.observe([("u1", "Arthur")], 100));
+		p.save_if_dirty(Duration::ZERO);
+		assert!(d.join("nicknames.json").is_dir());
+		assert!(!d.join("nicknames.json.tmp").exists() && !d.join("people.json.tmp").exists());
+		// A file readable again later is used as it is.
+		std::fs::remove_dir(d.join("people.json")).unwrap();
+		let first = People::load(&d);
+		let key = first.directory().key.clone();
+		first.add_merge(PersonKey::Name("v".into()), PersonKey::Uid("u".into()), "x", 1).unwrap();
+		let f = d.join("people.json");
+		std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
+		if std::fs::read(&f).is_err() {
+			// Not root: the file is unreadable, and stays untouched.
+			let p = People::load(&d);
+			assert_ne!(p.directory().key, key);
+			std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+		} else {
+			std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+		}
+		let again = People::load(&d).directory();
+		assert_eq!(again.key, key);
+		assert_eq!(again.merge_list.len(), 1);
 		let _ = std::fs::remove_dir_all(&d);
 	}
 

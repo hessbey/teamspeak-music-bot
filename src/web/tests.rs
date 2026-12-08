@@ -296,8 +296,10 @@ async fn english_answers() {
 	let tok = "f".repeat(64);
 	open(&st, &tok, SessionKind::Password);
 	let en = headers(&[("cookie", &format!("{}={}", COOKIE, tok)), ("accept-language", "en-US,en;q=0.9")]);
+	st.people.observe([("u-seen", "Passant")], 1);
 	let res = stats_reset(State(st.clone()), en.clone()).await;
 	assert_eq!(body_json(res).await["message"], "Statistics reset (a copy of the old history is kept).");
+	assert!(st.people.current_name("u-seen").is_none(), "the nicknames seen go with the history");
 	let res = stats_reset(State(st.clone()), cookie(&tok)).await;
 	assert_eq!(body_json(res).await["message"], "Statistiques remises à zéro (une copie de l'ancien historique est gardée).");
 	let missing = || axum::extract::Path("ffffffffffff".to_string());
@@ -1574,7 +1576,10 @@ async fn stats_merge_routes() {
 		(StatusCode::NOT_FOUND, Some("Ce membre n'est plus dans les statistiques : recharge la page."))
 	);
 	let (code, v) = merge(&pw, &old, &arthur_id).await;
-	assert_eq!((code, v["message"].as_str()), (StatusCode::OK, Some("« Vieux » compte maintenant comme « Arthur ».")));
+	assert_eq!(
+		(code, v["message"].as_str()),
+		(StatusCode::OK, Some("« Vieux » et « Arthur » ne font plus qu'un, sous le nom « Arthur »."))
+	);
 	let v = stats(&pw).await;
 	let users = v["users"].as_array().unwrap();
 	assert_eq!(users.len(), 1);
@@ -1582,6 +1587,8 @@ async fn stats_merge_routes() {
 	assert_eq!(users[0]["aka"], serde_json::json!(["Vieux"]));
 	let merges = v["merges"].as_array().unwrap();
 	assert_eq!((merges[0]["from"].clone(), merges[0]["into"].clone()), ("Vieux".into(), "Arthur".into()));
+	assert_eq!((merges[0]["from_linked"].clone(), merges[0]["into_linked"].clone()), (false.into(), true.into()));
+	assert_eq!(merges[0]["shown"], "Arthur");
 	assert_eq!(merges[0]["id"], old.as_str(), "undone by the identifier of the merged member");
 	// Merged already: no longer a member of its own.
 	assert_eq!(merge(&pw, &old, &arthur_id).await.0, StatusCode::NOT_FOUND);

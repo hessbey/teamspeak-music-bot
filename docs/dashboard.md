@@ -143,19 +143,26 @@ Administrators**.
 - The **Statistics** page shows the most played tracks, activity by day and hour, and a member
   leaderboard: who listens the longest, who adds the most music, who skips the most.
 - Statistics can be reset from **Settings › Danger zone**; a copy is kept as
-  `history.jsonl.bak`. Merged members and the nicknames the bot has seen are kept.
+  `history.jsonl.bak`. Merged members are kept; the nicknames the bot has seen on the server are
+  forgotten.
 - Statistics follow each person, not their nickname: every play records the TeamSpeak identity of
   whoever requested it, listened to it or skipped it, along with their nickname at the time. A
   member keeps their numbers when they change nickname, and shows under their latest one; their
-  card lists the others ("Other nicknames"). The **Recent plays** log keeps the nicknames of the
+  card lists their other nicknames. The **Recent plays** log keeps the nicknames of the
   time.
 - Plays recorded by older versions only have a nickname. They count for the person who uses
   that nickname when the bot has only ever seen one identity with it (in the history or on the
-  server); a nickname seen with two identities is never linked.
+  server); a nickname seen with two identities is never linked. The same goes for a track at the
+  end of which two identities had the same nickname. This is a best guess: someone who takes a
+  nickname nobody else uses on the server gets its older plays, and a nickname used by a second
+  identity, even on purpose, unlinks them. An administrator's merge always wins.
 - Otherwise, an administrator can tie two members together: **Same person as…** on a member's
-  card, then the member they are. All of the first member's numbers then count for the second.
-  The **Merged members** card lists the merges, each with **Undo**. Members and administrators
-  without the settings right do not see these controls.
+  card, then the member they are. Both then count as one member, shown under the more recent
+  nickname of the two. The **Merged members** card lists the merges, each with **Undo**. A
+  nickname named in a merge is never linked automatically afterwards, whoever uses it later.
+  Administrators see "(nickname only)" next to members without a TeamSpeak identity, the older
+  plays of a nickname. Members and administrators without the settings right do not see these
+  controls.
 - The blind test hall of fame is described in [Blind test](blind-test.md#scoring-and-hall-of-fame).
 
 ## Listening time

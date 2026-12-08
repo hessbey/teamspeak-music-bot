@@ -165,8 +165,14 @@ test('members are told apart by their identifier, not their nickname', () => {
   assert.deepEqual(honorsOf(honors, merlin.id).map((h) => h.key), honors.filter((h) => h.winner.id === merlin.id).map((h) => h.def.key));
   assert.deepEqual(honorsOf(honors, old.id), [], 'the namesake does not inherit the titles of the other');
   assert.equal(membersMessages.en.aka('Arthur, Merlin'), 'Other nicknames: Arthur, Merlin');
-  assert.equal(membersMessages.fr.mergeText('Arthur'), "Toutes les statistiques d’Arthur compteront pour le membre choisi. Tu pourras annuler.");
-  assert.equal(messages.fr.page.undoOf('Lancelot'), 'la fusion de Lancelot');
+  assert.equal(
+    membersMessages.fr.mergeText('Arthur'),
+    'Arthur et le membre choisi compteront comme un seul, sous le plus récent de leurs pseudos. Tu pourras les séparer plus tard.',
+  );
+  // « Séparer Testeur de Sire Testeur », « Séparer Merlin d’Arthur ».
+  assert.equal(messages.fr.page.undoOf('Testeur', 'Sire Testeur'), 'Testeur de Sire Testeur');
+  assert.equal(messages.fr.page.undoOf('Merlin', 'Arthur'), 'Merlin d’Arthur');
+  assert.equal(messages.fr.page.mergedRow(messages.fr.page.bare('Testeur'), 'Testeur'), 'Testeur (pseudo seul) et Testeur : même personne');
 });
 
 test('sources follow the language', () => {
@@ -210,9 +216,12 @@ test('English statistics texts contain no French', () => {
     ...[0, 6, 12, 23].map((h) => hourPhrase('en', h)),
     ...buildSeries('en', view()).buckets.flatMap((b) => [b.long, b.short, b.phrase]),
     ...metrics('en').map((m) => m.spoken(2)),
-    t.page.mergedRow('Arthur', 'Merlin'),
+    t.page.mergedRow('Arthur', t.page.bare('Merlin')),
+    t.page.mergedShown('Arthur'),
     t.page.mergedOn('November 2, 2026'),
-    t.page.undoOf('Arthur'),
+    t.page.undoOf('Arthur', 'Merlin'),
+    membersMessages.en.nicknameOnlyHint,
+    membersMessages.en.mergePlaceholder,
     membersMessages.en.mergeTitle('Arthur'),
     membersMessages.en.mergeText('Arthur'),
   ];

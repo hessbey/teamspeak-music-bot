@@ -120,6 +120,7 @@ pub struct Store {
 impl Store {
 	/// Opens the file and keeps the tracks of the last 2 games in memory.
 	pub fn open(path: PathBuf) -> Self {
+		crate::jsonl::make_private(&path);
 		let store = Self { path, recent: Mutex::new(VecDeque::new()), write: Mutex::new(()) };
 		let records = store.load();
 		let mut recent = VecDeque::new();

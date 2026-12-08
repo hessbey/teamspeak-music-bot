@@ -1070,3 +1070,21 @@ async fn disliked_track_refused_during_blind_test() {
 	assert_eq!((stash.current.as_ref().map(|t| t.id), stash.queue.len()), (Some(1), 1));
 	assert!(p.finished.is_empty());
 }
+
+/// One identity connected twice (a computer and a phone, two nicknames) is credited once.
+#[tokio::test]
+async fn same_identity_connected_twice() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	let both = || vec![Who::new("Bob", Some("u-bob".into())), Who::new("Bob_phone", Some("u-bob".into())), "Invité".into()];
+	p.note_listeners(both());
+	p.stream.as_mut().unwrap().frames_played = 500;
+	p.note_listeners(both());
+	p.stream.as_mut().unwrap().frames_played = 1000;
+	p.end_current(EndReason::Finished);
+	let e = p.finished.pop().unwrap();
+	assert_eq!(e.secs, 20);
+	assert_eq!(e.heard.values().sum::<u64>(), 40, "20 s for Bob, 20 s for the guest: {:?}", e.heard);
+	assert_eq!(e.heard.get("Invité"), Some(&20));
+	assert_eq!(e.heard_uid.values().filter(|u| *u == "u-bob").count(), 1);
+}

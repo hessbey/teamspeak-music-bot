@@ -1,7 +1,7 @@
 //! Listening statistics routes.
 
 use super::*;
-use crate::people::MergeError;
+use crate::people::{MergeError, PersonKey};
 
 #[derive(Deserialize)]
 pub(super) struct StatsQuery {
@@ -34,10 +34,15 @@ pub(super) async fn stats_reset(State(st): State<St>, headers: HeaderMap) -> Res
 		Err(e) => return web_err(e),
 	};
 	match st.history.reset() {
-		Ok(()) => json_ok(tr!(l,
+		Ok(()) => {
+			// The nicknames seen on the server only serve the history: forgotten with it.
+			let people = st.people.clone();
+			let _ = tokio::task::spawn_blocking(move || people.forget_sightings()).await;
+			json_ok(tr!(l,
 			en: "Statistics reset (a copy of the old history is kept).",
 			fr: "Statistiques remises à zéro (une copie de l'ancien historique est gardée).",
-		)),
+			))
+		}
 		Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, e),
 	}
 }
@@ -115,16 +120,32 @@ pub(super) async fn stats_merge(State(st): State<St>, headers: HeaderMap, JsonBo
 		let dir = people.directory();
 		let found = crate::stats::find_people(&entries, &dir, &[&body.from, &body.into]);
 		let [Some(from), Some(into)] = <[_; 2]>::try_from(found).ok()? else { return Some(Err(MergeError::Unknown)) };
-		Some(people.add_merge(from.0, into.0, &admin, crate::library::now()).map(|()| (from.1, into.1)))
+		// The same nickname on both sides: the one without an identity is marked in the message.
+		let same = from.1 == into.1;
+		let from_name = (from.1, same && matches!(from.0, PersonKey::Name(_)));
+		let into_name = (into.1, same && matches!(into.0, PersonKey::Name(_)));
+		let into_key = into.0.clone();
+		Some(people.add_merge(from.0, into.0, &admin, crate::library::now()).map(|()| {
+			// The name the merged member now shows under: the latest nickname of the two.
+			(from_name, into_name, crate::stats::shown_name(&entries, &people.directory(), &into_key))
+		}))
 	})
 	.await;
 	match done {
-		Ok(Some(Ok((from, into)))) => {
+		Ok(Some(Ok(((from, from_bare), (into, into_bare), shown)))) => {
 			tracing::info!("Statistics: \"{}\" merged into \"{}\" by \"{}\"", from, into, me.name);
-			let (from, into) = (crate::i18n::shown_name(&from, l), crate::i18n::shown_name(&into, l));
+			let name = |n: &str, bare: bool| {
+				let n = crate::i18n::shown_name(n, l);
+				if bare {
+					tr!(l, en: format!("{} (nickname only)", n), fr: format!("{} (pseudo seul)", n))
+				} else {
+					n.to_string()
+				}
+			};
+			let (from, into, shown) = (name(&from, from_bare), name(&into, into_bare), name(&shown, false));
 			json_ok(tr!(l,
-				en: format!("\"{}\" now counts as \"{}\".", from, into),
-				fr: format!("« {} » compte maintenant comme « {} ».", from, into),
+				en: format!("\"{}\" and \"{}\" are now one member, shown as \"{}\".", from, into, shown),
+				fr: format!("« {} » et « {} » ne font plus qu'un, sous le nom « {} ».", from, into, shown),
 			))
 		}
 		Ok(Some(Err(e))) => merge_refused(e, l),
