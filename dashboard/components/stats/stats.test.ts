@@ -10,7 +10,7 @@ import { assertEnglish, walk } from '../../lib/i18n/testing.ts';
 import type { StatsView, UserStats } from '../../lib/types';
 import { buildSeries, compact, fmtListen, fmtPct, nb, partialLabel } from './compute.ts';
 import { dayAt, hourLabel, hourName, hourPhrase, hourRange, ordinal, premier, shownName, WEEKDAYS } from './locale.ts';
-import { awardHonors, dePrefix, honorsOf, metricDef, metrics, sortMembers } from './members.ts';
+import { awardHonors, dePrefix, honorsOf, metricDef, metrics, nameMarker, sharedNames, sortMembers } from './members.ts';
 import { messages as membersMessages } from './members.messages.ts';
 import { messages } from './messages.ts';
 import { sourceDef, sourceShares } from './sources.ts';
@@ -175,6 +175,25 @@ test('members are told apart by their identifier, not their nickname', () => {
   assert.equal(messages.fr.page.mergedRow(messages.fr.page.bare('Testeur'), 'Testeur'), 'Testeur (pseudo seul) et Testeur : même personne');
 });
 
+test('members of the same name are told apart for everyone', () => {
+  const old = user({ id: 'ffff000000000000', linked: false });
+  const today = user({ id: '0000ffff00000000' });
+  const merlin = user({ id: 'aaaa000000000000', name: 'Merlin', linked: false });
+  const shared = sharedNames([old, today, merlin]);
+  assert.deepEqual([...shared], ['Arthur']);
+  // Everyone: the older plays of a nickname shared with a member.
+  assert.equal(nameMarker('en', old, shared, false), 'older plays');
+  assert.equal(nameMarker('fr', old, shared, false), 'anciennes écoutes');
+  assert.equal(nameMarker('en', today, shared, false), null, 'the member with an identity keeps a plain name');
+  assert.equal(nameMarker('en', merlin, shared, false), null, 'a name of its own needs no marker');
+  // Administrators: every nickname-only member, with the wording of the merge tool.
+  assert.equal(nameMarker('en', old, shared, true), 'nickname only');
+  assert.equal(nameMarker('fr', merlin, shared, true), 'pseudo seul');
+  assert.equal(nameMarker('en', today, shared, true), null);
+  assert.deepEqual([...sharedNames([today, user({ id: '1111000000000000' })])], ['Arthur'], 'two identities under one nickname');
+  assert.equal(sharedNames([merlin, today]).size, 0);
+});
+
 test('sources follow the language', () => {
   assert.equal(sourceDef('fr', 'inconnue').label, 'Autre');
   assert.equal(sourceDef('en', 'inconnue').label, 'Other');
@@ -221,6 +240,7 @@ test('English statistics texts contain no French', () => {
     t.page.mergedOn('November 2, 2026'),
     t.page.undoOf('Arthur', 'Merlin'),
     membersMessages.en.nicknameOnlyHint,
+    membersMessages.en.olderPlays,
     membersMessages.en.mergePlaceholder,
     membersMessages.en.mergeTitle('Arthur'),
     membersMessages.en.mergeText('Arthur'),

@@ -1612,7 +1612,22 @@ async fn stats_merge_routes() {
 		(StatusCode::NOT_FOUND, Some("This member is no longer in the statistics: reload the page."))
 	);
 	assert_eq!(stats(&pw).await["users"].as_array().unwrap().len(), 2);
-	assert!(crate::people::People::load(&dir).directory().merges.is_empty(), "saved");
+	assert!(crate::people::People::load(&dir).directory().merge_list.is_empty(), "saved");
+	// The identity into the nickname this time, then the statistics are reset: the merge is kept,
+	// named as it was made.
+	let (code, v) = merge(&pw, &arthur_id, &old).await;
+	assert_eq!(
+		(code, v["message"].as_str()),
+		(StatusCode::OK, Some("« Arthur » et « Vieux » ne font plus qu'un, sous le nom « Arthur »."))
+	);
+	assert_eq!(stats_reset(State(st.clone()), cookie(&pw)).await.status(), StatusCode::OK);
+	let v = stats(&pw).await;
+	assert_eq!(v["users"], serde_json::json!([]));
+	let m = &v["merges"][0];
+	assert_eq!((m["from"].as_str(), m["into"].as_str(), m["shown"].as_str()), (Some("Arthur"), Some("Vieux"), Some("Vieux")));
+	let en = headers(&[("cookie", &format!("{}={}", COOKIE, pw)), ("accept-language", "en")]);
+	let (code, v) = unmerge(&pw, &arthur_id, Some(en)).await;
+	assert_eq!((code, v["message"].as_str()), (StatusCode::OK, Some("\"Arthur\" counts separately again.")));
 	let _ = std::fs::remove_dir_all(&dir);
 }
 

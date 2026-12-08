@@ -1,7 +1,7 @@
 //! Listening statistics routes.
 
 use super::*;
-use crate::people::{MergeError, PersonKey};
+use crate::people::MergeError;
 
 #[derive(Deserialize)]
 pub(super) struct StatsQuery {
@@ -19,7 +19,9 @@ pub(super) async fn stats_get(
 	};
 	let days = q.days.unwrap_or(30).clamp(1, 3650);
 	let (history, people) = (st.history.clone(), st.people.clone());
-	let compute = move || crate::stats::compute_with(&history.load(), &people.directory(), crate::library::now(), days, admin);
+	let merges_in = admin.then_some(l);
+	let compute =
+		move || crate::stats::compute_with(&history.load(), &people.directory(), crate::library::now(), days, merges_in);
 	match tokio::task::spawn_blocking(compute).await {
 		Ok(v) => Json(v).into_response(),
 		Err(_) => {
@@ -121,11 +123,12 @@ pub(super) async fn stats_merge(State(st): State<St>, headers: HeaderMap, JsonBo
 		let found = crate::stats::find_people(&entries, &dir, &[&body.from, &body.into]);
 		let [Some(from), Some(into)] = <[_; 2]>::try_from(found).ok()? else { return Some(Err(MergeError::Unknown)) };
 		// The same nickname on both sides: the one without an identity is marked in the message.
-		let same = from.1 == into.1;
-		let from_name = (from.1, same && matches!(from.0, PersonKey::Name(_)));
-		let into_name = (into.1, same && matches!(into.0, PersonKey::Name(_)));
-		let into_key = into.0.clone();
-		Some(people.add_merge(from.0, into.0, &admin, crate::library::now()).map(|()| {
+		let same = from.name == into.name;
+		let from_name = (from.name.clone(), same && !from.linked);
+		let into_name = (into.name.clone(), same && !into.linked);
+		let into_key = into.key.clone();
+		let (from, into) = ((from.key, from.name.as_str()), (into.key, into.name.as_str()));
+		Some(people.add_merge(from, into, &admin, crate::library::now()).map(|()| {
 			// The name the merged member now shows under: the latest nickname of the two.
 			(from_name, into_name, crate::stats::shown_name(&entries, &people.directory(), &into_key))
 		}))
@@ -135,7 +138,7 @@ pub(super) async fn stats_merge(State(st): State<St>, headers: HeaderMap, JsonBo
 		Ok(Some(Ok(((from, from_bare), (into, into_bare), shown)))) => {
 			tracing::info!("Statistics: \"{}\" merged into \"{}\" by \"{}\"", from, into, me.name);
 			let name = |n: &str, bare: bool| {
-				let n = crate::i18n::shown_name(n, l);
+				let n = if n.is_empty() { crate::stats::unnamed(l) } else { crate::i18n::shown_name(n, l) };
 				if bare {
 					tr!(l, en: format!("{} (nickname only)", n), fr: format!("{} (pseudo seul)", n))
 				} else {
@@ -168,8 +171,8 @@ pub(super) async fn stats_unmerge(State(st): State<St>, headers: HeaderMap, Json
 	let done = tokio::task::spawn_blocking(move || {
 		let dir = people.directory();
 		// The name as the list of merges shows it.
-		let views = crate::stats::merge_views(&history.load(), &dir);
-		let name = views.into_iter().find(|m| m.id == body.id).map(|m| m.from).unwrap_or_default();
+		let views = crate::stats::merge_views(&history.load(), &dir, l);
+		let name = views.into_iter().find(|m| m.id == body.id).map(|m| m.from).unwrap_or_else(|| crate::stats::unnamed(l).into());
 		people.remove_merge(|k| dir.id_of(k) == body.id).map(|_| name)
 	})
 	.await;

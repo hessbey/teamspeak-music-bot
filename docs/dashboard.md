@@ -157,12 +157,17 @@ Administrators**.
   nickname nobody else uses on the server gets its older plays, and a nickname used by a second
   identity, even on purpose, unlinks them. An administrator's merge always wins.
 - Otherwise, an administrator can tie two members together: **Same person as…** on a member's
-  card, then the member they are. Both then count as one member, shown under the more recent
-  nickname of the two. The **Merged members** card lists the merges, each with **Undo**. A
-  nickname named in a merge is never linked automatically afterwards, whoever uses it later.
-  Administrators see "(nickname only)" next to members without a TeamSpeak identity, the older
-  plays of a nickname. Members and administrators without the settings right do not see these
-  controls.
+  card, then the member they are. Both then count as one member, shown under the most recent
+  nickname among them. The **Merged members** card lists the merges, each with **Undo**; after a
+  statistics reset it still names each side as it was when merged. Older nicknames merged
+  together keep following their owner: once the bot has seen one identity, and only one, with
+  them, the merged member counts for it (two identities, or a nickname shared, and it stays
+  apart). A nickname merged with an identity stays with that identity: someone else who takes it
+  later counts apart. Two identities merged together share their nicknames.
+- Administrators see "(nickname only)" next to members without a TeamSpeak identity, the older
+  plays of a nickname. When such a member has the same name as another one, everyone sees
+  "(older plays)" next to it. Members and administrators without the settings right do not see
+  the merge controls.
 - The blind test hall of fame is described in [Blind test](blind-test.md#scoring-and-hall-of-fame).
 
 ## Listening time

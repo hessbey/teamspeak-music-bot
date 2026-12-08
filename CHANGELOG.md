@@ -25,7 +25,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   card), for nicknames the bot cannot tie to anyone by itself, and undo it from the **Merged
   members** card. Same rights as resetting the statistics; nobody else sees these controls. The
   merges are kept in `data/people.json`, and the nicknames the bot has seen in
-  `data/nicknames.json` (cleared when the statistics are reset).
+  `data/nicknames.json` (cleared when the statistics are reset). Older nicknames merged together
+  still follow their owner when they come back; a nickname merged with an identity stays with it,
+  whoever takes it later. After a reset, the merges keep the names they were made under. When two
+  members share a name, everyone sees which one holds the older plays of that nickname.
 
 ## [1.10.0] - 2026-12-06
 

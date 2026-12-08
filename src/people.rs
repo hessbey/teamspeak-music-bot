@@ -6,7 +6,7 @@
 //! - `people.json`: the members an administrator merged by hand ("same person as…"), and the secret
 //!   that makes the opaque member identifiers sent to the dashboard.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -47,6 +47,12 @@ pub struct Merge {
 	pub t: u64,
 	/// Nickname of the administrator who merged.
 	pub by: String,
+	/// Names the two sides were shown under when merged: still named after the history no longer
+	/// does (statistics reset). Absent from files written by earlier versions.
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub from_name: String,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub into_name: String,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -94,8 +100,6 @@ struct Sightings {
 #[derive(Debug, Clone, Default)]
 pub struct Directory {
 	key: String,
-	/// `from` → `into`.
-	pub merges: HashMap<PersonKey, PersonKey>,
 	/// The merges in the order they were made.
 	pub merge_list: Vec<Merge>,
 	pub names: BTreeMap<String, NameSeen>,
@@ -127,8 +131,7 @@ impl Directory {
 
 	#[cfg(test)]
 	pub fn merge(&mut self, from: PersonKey, into: PersonKey) {
-		self.merge_list.push(Merge { from: from.clone(), into: into.clone(), t: 1, by: "test".into() });
-		self.merges.insert(from, into);
+		self.merge_list.push(Merge { from, into, t: 1, by: "test".into(), from_name: String::new(), into_name: String::new() });
 	}
 
 	#[cfg(test)]
@@ -320,7 +323,6 @@ impl People {
 		let g = self.inner.lock();
 		Directory {
 			key: g.file.key.clone(),
-			merges: g.file.merges.iter().map(|m| (m.from.clone(), m.into.clone())).collect(),
 			merge_list: g.file.merges.clone(),
 			names: g.seen.names.clone(),
 			uids: g.seen.uids.clone(),
@@ -332,8 +334,15 @@ impl People {
 		self.inner.lock().seen.uids.get(uid).map(|u| u.name.clone())
 	}
 
-	/// `from` now counts as `into` (both as shown in the statistics). Saved right away.
-	pub fn add_merge(&self, from: PersonKey, into: PersonKey, by: &str, now: u64) -> Result<(), MergeError> {
+	/// `from` now counts as `into` (both as shown in the statistics, with the name each is shown
+	/// under). Saved right away.
+	pub fn add_merge(
+		&self,
+		(from, from_name): (PersonKey, &str),
+		(into, into_name): (PersonKey, &str),
+		by: &str,
+		now: u64,
+	) -> Result<(), MergeError> {
 		let mut g = self.inner.lock();
 		if !g.people_writable {
 			return Err(MergeError::Save("people.json could not be read at start".into()));
@@ -351,7 +360,8 @@ impl People {
 		if merges.len() >= MAX_MERGES {
 			return Err(MergeError::Full);
 		}
-		g.file.merges.push(Merge { from, into, t: now, by: by.to_string() });
+		let (from_name, into_name) = (from_name.to_string(), into_name.to_string());
+		g.file.merges.push(Merge { from, into, t: now, by: by.to_string(), from_name, into_name });
 		g.file.v = 1;
 		if let Err(e) = save_json(&self.people_path, &g.file) {
 			g.file.merges.pop();
@@ -483,7 +493,7 @@ mod tests {
 		assert_eq!(key.len(), 64, "the secret is created at once");
 		assert!(p.observe([("u1", "Arthur"), ("u2", "Merlin")], 100));
 		assert!(!p.observe([("u1", "Arthur")], 101));
-		p.add_merge(PersonKey::Name("Vieux".into()), PersonKey::Uid("u1".into()), "Admin", 7).unwrap();
+		p.add_merge((PersonKey::Name("Vieux".into()), "Vieux"), (PersonKey::Uid("u1".into()), "Arthur"), "Admin", 7).unwrap();
 		p.save_if_dirty(SAVE_EVERY);
 		// Throttled: a second change is not written right away...
 		p.observe([("u3", "Perceval")], 102);
@@ -491,7 +501,9 @@ mod tests {
 		let again = People::load(&d);
 		let dir2 = again.directory();
 		assert_eq!(dir2.key, key);
-		assert_eq!(dir2.merges.get(&PersonKey::Name("Vieux".into())), Some(&PersonKey::Uid("u1".into())));
+		let m = &dir2.merge_list[0];
+		assert_eq!((&m.from, &m.into), (&PersonKey::Name("Vieux".into()), &PersonKey::Uid("u1".into())));
+		assert_eq!((m.from_name.as_str(), m.into_name.as_str()), ("Vieux", "Arthur"), "the names of the time are kept");
 		assert_eq!(dir2.names["Arthur"].uid.as_deref(), Some("u1"));
 		assert!(!dir2.uids.contains_key("u3"));
 		// ... but on demand (shutdown).
@@ -540,7 +552,10 @@ mod tests {
 		assert_eq!(p.directory().key.len(), 64, "a key for this run only");
 		assert!(d.join("people.json").is_dir() && !d.join("people.json.bak").exists());
 		let (a, b) = (PersonKey::Uid("a".into()), PersonKey::Uid("b".into()));
-		assert!(matches!(p.add_merge(a, b, "x", 1), Err(MergeError::Save(_))), "refused rather than lost at the next start");
+		assert!(
+			matches!(p.add_merge((a, "a"), (b, "b"), "x", 1), Err(MergeError::Save(_))),
+			"refused rather than lost at the next start"
+		);
 		assert!(p.observe([("u1", "Arthur")], 100));
 		p.save_if_dirty(Duration::ZERO);
 		assert!(d.join("nicknames.json").is_dir());
@@ -549,7 +564,7 @@ mod tests {
 		std::fs::remove_dir(d.join("people.json")).unwrap();
 		let first = People::load(&d);
 		let key = first.directory().key.clone();
-		first.add_merge(PersonKey::Name("v".into()), PersonKey::Uid("u".into()), "x", 1).unwrap();
+		first.add_merge((PersonKey::Name("v".into()), "v"), (PersonKey::Uid("u".into()), "u"), "x", 1).unwrap();
 		let f = d.join("people.json");
 		std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
 		if std::fs::read(&f).is_err() {
@@ -571,18 +586,18 @@ mod tests {
 		let d = dir();
 		let p = People::load(&d);
 		let (a, b, c) = (PersonKey::Uid("a".into()), PersonKey::Uid("b".into()), PersonKey::Name("c".into()));
-		assert_eq!(p.add_merge(a.clone(), a.clone(), "x", 1), Err(MergeError::Same));
-		p.add_merge(a.clone(), b.clone(), "x", 1).unwrap();
-		assert_eq!(p.add_merge(a.clone(), c.clone(), "x", 1), Err(MergeError::AlreadyMerged));
-		p.add_merge(b.clone(), c.clone(), "x", 1).unwrap();
-		assert_eq!(p.add_merge(c.clone(), a.clone(), "x", 1), Err(MergeError::Cycle), "c → a → b → c");
+		assert_eq!(p.add_merge((a.clone(), ""), (a.clone(), ""), "x", 1), Err(MergeError::Same));
+		p.add_merge((a.clone(), ""), (b.clone(), ""), "x", 1).unwrap();
+		assert_eq!(p.add_merge((a.clone(), ""), (c.clone(), ""), "x", 1), Err(MergeError::AlreadyMerged));
+		p.add_merge((b.clone(), ""), (c.clone(), ""), "x", 1).unwrap();
+		assert_eq!(p.add_merge((c.clone(), ""), (a.clone(), ""), "x", 1), Err(MergeError::Cycle), "c → a → b → c");
 		let removed = p.remove_merge(|k| k == &b).unwrap();
 		assert_eq!((removed.from, removed.into), (b.clone(), c.clone()));
 		assert_eq!(p.remove_merge(|k| k == &b), Err(MergeError::Unknown));
 		for i in 1..MAX_MERGES {
-			p.add_merge(PersonKey::Name(format!("n{}", i)), b.clone(), "x", 1).unwrap();
+			p.add_merge((PersonKey::Name(format!("n{}", i)), ""), (b.clone(), ""), "x", 1).unwrap();
 		}
-		assert_eq!(p.add_merge(PersonKey::Name("trop".into()), b.clone(), "x", 1), Err(MergeError::Full));
+		assert_eq!(p.add_merge((PersonKey::Name("trop".into()), ""), (b.clone(), ""), "x", 1), Err(MergeError::Full));
 		let _ = std::fs::remove_dir_all(&d);
 	}
 

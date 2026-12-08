@@ -116,8 +116,10 @@ const en = {
   aka: (names: string) => `Other nicknames: ${names}`,
   /** Member known by a nickname only (older history, no TeamSpeak identity). */
   nicknameOnly: 'nickname only',
-  /** On the card of such a member (administrators only). */
+  /** On the card of such a member (administrators, and everyone when another member has the same name). */
   nicknameOnlyHint: 'Nickname only: older plays, with no TeamSpeak identity',
+  /** After the name of such a member when another member has the same name (everyone but administrators). */
+  olderPlays: 'older plays',
   sameAs: 'Same person as…',
   mergeTitle: (name: string) => `Merge ${name}`,
   mergeText: (name: string) =>
@@ -205,6 +207,7 @@ const fr: MembersMessages = {
   aka: (names) => `Autres pseudos : ${names}`,
   nicknameOnly: 'pseudo seul',
   nicknameOnlyHint: 'Pseudo seul : anciennes écoutes, sans identité TeamSpeak',
+  olderPlays: 'anciennes écoutes',
   sameAs: 'Même personne que…',
   mergeTitle: (name) => `Fusionner ${name}`,
   mergeText: (name) =>

@@ -211,6 +211,24 @@ export function awardHonors(lang: Lang, users: UserStats[], cutBy: MetricKey | n
   return out;
 }
 
+/** Names shown by more than one member (an identity and the older plays of its nickname, or two
+ *  people who picked the same nickname). */
+export function sharedNames(users: UserStats[]): Set<string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const u of users) (seen.has(u.name) ? shared : seen).add(u.name);
+  return shared;
+}
+
+/** What follows a member's name, if anything. Administrators (`admin`, who merge members) see
+ *  every member known by a nickname only; everyone sees which of the members shown under the same
+ *  name holds older plays. */
+export function nameMarker(lang: Lang, u: UserStats, shared: Set<string>, admin: boolean): string | null {
+  if (u.linked) return null;
+  if (admin) return messages[lang].nicknameOnly;
+  return shared.has(u.name) ? messages[lang].olderPlays : null;
+}
+
 /** Titles won by a person (`UserStats.id`), for their card. */
 export function honorsOf(honors: Honor[], id: string): HonorDef[] {
   return honors.filter((h) => h.winner.id === id || h.tied.some((t) => t.id === id)).map((h) => h.def);

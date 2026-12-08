@@ -26,8 +26,10 @@ import {
   initial,
   metricDef,
   metrics,
+  nameMarker,
   ordinal,
   serverOrder,
+  sharedNames,
   sortMembers,
   type Honor,
   type MetricKey,
@@ -112,9 +114,11 @@ interface FicheProps {
   onEscape?: () => void;
   /** Administrators: "same person as…" (absent for the others: no button at all). */
   onMerge?: (u: UserStats) => void;
+  /** Another member is shown under the same name. */
+  namesake: boolean;
 }
 
-function Fiche({ user, view, rank, count, metric, honors, hasListening, id, headingRef, onEscape, onMerge }: FicheProps) {
+function Fiche({ user, view, rank, count, metric, honors, hasListening, id, headingRef, onEscape, onMerge, namesake }: FicheProps) {
   const { lang } = useLang();
   const t = useT(messages);
   const won = honorsOf(honors, user.id);
@@ -142,7 +146,7 @@ function Fiche({ user, view, rank, count, metric, honors, hasListening, id, head
           </h3>
           <p className={ms.ficheRank}>{nb(t.rankLine(ordinal(lang, rank), count, m.label.toLowerCase()))}</p>
           {user.aka.length > 0 && <p className={ms.ficheAka}>{t.aka(user.aka.map((n) => shownName(lang, n)).join(', '))}</p>}
-          {onMerge && !user.linked && <p className={ms.ficheAka}>{t.nicknameOnlyHint}</p>}
+          {(onMerge || namesake) && !user.linked && <p className={ms.ficheAka}>{t.nicknameOnlyHint}</p>}
         </div>
       </header>
       {won.length > 0 && (
@@ -320,6 +324,12 @@ function Members({ view, animated, range, onMerge }: Props) {
   const allMetrics = metrics(lang);
   const max = Math.max(1, ...sorted.map((u) => u[metric]));
   const shownList = all ? sorted : sorted.slice(0, FIRST);
+  // Members shown under the same name are told apart: the older plays of a nickname are marked.
+  const shared = useMemo(() => sharedNames(users), [users]);
+  const marker = (u: UserStats) => {
+    const m = nameMarker(lang, u, shared, !!onMerge);
+    return m && <span className={ms.bare}> ({m})</span>;
+  };
 
   // On a large screen the card always shows someone: the chosen member, otherwise the top of the leaderboard.
   const pinned = sorted.find((u) => u.id === selected) ?? null;
@@ -467,7 +477,7 @@ function Members({ view, animated, range, onMerge }: Props) {
               <td className={styles.num}>{i + 1}</td>
               <th scope="row">
                 {shownName(lang, u.name)}
-                {onMerge && !u.linked && <span className={ms.bare}> ({t.nicknameOnly})</span>}
+                {marker(u)}
               </th>
               {allMetrics.map((m) => (
                 <td key={m.key} className={styles.num}>
@@ -498,6 +508,7 @@ function Members({ view, animated, range, onMerge }: Props) {
       headingRef={ficheHeading}
       onEscape={backToRow}
       onMerge={onMerge && users.length > 1 ? setMerging : undefined}
+      namesake={shared.has(u.name)}
     />
   );
 
@@ -596,8 +607,7 @@ function Members({ view, animated, range, onMerge }: Props) {
                         <span className={ms.rowMain}>
                           <span className={ms.rowName}>
                             {shownName(lang, u.name)}
-                            {/* Administrators tell a person from the older plays of the same nickname. */}
-                            {onMerge && !u.linked && <span className={ms.bare}> ({t.nicknameOnly})</span>}
+                            {marker(u)}
                           </span>
                           <span className={styles.bar} aria-hidden="true">
                             {value > 0 && (

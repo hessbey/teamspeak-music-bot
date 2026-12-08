@@ -5,7 +5,8 @@
 # for the test client only), playlists open to members (added from any channel, edited by their
 # author and the admins, UID never sent), removing the playing track from its playlist (skipped,
 # not replayed by repeat, kept out, restored; refused during a game and for others' playlists),
-# statistics through a nickname change (one member, old lines, merging members and undoing it),
+# statistics through a nickname change (one member, old lines, merging members and undoing it,
+# merged older nicknames following their owner, merges named after a reset),
 # bot language (French run, then English replies in the chat and the dashboard API), end of
 # TeamSpeak sessions and server outage.
 #
@@ -965,6 +966,54 @@ check "back to Testeur" wait_for 15 name_listed Testeur
 to_member 5 "0|QUIT"
 to_member 6 "0|QUIT"
 exec 5>&- 6>&-
+
+# Older nicknames of one person, merged by hand right after the update; their owner then comes back
+# under one of them: one member, tied to the identity.
+say "Statistics: merged older nicknames follow their owner"
+NOW_S="$(date +%s)"
+for x in "Lanceur 300" "Lanceur 290" "Lance 280"; do
+	printf '{"t":%s,"title":"Air de %s","src":"autre","by":"%s","secs":20,"end":"fini"}\n' "$((NOW_S - ${x#* }))" "${x% *}" "${x% *}"
+done >>"$DATA/history.jsonl"
+api GET "/api/stats?days=3650" "" "$JAR"
+T_REQ="$(jqb ".users[] | select(.id == \"$INTO_ID\") | .requested")"
+LANCE_ID="$(jqb '.users[] | select(.name == "Lance") | .id')"
+LANCEUR_ID="$(jqb '.users[] | select(.name == "Lanceur") | .id')"
+lances() { jqb '[.users[] | select(.name == "Lance" or .name == "Lanceur")] | sort_by(.name) | map("\(.name)/\(.requested)/\(.linked)") | join(",")'; }
+check "older lines read: Lance and Lanceur, nickname only" is "$(lances)" "Lance/1/false,Lanceur/2/false"
+API_ORIGIN="$BASE" api POST /api/stats/merge "{\"from\":\"$LANCE_ID\",\"into\":\"$LANCEUR_ID\"}" "$JAR"
+check "Lance merged into Lanceur → 200" is "$STATUS/$(jqb .message)" "200/« Lance » et « Lanceur » ne font plus qu'un, sous le nom « Lance »."
+api GET "/api/stats?days=3650" "" "$JAR"
+check "... one member, shown as the latest nickname" is "$(lances)" "Lance/3/false"
+ts "0|NICK Lanceur"
+check "Testeur now called Lanceur" wait_for 15 name_listed Lanceur
+lance_linked() {
+	api GET "/api/stats?days=3650" "" "$JAR"
+	is "$(jqb ".users[] | select(.id == \"$INTO_ID\") | \"\(.name)/\(.requested)/\(.linked)\"")" "Lanceur/$((T_REQ + 3))/true" >/dev/null
+}
+check "... the merged nicknames now count for Testeur's identity" wait_for 30 lance_linked
+check "... no nickname-only Lance or Lanceur left" is "$(jqb '[.users[] | select((.name == "Lance" or .name == "Lanceur") and (.linked | not))] | length')" 0
+check "... still listed as made, shown as Lanceur" \
+	is "$(jqb '.merges[0] | "\(.from)/\(.from_linked)/\(.into)/\(.into_linked)/\(.shown)"')" "Lance/false/Lanceur/false/Lanceur"
+ts "0|NICK Testeur"
+check "back to Testeur" wait_for 15 name_listed Testeur
+
+# Perceval, gone from the server, merged into the older nickname Ancien; then the statistics are
+# reset: the merges stay, named as they were made.
+say "Statistics: merges named after a reset"
+api GET "/api/stats?days=3650" "" "$JAR"
+PERC_ID="$(jqb '.users[] | select(.name == "Perceval") | .id')"
+ANCIEN_ID="$(jqb '.users[] | select(.name == "Ancien") | .id')"
+check "Perceval and Ancien in the statistics" is "$([ -n "$PERC_ID" ] && [ -n "$ANCIEN_ID" ] && echo yes)" yes
+API_ORIGIN="$BASE" api POST /api/stats/merge "{\"from\":\"$PERC_ID\",\"into\":\"$ANCIEN_ID\"}" "$JAR"
+check "Perceval merged into Ancien → 200" is "$STATUS" 200
+API_ORIGIN="$BASE" api POST /api/stats/reset "" "$JAR"
+check "statistics reset → 200" is "$STATUS" 200
+api GET "/api/stats?days=3650" "" "$JAR"
+check "... merges kept, each side named as when merged" \
+	is "$(jqb '[.merges[] | "\(.from)/\(.into)"] | join(",")')" "Lance/Lanceur,Perceval/Ancien"
+check "... no empty name" is "$(jqb '[.merges[] | .from, .into, .shown | select(. == "")] | length')" 0
+API_ORIGIN="$BASE" api POST /api/stats/unmerge "{\"id\":\"$PERC_ID\"}" "$JAR"
+check "undo Perceval → 200, named" is "$STATUS/$(jqb .message)" "200/« Perceval » compte de nouveau à part."
 
 # --- Bot language ----------------------------------------------------------------------------
 
