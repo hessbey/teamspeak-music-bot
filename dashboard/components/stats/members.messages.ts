@@ -120,16 +120,9 @@ const en = {
   nicknameOnlyHint: 'Nickname only: older plays, with no TeamSpeak identity',
   /** After the name of such a member when another member has the same name (everyone but administrators). */
   olderPlays: 'older plays',
-  /** In the merge dialog, to tell apart members with the same name. */
+  /** In the merge tools (Settings), to tell apart members with the same name. */
   alsoKnown: (names: string) => `also ${names}`,
   seenWhen: (when: string) => `seen ${when}`,
-  sameAs: 'Same person as…',
-  mergeTitle: (name: string) => `Merge ${name}`,
-  mergeText: (name: string) =>
-    `${name} and the member you choose will count as one, under the more recent nickname of the two. You can undo this.`,
-  mergeLabel: 'Same person as',
-  mergePlaceholder: 'Choose a member…',
-  mergeSubmit: 'Merge',
 };
 
 export type MembersMessages = typeof en;
@@ -213,13 +206,6 @@ const fr: MembersMessages = {
   olderPlays: 'anciennes écoutes',
   alsoKnown: (names) => `aussi ${names}`,
   seenWhen: (when) => `vu ${when}`,
-  sameAs: 'Même personne que…',
-  mergeTitle: (name) => `Fusionner ${name}`,
-  mergeText: (name) =>
-    `${name} et le membre choisi compteront comme un seul, sous le plus récent de leurs pseudos. Tu pourras les séparer plus tard.`,
-  mergeLabel: 'Même personne que',
-  mergePlaceholder: 'Choisis un membre…',
-  mergeSubmit: 'Fusionner',
 };
 
 export const messages: Catalog<MembersMessages> = { en, fr };

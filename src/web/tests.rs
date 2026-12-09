@@ -1503,6 +1503,17 @@ async fn router_paths() {
 	};
 	assert_eq!(merge(&base).await.unwrap().status(), reqwest::StatusCode::BAD_REQUEST);
 	assert_eq!(merge("http://ailleurs.example").await.unwrap().status(), reqwest::StatusCode::FORBIDDEN);
+	// The merge tools of the Settings page, and accepting suggestions.
+	assert_eq!(get("/api/stats/members").await.unwrap().status(), reqwest::StatusCode::OK);
+	let accept = |origin: &str| {
+		http.post(format!("{}/api/stats/suggestions/accept", base))
+			.header("cookie", &auth)
+			.header("origin", origin)
+			.json(&serde_json::json!({ "pairs": [{ "from": "x", "into": "y" }] }))
+			.send()
+	};
+	assert_eq!(accept(&base).await.unwrap().status(), reqwest::StatusCode::BAD_REQUEST);
+	assert_eq!(accept("http://ailleurs.example").await.unwrap().status(), reqwest::StatusCode::FORBIDDEN);
 	server.abort();
 }
 
@@ -1546,9 +1557,27 @@ async fn stats_merge_routes() {
 			serde_json::from_str::<serde_json::Value>(&text).unwrap()
 		}
 	};
+	// The merge tools: for those who may merge, without any identity either.
+	let members = |tok: &str| {
+		let st = st.clone();
+		let h = cookie(tok);
+		async move {
+			let res = stats_members(State(st), h).await;
+			let status = res.status();
+			let text = String::from_utf8(axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+			// A refusal names the member's own identifier, to add it to the administrators.
+			assert!(!text.contains(U1) && (status != StatusCode::OK || !text.contains("u-merlin")), "no identity in {}", text);
+			(status, serde_json::from_str::<serde_json::Value>(&text).unwrap())
+		}
+	};
 	let v = stats(&pw).await;
-	assert_eq!(v["merges"], serde_json::json!([]), "for those who may merge");
-	assert!(stats(&member).await.get("merges").is_none(), "not for the others");
+	assert_eq!(v["suggestions"], 0, "for those who may merge");
+	assert!(v.get("merges").is_none(), "the merges are in the Settings page");
+	assert!(stats(&member).await.get("suggestions").is_none(), "not for the others");
+	assert_eq!(members(&member).await.0, StatusCode::FORBIDDEN);
+	let (code, m) = members(&pw).await;
+	assert_eq!((code, &m["merges"], &m["suggestions"]), (StatusCode::OK, &serde_json::json!([]), &serde_json::json!([])));
+	assert_eq!(m["members"].as_array().unwrap().len(), 2);
 	let id = |v: &serde_json::Value, name: &str| {
 		v["users"].as_array().unwrap().iter().find(|u| u["name"] == name).unwrap()["id"].as_str().unwrap().to_string()
 	};
@@ -1585,7 +1614,8 @@ async fn stats_merge_routes() {
 	assert_eq!(users.len(), 1);
 	assert_eq!((users[0]["name"].clone(), users[0]["requested"].clone()), ("Arthur".into(), 2.into()));
 	assert_eq!(users[0]["aka"], serde_json::json!(["Vieux"]));
-	let merges = v["merges"].as_array().unwrap();
+	let m = members(&pw).await.1;
+	let merges = m["merges"].as_array().unwrap();
 	assert_eq!((merges[0]["from"].clone(), merges[0]["into"].clone()), ("Vieux".into(), "Arthur".into()));
 	assert_eq!((merges[0]["from_linked"].clone(), merges[0]["into_linked"].clone()), (false.into(), true.into()));
 	assert_eq!(merges[0]["shown"], "Arthur");
@@ -1621,8 +1651,8 @@ async fn stats_merge_routes() {
 		(StatusCode::OK, Some("« Arthur » et « Vieux » ne font plus qu'un, sous le nom « Arthur »."))
 	);
 	assert_eq!(stats_reset(State(st.clone()), cookie(&pw)).await.status(), StatusCode::OK);
-	let v = stats(&pw).await;
-	assert_eq!(v["users"], serde_json::json!([]));
+	assert_eq!(stats(&pw).await["users"], serde_json::json!([]));
+	let v = members(&pw).await.1;
 	let m = &v["merges"][0];
 	assert_eq!((m["from"].as_str(), m["into"].as_str(), m["shown"].as_str()), (Some("Arthur"), Some("Vieux"), Some("Vieux")));
 	let en = headers(&[("cookie", &format!("{}={}", COOKIE, pw)), ("accept-language", "en")]);
@@ -1653,6 +1683,71 @@ async fn stats_merge_routes() {
 	let en = headers(&[("cookie", &format!("{}={}", COOKIE, pw)), ("accept-language", "en")]);
 	let (code, v) = unmerge(&pw, &old, Some(en)).await;
 	assert_eq!((code, v["message"].as_str()), (StatusCode::OK, Some("\"Gauvain (older plays)\" counts separately again.")));
+	// Older plays of a nickname one identity uses now: suggested, never merged by themselves.
+	const U4: &str = "Qm9ob3J0SWRlbnRpdHlRdWF0cmU9";
+	const U5: &str = "WXZhaW5JZGVudGl0eUNpbnE9PT0=";
+	st.history.append(&[entry(now - 70, "Bohort", None), entry(now - 60, "Bohort", None), entry(now - 50, "Bohort", Some(U4))]);
+	assert_eq!(stats(&pw).await["suggestions"], 1);
+	let m = members(&pw).await.1;
+	let s = &m["suggestions"][0];
+	assert_eq!(
+		(s["from"]["name"].as_str(), s["from"]["linked"].as_bool(), s["from"]["requested"].as_u64()),
+		(Some("Bohort"), Some(false), Some(2))
+	);
+	assert_eq!((s["into"]["name"].as_str(), s["into"]["linked"].as_bool()), (Some("Bohort"), Some(true)));
+	assert!(!m.to_string().contains(U4));
+	let (old, ident) = (s["from"]["id"].as_str().unwrap().to_string(), s["into"]["id"].as_str().unwrap().to_string());
+	let accept = |tok: &str, pairs: serde_json::Value| {
+		let body = JsonBody(serde_json::from_value::<AcceptBody>(serde_json::json!({ "pairs": pairs })).unwrap());
+		let st = st.clone();
+		let h = cookie(tok);
+		async move {
+			let res = stats_suggestions_accept(State(st), h, body).await;
+			(res.status(), body_json(res).await)
+		}
+	};
+	let pair = serde_json::json!([{ "from": old, "into": ident }]);
+	assert_eq!(accept(&member, pair.clone()).await.0, StatusCode::FORBIDDEN);
+	assert_eq!(accept(&pw, serde_json::json!([])).await.0, StatusCode::BAD_REQUEST);
+	assert_eq!(accept(&pw, serde_json::json!([{ "from": "XYZ", "into": ident }])).await.0, StatusCode::BAD_REQUEST);
+	let (code, v) = accept(&pw, serde_json::json!([{ "from": old, "into": arthur_id }])).await;
+	assert_eq!(
+		(code, v["error"].as_str()),
+		(StatusCode::NOT_FOUND, Some("Ces suggestions ont changé entre-temps : recharge la page.")),
+		"not as the page showed it"
+	);
+	let (code, v) = accept(&pw, pair.clone()).await;
+	assert_eq!(
+		(code, v["message"].as_str()),
+		(StatusCode::OK, Some("Les anciennes écoutes de « Bohort » comptent maintenant pour « Bohort »."))
+	);
+	assert_eq!(stats(&pw).await["suggestions"], 0);
+	let m = members(&pw).await.1;
+	let bohort: Vec<_> = m["members"].as_array().unwrap().iter().filter(|u| u["name"] == "Bohort").collect();
+	assert_eq!((bohort.len(), bohort[0]["requested"].as_u64(), bohort[0]["linked"].as_bool()), (1, Some(3), Some(true)));
+	assert_eq!(m["merges"].as_array().unwrap().last().unwrap()["id"], old.as_str(), "an ordinary merge");
+	assert_eq!(accept(&pw, pair).await.0, StatusCode::NOT_FOUND, "accepted already");
+	// Undone like any merge; then two at once.
+	let (code, v) = unmerge(&pw, &old, None).await;
+	assert_eq!((code, v["message"].as_str()), (StatusCode::OK, Some("« Bohort (anciennes écoutes) » compte de nouveau à part.")));
+	st.history.append(&[entry(now - 40, "Yvain", None), entry(now - 30, "Yvain", Some(U5))]);
+	let m = members(&pw).await.1;
+	let pairs: Vec<serde_json::Value> = m["suggestions"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|s| serde_json::json!({ "from": s["from"]["id"], "into": s["into"]["id"] }))
+		.collect();
+	assert_eq!(pairs.len(), 2);
+	let en = headers(&[("cookie", &format!("{}={}", COOKIE, pw)), ("accept-language", "en")]);
+	let body = JsonBody(serde_json::from_value::<AcceptBody>(serde_json::json!({ "pairs": pairs })).unwrap());
+	let res = stats_suggestions_accept(State(st.clone()), en, body).await;
+	assert_eq!(
+		(res.status(), body_json(res).await["message"].clone()),
+		(StatusCode::OK, "2 older nicknames merged with their member.".into())
+	);
+	assert_eq!(members(&pw).await.1["suggestions"], serde_json::json!([]));
+	assert_eq!(crate::people::People::load(&dir).directory().merge_list.len(), 2, "saved");
 	let _ = std::fs::remove_dir_all(&dir);
 }
 

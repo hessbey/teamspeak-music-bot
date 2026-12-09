@@ -2,10 +2,11 @@
 //! (UID) cannot: the history records both, and the statistics count per identity. This module
 //! keeps what links the two:
 //! - `nicknames.json`: the nicknames the bot has seen on the server, with their identities (written
-//!   automatically, bounded). A nickname seen with several identities links only when an
-//!   administrator merged them all; with more than a few, it is never linked again.
-//! - `people.json`: the members an administrator merged by hand ("same person as…"), and the secret
-//!   that makes the opaque member identifiers sent to the dashboard.
+//!   automatically, bounded). They only serve to suggest merges for the older plays of a nickname:
+//!   a nickname seen with one identity (or with several an administrator merged together) is
+//!   suggested for it; with more than a few, it is never suggested again.
+//! - `people.json`: the members an administrator merged (Settings, statistics members), and the
+//!   secret that makes the opaque member identifiers sent to the dashboard.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -40,6 +41,9 @@ pub enum PersonKey {
 	Uid(String),
 	Name(String),
 }
+
+/// A side of a merge being made: the key, and the name it is shown under.
+pub type Side<'a> = (PersonKey, &'a str);
 
 /// "`from` counts as `into`", decided by an administrator.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -80,7 +84,7 @@ pub struct NameSeen {
 	/// nickname to the first one.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub uids: Vec<String>,
-	/// Seen with more identities than that: never linked.
+	/// Seen with more identities than that: never suggested.
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub many: bool,
 	/// Last seen (Unix seconds, refreshed hourly).
@@ -235,8 +239,8 @@ fn see(names: &mut BTreeMap<String, NameSeen>, uids: &mut BTreeMap<String, UidSe
 		}
 		Some(n) => {
 			if !n.many && !n.identities().any(|u| u == uid) {
-				// Another identity: linked only if an administrator merges them all; past the limit,
-				// never linked again.
+				// Another identity: suggested only if an administrator merges them all; past the
+				// limit, never suggested again.
 				let mut all: Vec<String> = n.uid.take().into_iter().chain(std::mem::take(&mut n.uids)).collect();
 				all.push(uid.to_string());
 				if all.len() > MAX_NAME_UIDS {
@@ -268,7 +272,7 @@ fn see(names: &mut BTreeMap<String, NameSeen>, uids: &mut BTreeMap<String, UidSe
 }
 
 /// Forgets the oldest entries once a map is 10 % over `max`. Nicknames seen with several identities
-/// are forgotten last, so they are not linked again by mistake.
+/// are forgotten last, so they are not suggested again by mistake.
 fn prune(names: &mut BTreeMap<String, NameSeen>, uids: &mut BTreeMap<String, UidSeen>, max_names: usize, max_uids: usize) {
 	if names.len() > max_names + max_names / 10 {
 		let mut order: Vec<(bool, u64, String)> = names.iter().map(|(k, v)| (v.uid.is_none(), v.t, k.clone())).collect();
@@ -357,35 +361,38 @@ impl People {
 
 	/// `from` now counts as `into` (both as shown in the statistics, with the name each is shown
 	/// under). Saved right away.
-	pub fn add_merge(
-		&self,
-		(from, from_name): (PersonKey, &str),
-		(into, into_name): (PersonKey, &str),
-		by: &str,
-		now: u64,
-	) -> Result<(), MergeError> {
+	pub fn add_merge(&self, from: Side, into: Side, by: &str, now: u64) -> Result<(), MergeError> {
+		self.add_merges(vec![(from, into)], by, now)
+	}
+
+	/// Several merges at once, each as `add_merge` takes it: all of them, or none if one is refused.
+	/// Saved right away, once.
+	pub fn add_merges(&self, list: Vec<(Side, Side)>, by: &str, now: u64) -> Result<(), MergeError> {
 		let mut g = self.inner.lock();
 		if !g.people_writable {
 			return Err(MergeError::Save("people.json could not be read at start".into()));
 		}
-		let merges = &g.file.merges;
-		if from == into {
-			return Err(MergeError::Same);
+		let mut merges = g.file.merges.clone();
+		for ((from, from_name), (into, into_name)) in list {
+			if from == into {
+				return Err(MergeError::Same);
+			}
+			if merges.iter().any(|m| m.from == from) {
+				return Err(MergeError::AlreadyMerged);
+			}
+			if follow(&merges, &into).contains(&&from) {
+				return Err(MergeError::Cycle);
+			}
+			if merges.len() >= MAX_MERGES {
+				return Err(MergeError::Full);
+			}
+			let (from_name, into_name) = (from_name.to_string(), into_name.to_string());
+			merges.push(Merge { from, into, t: now, by: by.to_string(), from_name, into_name });
 		}
-		if merges.iter().any(|m| m.from == from) {
-			return Err(MergeError::AlreadyMerged);
-		}
-		if follow(merges, &into).contains(&&from) {
-			return Err(MergeError::Cycle);
-		}
-		if merges.len() >= MAX_MERGES {
-			return Err(MergeError::Full);
-		}
-		let (from_name, into_name) = (from_name.to_string(), into_name.to_string());
-		g.file.merges.push(Merge { from, into, t: now, by: by.to_string(), from_name, into_name });
+		let before = std::mem::replace(&mut g.file.merges, merges);
 		g.file.v = 1;
 		if let Err(e) = save_json(&self.people_path, &g.file) {
-			g.file.merges.pop();
+			g.file.merges = before;
 			tracing::error!("Could not save {}: {}", self.people_path.display(), e);
 			return Err(MergeError::Save(e));
 		}
@@ -645,6 +652,26 @@ mod tests {
 			p.add_merge((PersonKey::Name(format!("n{}", i)), ""), (b.clone(), ""), "x", 1).unwrap();
 		}
 		assert_eq!(p.add_merge((PersonKey::Name("trop".into()), ""), (b.clone(), ""), "x", 1), Err(MergeError::Full));
+		let _ = std::fs::remove_dir_all(&d);
+	}
+
+	/// Several merges at once (suggestions accepted together): all of them, or none.
+	#[test]
+	fn merges_together() {
+		let d = dir();
+		let p = People::load(&d);
+		let (a, b, c) = (PersonKey::Name("a".into()), PersonKey::Name("b".into()), PersonKey::Uid("c".into()));
+		let u = PersonKey::Uid("u".into());
+		p.add_merges(vec![((a.clone(), "A"), (c.clone(), "C")), ((b.clone(), "B"), (c.clone(), "C"))], "x", 1).unwrap();
+		assert_eq!(People::load(&d).directory().merge_list.len(), 2, "saved");
+		// One refused (merged already): none made.
+		let refused = p.add_merges(vec![((u.clone(), "U"), (c.clone(), "C")), ((a.clone(), "A"), (u.clone(), "U"))], "x", 2);
+		assert_eq!(refused, Err(MergeError::AlreadyMerged));
+		// Within the batch too.
+		let twice = p.add_merges(vec![((u.clone(), "U"), (c.clone(), "C")), ((u.clone(), "U"), (b.clone(), "B"))], "x", 2);
+		assert_eq!(twice, Err(MergeError::AlreadyMerged));
+		let merges = People::load(&d).directory().merge_list;
+		assert_eq!(merges.iter().map(|m| (m.from.clone(), m.from_name.as_str())).collect::<Vec<_>>(), [(a, "A"), (b, "B")]);
 		let _ = std::fs::remove_dir_all(&d);
 	}
 

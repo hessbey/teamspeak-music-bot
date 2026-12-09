@@ -56,6 +56,23 @@ test('French contraction in the accessible name of the remove button', () => {
   assert.equal(messages.en.fields.secret.undoWhat('the server password'), 'Undo removing the server password');
 });
 
+test('texts of the statistics members section', () => {
+  const [en, fr] = [messages.en.members, messages.fr.members];
+  for (const n of [0, 1, 2]) [en.requested(n), en.heard(n), en.mergeAll(n), en.mergeAllTitle(n), en.truncated(n)].forEach(assertEnglish);
+  [en.older('Merlin'), en.mergeOf('Arthur', 'Merlin'), en.seen('3 days ago'), en.mergedRow('Arthur', 'Merlin')].forEach(assertEnglish);
+  [en.mergedShown('Arthur'), en.mergedOn('November 2, 2026'), en.undoOf('Arthur', 'Merlin')].forEach(assertEnglish);
+  assert.equal(fr.requested(1), '1 titre demandé');
+  assert.equal(fr.requested(4), '4 titres demandés');
+  assert.equal(en.requested(1), '1 track requested');
+  assert.equal(fr.mergeAll(3), 'Tout fusionner (3)');
+  // « Séparer Testeur de Sire Testeur », « Séparer Merlin d’Arthur ».
+  assert.equal(fr.undoOf('Testeur', 'Sire Testeur'), 'Testeur de Sire Testeur');
+  assert.equal(fr.undoOf('Merlin', 'Arthur'), 'Merlin d’Arthur');
+  assert.equal(fr.mergedRow(fr.older('Testeur'), 'Testeur'), 'Testeur (anciennes écoutes) et Testeur : même personne');
+  // The Statistics page points to this section.
+  assert.equal(messages.fr.sections.membres.label, 'Membres des statistiques');
+});
+
 test('the address of the administrator list matches the section and field names', () => {
   // components/access.messages.ts points to Settings › Chat and commands › Administrators.
   assert.equal(messages.en.sections.chat.label, 'Chat and commands');

@@ -24,6 +24,7 @@ import {
   type SectionId,
   type SectionKey,
 } from './model';
+import { MembersSection } from './MembersSection';
 import { DangerZone, MotionSection, PasswordSection, SaisonSection } from './OtherSections';
 import SaveBar from './SaveBar';
 import st from './Settings.module.css';
@@ -106,6 +107,8 @@ function FullSettings({ me }: { me: Me }) {
   const [serverError, setServerError] = useState<string | null>(null);
   const [active, setActive] = useState<SectionId>('serveur');
   const [offer, setOffer] = useState<DraftOffer | null>(null);
+  // Statistics reset from the danger zone: the members section reads its lists again.
+  const [statsVersion, setStatsVersion] = useState(0);
 
   const apply = useCallback((c: ConfigView) => {
     const d = fromConfig(c);
@@ -466,7 +469,8 @@ function FullSettings({ me }: { me: Me }) {
             <PasswordSection cfg={cfg} allowed={me.role === 'owner'} />
             <SaisonSection me={me} />
             <MotionSection />
-            <DangerZone />
+            <MembersSection version={statsVersion} />
+            <DangerZone onReset={() => setStatsVersion((v) => v + 1)} />
             <SaveBar
               visible={barVisible}
               changes={changed.size}

@@ -21,7 +21,7 @@ const LOCAL = {
   sapin: s.sapin,
 } as const;
 
-type Common = 'coche' | 'plus' | 'croix' | 'etoile' | 'etoile-creuse' | 'rond' | 'engrenage';
+type Common = 'coche' | 'plus' | 'croix' | 'etoile' | 'etoile-creuse' | 'rond' | 'engrenage' | 'utilisateur';
 export type IconName = keyof typeof LOCAL | Common;
 
 export function Ico({ name, size, className }: { name: IconName; size?: 's' | 'l' | 'xl'; className?: string }) {
@@ -50,6 +50,7 @@ export const SECTION_ICONS: Record<string, IconName> = {
   securite: 'cle',
   saison: 'sapin',
   animations: 'etoile',
+  membres: 'utilisateur',
   danger: 'flamme',
 };
 

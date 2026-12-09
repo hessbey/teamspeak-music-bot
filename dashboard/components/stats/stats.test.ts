@@ -165,14 +165,10 @@ test('members are told apart by their identifier, not their nickname', () => {
   assert.deepEqual(honorsOf(honors, merlin.id).map((h) => h.key), honors.filter((h) => h.winner.id === merlin.id).map((h) => h.def.key));
   assert.deepEqual(honorsOf(honors, old.id), [], 'the namesake does not inherit the titles of the other');
   assert.equal(membersMessages.en.aka('Arthur, Merlin'), 'Other nicknames: Arthur, Merlin');
-  assert.equal(
-    membersMessages.fr.mergeText('Arthur'),
-    'Arthur et le membre choisi compteront comme un seul, sous le plus récent de leurs pseudos. Tu pourras les séparer plus tard.',
-  );
-  // « Séparer Testeur de Sire Testeur », « Séparer Merlin d’Arthur ».
-  assert.equal(messages.fr.page.undoOf('Testeur', 'Sire Testeur'), 'Testeur de Sire Testeur');
-  assert.equal(messages.fr.page.undoOf('Merlin', 'Arthur'), 'Merlin d’Arthur');
-  assert.equal(messages.fr.page.mergedRow(messages.fr.page.bare('Testeur'), 'Testeur'), 'Testeur (anciennes écoutes) et Testeur : même personne');
+  // Those who may merge members: a notice when the bot suggests merges, the tools are in Settings.
+  assert.equal(messages.fr.page.suggestionsNotice(1), '1 ancien pseudo pourrait appartenir à un membre.');
+  assert.equal(messages.fr.page.suggestionsNotice(3), '3 anciens pseudos pourraient appartenir à des membres.');
+  assert.equal(messages.en.page.suggestionsNotice(1200), '1,200 older nicknames could belong to members.');
 });
 
 test('members of the same name are told apart for everyone', () => {
@@ -194,7 +190,7 @@ test('members of the same name are told apart for everyone', () => {
   assert.equal(sharedNames([merlin, today]).size, 0);
 });
 
-test('the merge dialog tells members of the same name apart', () => {
+test('the merge dialog (Settings) tells members of the same name apart', () => {
   const now = view().now;
   const users = [
     user({ id: 'a000000000000000', name: 'Kay', last_seen: now - 2 * 3600 }),
@@ -264,15 +260,10 @@ test('English statistics texts contain no French', () => {
     ...[0, 6, 12, 23].map((h) => hourPhrase('en', h)),
     ...buildSeries('en', view()).buckets.flatMap((b) => [b.long, b.short, b.phrase]),
     ...metrics('en').map((m) => m.spoken(2)),
-    t.page.mergedRow('Arthur', t.page.bare('Merlin')),
-    t.page.mergedShown('Arthur'),
-    t.page.mergedOn('November 2, 2026'),
-    t.page.undoOf('Arthur', 'Merlin'),
+    t.page.suggestionsNotice(1),
+    t.page.suggestionsNotice(3),
     membersMessages.en.nicknameOnlyHint,
     membersMessages.en.olderPlays,
-    membersMessages.en.mergePlaceholder,
-    membersMessages.en.mergeTitle('Arthur'),
-    membersMessages.en.mergeText('Arthur'),
   ];
   for (const s of out) assertEnglish(s);
 });

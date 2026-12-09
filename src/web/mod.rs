@@ -224,6 +224,8 @@ fn router(state: St) -> Router {
 		.route("/api/stats/reset", post(stats_reset))
 		.route("/api/stats/merge", post(stats_merge))
 		.route("/api/stats/unmerge", post(stats_unmerge))
+		.route("/api/stats/members", get(stats_members))
+		.route("/api/stats/suggestions/accept", post(stats_suggestions_accept))
 		.route("/api/blindtest", get(blind_get))
 		.route("/api/blindtest/start", post(blind_start))
 		.route("/api/blindtest/join", post(blind_join))

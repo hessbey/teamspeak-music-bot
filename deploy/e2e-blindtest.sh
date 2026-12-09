@@ -6,7 +6,8 @@
 # author and the admins, UID never sent), removing the playing track from its playlist (skipped,
 # not replayed by repeat, kept out, restored; refused during a game and for others' playlists),
 # statistics through a nickname change (one member, old lines, merging members and undoing it,
-# merged older nicknames following their owner, merges named after a reset),
+# older nicknames suggested for their owner and never merged by themselves, merges named after a
+# reset),
 # bot language (French run, then English replies in the chat and the dashboard API), end of
 # TeamSpeak sessions and server outage.
 #
@@ -918,10 +919,15 @@ check "... no member Testeur left" is "$(jqb '[.users[] | select(.name == "Teste
 check "... top DJ: Testeur2" is "$(jqb '.top_requesters[0].name')" Testeur2
 check "... recent plays keep the names of the time" is "$(jqb '[.recent[0].by, .recent[1].by] | join("/")')" "Testeur2/Testeur"
 check "... no TeamSpeak identifier in the statistics" bash -c '! grep -qF -- "$1" <<<"$2"' _ "$TESTEUR_UID" "$BODY"
-check "... merged members listed for a listed admin" is "$(jqb '.merges | type')" array
+check "... number of suggestions for a listed admin, no merges list" is "$(jqb '.suggestions | type')/$(jqb 'has("merges")')" number/false
 api GET "/api/stats?days=3650" "" "$AJAR"
-check "member: no merged members list" is "$STATUS/$(jqb 'has("merges")')" "200/false"
+check "member: no suggestions" is "$STATUS/$(jqb 'has("suggestions")')" "200/false"
 check "member: no TeamSpeak identifier" bash -c '! grep -qF -- "$1" <<<"$2"' _ "$TESTEUR_UID" "$BODY"
+api GET /api/stats/members "" "$JAR"
+check "merge tools for a listed admin → 200, members and merges" is "$STATUS/$(jqb '.members | length > 0')/$(jqb '.merges | type')" "200/true/array"
+check "... no TeamSpeak identifier" bash -c '! grep -qF -- "$1" <<<"$2"' _ "$TESTEUR_UID" "$BODY"
+api GET /api/stats/members "" "$AJAR"
+check "merge tools for a member → 403" is "$STATUS" 403
 
 # Old line, recorded before identities were: merged by hand, then undone.
 printf '{"t":%s,"title":"Air ancien","src":"autre","by":"Ancien","secs":30,"end":"fini"}\n' "$(( $(date +%s) - 100 ))" >>"$DATA/history.jsonl"
@@ -940,6 +946,7 @@ check "merge by the admin → 200" is "$STATUS/$(jqb .message)" "200/« Ancien �
 api GET "/api/stats?days=3650" "" "$JAR"
 check "... one member fewer, Ancien counted for Testeur2" \
 	is "$(jqb '.users | length')/$(jqb '[.users[] | select(.name == "Testeur2")][0].aka | index("Ancien") != null')" "$((N_USERS - 1))/true"
+api GET /api/stats/members "" "$JAR"
 check "... listed: Ancien (nickname only) and Testeur2, shown as Testeur2" \
 	is "$(jqb '.merges[0] | "\(.from)/\(.from_linked)/\(.into)/\(.into_linked)/\(.shown)"')" "Ancien/false/Testeur2/true/Testeur2"
 MERGE_ID="$(jqb '.merges[0].id')"
@@ -949,7 +956,9 @@ check "undo by a member → 403" is "$STATUS" 403
 API_ORIGIN="$BASE" api POST /api/stats/unmerge "{\"id\":\"$MERGE_ID\"}" "$JAR"
 check "undo by the admin → 200" is "$STATUS/$(jqb .message)" "200/« Ancien » compte de nouveau à part."
 api GET "/api/stats?days=3650" "" "$JAR"
-check "... Ancien counted apart again" is "$(jqb '.users | length')/$(jqb '.merges | length')" "$N_USERS/0"
+N_NOW="$(jqb '.users | length')"
+api GET /api/stats/members "" "$JAR"
+check "... Ancien counted apart again" is "$N_NOW/$(jqb '.merges | length')" "$N_USERS/0"
 
 # The chat summary counts the same way.
 n="$(pm_count)"
@@ -968,8 +977,8 @@ to_member 6 "0|QUIT"
 exec 5>&- 6>&-
 
 # Older nicknames of one person, merged by hand right after the update; their owner then comes back
-# under one of them: one member, tied to the identity.
-say "Statistics: merged older nicknames follow their owner"
+# under one of them: suggested for the identity, never merged by itself.
+say "Statistics: older nicknames suggested for their owner"
 NOW_S="$(date +%s)"
 for x in "Lanceur 300" "Lanceur 290" "Lance 280"; do
 	printf '{"t":%s,"title":"Air de %s","src":"autre","by":"%s","secs":20,"end":"fini"}\n' "$((NOW_S - ${x#* }))" "${x% *}" "${x% *}"
@@ -980,20 +989,38 @@ LANCE_ID="$(jqb '.users[] | select(.name == "Lance") | .id')"
 LANCEUR_ID="$(jqb '.users[] | select(.name == "Lanceur") | .id')"
 lances() { jqb '[.users[] | select(.name == "Lance" or .name == "Lanceur")] | sort_by(.name) | map("\(.name)/\(.requested)/\(.linked)") | join(",")'; }
 check "older lines read: Lance and Lanceur, nickname only" is "$(lances)" "Lance/1/false,Lanceur/2/false"
+check "... nothing suggested: nobody used them since" is "$(jqb .suggestions)" 0
 API_ORIGIN="$BASE" api POST /api/stats/merge "{\"from\":\"$LANCE_ID\",\"into\":\"$LANCEUR_ID\"}" "$JAR"
 check "Lance merged into Lanceur → 200" is "$STATUS/$(jqb .message)" "200/« Lance » et « Lanceur » ne font plus qu'un, sous le nom « Lance »."
 api GET "/api/stats?days=3650" "" "$JAR"
 check "... one member, shown as the latest nickname" is "$(lances)" "Lance/3/false"
 ts "0|NICK Lanceur"
 check "Testeur now called Lanceur" wait_for 15 name_listed Lanceur
-lance_linked() {
-	api GET "/api/stats?days=3650" "" "$JAR"
-	is "$(jqb ".users[] | select(.id == \"$INTO_ID\") | \"\(.name)/\(.requested)/\(.linked)\"")" "Lanceur/$((T_REQ + 3))/true" >/dev/null
+suggested() {
+	api GET /api/stats/members "" "$JAR"
+	is "$(jqb '[.suggestions[] | "\(.from.name)/\(.from.requested)/\(.from.linked)/\(.into.id)/\(.into.linked)"] | join(",")')" "Lance/3/false/$INTO_ID/true" >/dev/null
 }
-check "... the merged nicknames now count for Testeur's identity" wait_for 30 lance_linked
+check "... the merged nicknames are suggested for Testeur's identity" wait_for 30 suggested
+SUGG="$BODY"
+check "... no TeamSpeak identifier in the suggestions" bash -c '! grep -qF -- "$1" <<<"$2"' _ "$TESTEUR_UID" "$SUGG"
+api GET "/api/stats?days=3650" "" "$JAR"
+check "... but not merged by themselves" \
+	is "$(jqb '[.users[] | select(.linked | not) | select(.name == "Lance")] | map("\(.requested)") | join(",")')/$(jqb ".users[] | select(.id == \"$INTO_ID\") | .requested")" "3/$T_REQ"
+check "... one suggestion counted on the Statistics page" is "$(jqb .suggestions)" 1
+PAIRS="$(jq -c '{pairs: [.suggestions[] | {from: .from.id, into: .into.id}]}' <<<"$SUGG")"
+API_ORIGIN="$BASE" api POST /api/stats/suggestions/accept "$PAIRS" "$AJAR"
+check "suggestion accepted by a member → 403" is "$STATUS" 403
+API_ORIGIN="http://ailleurs.example" api POST /api/stats/suggestions/accept "$PAIRS" "$JAR"
+check "suggestion accepted from another site → 403" is "$STATUS" 403
+API_ORIGIN="$BASE" api POST /api/stats/suggestions/accept "$PAIRS" "$JAR"
+check "suggestion accepted by the admin → 200" is "$STATUS/$(jqb .message)" "200/Les anciennes écoutes de « Lance » comptent maintenant pour « Lanceur »."
+api GET "/api/stats?days=3650" "" "$JAR"
+check "... the older nicknames now count for Testeur's identity" \
+	is "$(jqb ".users[] | select(.id == \"$INTO_ID\") | \"\(.name)/\(.requested)/\(.linked)\"")/$(jqb .suggestions)" "Lanceur/$((T_REQ + 3))/true/0"
 check "... no nickname-only Lance or Lanceur left" is "$(jqb '[.users[] | select((.name == "Lance" or .name == "Lanceur") and (.linked | not))] | length')" 0
-check "... still listed as made, shown as Lanceur" \
-	is "$(jqb '.merges[0] | "\(.from)/\(.from_linked)/\(.into)/\(.into_linked)/\(.shown)"')" "Lance/false/Lanceur/false/Lanceur"
+api GET /api/stats/members "" "$JAR"
+check "... listed as an ordinary merge, after the first one" \
+	is "$(jqb '[.merges[] | "\(.from)/\(.from_linked)/\(.into_linked)/\(.shown)"] | join(",")')" "Lance/false/false/Lanceur,Lanceur/false/true/Lanceur"
 ts "0|NICK Testeur"
 check "back to Testeur" wait_for 15 name_listed Testeur
 
@@ -1008,10 +1035,10 @@ API_ORIGIN="$BASE" api POST /api/stats/merge "{\"from\":\"$PERC_ID\",\"into\":\"
 check "Perceval merged into Ancien → 200" is "$STATUS" 200
 API_ORIGIN="$BASE" api POST /api/stats/reset "" "$JAR"
 check "statistics reset → 200" is "$STATUS" 200
-api GET "/api/stats?days=3650" "" "$JAR"
+api GET /api/stats/members "" "$JAR"
 check "... merges kept, each side named as when merged" \
-	is "$(jqb '[.merges[] | "\(.from)/\(.into)"] | join(",")')" "Lance/Lanceur,Perceval/Ancien"
-check "... no empty name" is "$(jqb '[.merges[] | .from, .into, .shown | select(. == "")] | length')" 0
+	is "$(jqb '[.merges[] | "\(.from)/\(.into)"] | join(",")')" "Lance/Lanceur,Lanceur/Lanceur,Perceval/Ancien"
+check "... no empty name, nothing suggested" is "$(jqb '[.merges[] | .from, .into, .shown | select(. == "")] | length')/$(jqb '.suggestions | length')" 0/0
 API_ORIGIN="$BASE" api POST /api/stats/unmerge "{\"id\":\"$PERC_ID\"}" "$JAR"
 check "undo Perceval → 200, named" is "$STATUS/$(jqb .message)" "200/« Perceval » compte de nouveau à part."
 

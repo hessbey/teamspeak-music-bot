@@ -4,7 +4,6 @@
 
 import type { Catalog } from '../../lib/i18n/core.ts';
 import { fmtNumber, plural } from '../../lib/i18n/format.ts';
-import { dePrefix } from './members.messages.ts';
 
 /** Piece of a sentence: plain text, bold (`b`) or a quoted title (`q`, quotes included). */
 export type Seg = string | { b: string } | { q: string };
@@ -74,20 +73,10 @@ const en = {
     resetConfirm: 'Confirm the reset',
     resetYes: 'Yes, clear everything',
     resetButton: 'Reset',
-    mergedTitle: 'Merged members',
-    mergedSub: 'Members an administrator tied to another one. Only administrators see this list.',
-    mergedRow: (from: string, into: string) => `${from} and ${into}: same person`,
-    /** A side of a merge that is a nickname's older plays (no TeamSpeak identity of its own; it
-     *  may follow one since). */
-    bare: (name: string) => `${name} (older plays)`,
-    mergedShown: (name: string) => `Shown as ${name}`,
-    mergedOn: (date: string) => `merged on ${date}`,
-    undo: 'Undo',
-    undoing: 'Undoing…',
-    /** Hidden end of the Undo button: " the merge of Arthur and Merlin". */
-    undoOf: (from: string, into: string) => `the merge of ${from} and ${into}`,
-    merged: 'Members merged.',
-    unmerged: 'Member counted separately again.',
+    /** Notice for those who may merge members, when the bot suggests merges (Settings). */
+    suggestionsNotice: (n: number) =>
+      n === 1 ? '1 older nickname could belong to a member.' : `${fmtNumber('en', n)} older nicknames could belong to members.`,
+    suggestionsLink: 'Review them in Settings',
   },
   chart: {
     backToChart: 'Back to the chart',
@@ -306,18 +295,9 @@ const fr: StatsMessages = {
     resetConfirm: 'Confirmer la remise à zéro',
     resetYes: 'Oui, tout effacer',
     resetButton: 'Remettre à zéro',
-    mergedTitle: 'Membres fusionnés',
-    mergedSub: "Les membres qu'un administrateur a rattachés à un autre. Seuls les administrateurs voient cette liste.",
-    mergedRow: (from, into) => `${from} et ${into} : même personne`,
-    bare: (name) => `${name} (anciennes écoutes)`,
-    mergedShown: (name) => `Affiché sous le nom ${name}`,
-    mergedOn: (date) => `fusionnés le ${date}`,
-    undo: 'Séparer',
-    undoing: 'Séparation…',
-    /** « Séparer Arthur de Merlin ». */
-    undoOf: (from, into) => `${from} ${dePrefix(into)}${into}`,
-    merged: 'Membres fusionnés.',
-    unmerged: 'Membre de nouveau compté à part.',
+    suggestionsNotice: (n) =>
+      n === 1 ? '1 ancien pseudo pourrait appartenir à un membre.' : `${fmtNumber('fr', n)} anciens pseudos pourraient appartenir à des membres.`,
+    suggestionsLink: 'Les vérifier dans les réglages',
   },
   chart: {
     backToChart: 'Revenir au graphique',

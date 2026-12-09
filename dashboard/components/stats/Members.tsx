@@ -12,7 +12,6 @@ import {
   type Ref,
 } from 'react';
 
-import { SelectDialog } from '@/components/music/Dialog';
 import { safeHref } from '@/lib/api';
 import { fmtDate, fmtNumber, useLang, useT } from '@/lib/i18n';
 import type { StatsView, UserStats } from '@/lib/types';
@@ -24,7 +23,6 @@ import {
   crestColor,
   honorsOf,
   initial,
-  mergeChoices,
   metricDef,
   metrics,
   nameMarker,
@@ -105,13 +103,13 @@ interface FicheProps {
   id: string;
   headingRef?: Ref<HTMLHeadingElement>;
   onEscape?: () => void;
-  /** Administrators: "same person as…" (absent for the others: no button at all). */
-  onMerge?: (u: UserStats) => void;
+  /** Those who may merge members (Settings): every member known by a nickname only is marked. */
+  admin: boolean;
   /** Another member is shown under the same name. */
   namesake: boolean;
 }
 
-function Fiche({ user, view, rank, count, metric, honors, hasListening, id, headingRef, onEscape, onMerge, namesake }: FicheProps) {
+function Fiche({ user, view, rank, count, metric, honors, hasListening, id, headingRef, onEscape, admin, namesake }: FicheProps) {
   const { lang } = useLang();
   const t = useT(messages);
   const won = honorsOf(honors, user.id);
@@ -139,7 +137,7 @@ function Fiche({ user, view, rank, count, metric, honors, hasListening, id, head
           </h3>
           <p className={ms.ficheRank}>{nb(t.rankLine(ordinal(lang, rank), count, m.label.toLowerCase()))}</p>
           {user.aka.length > 0 && <p className={ms.ficheAka}>{t.aka(user.aka.map((n) => shownName(lang, n)).join(', '))}</p>}
-          {(onMerge || namesake) && !user.linked && <p className={ms.ficheAka}>{t.nicknameOnlyHint}</p>}
+          {(admin || namesake) && !user.linked && <p className={ms.ficheAka}>{t.nicknameOnlyHint}</p>}
         </div>
       </header>
       {won.length > 0 && (
@@ -254,14 +252,6 @@ function Fiche({ user, view, rank, count, metric, honors, hasListening, id, head
           </dd>
         </div>
       </dl>
-      {onMerge && (
-        <div className={ms.ficheAdmin}>
-          <button type="button" className="btn btn--ghost btn--small" onClick={() => onMerge(user)}>
-            <span className="px-icon px-icon--utilisateur px-icon--s" aria-hidden="true" />
-            {t.sameAs}
-          </button>
-        </div>
-      )}
     </article>
   );
 }
@@ -274,12 +264,11 @@ interface Props {
   view: StatsView;
   animated: boolean;
   range: string;
-  /** Administrators: merge `from` into the member `into` (`UserStats.id`). Resolves to true once
-   *  done and the statistics reloaded. Absent for the others. */
-  onMerge?: (from: UserStats, into: string) => Promise<boolean>;
+  /** Those who may merge members (Settings): members known by a nickname only are marked. */
+  admin?: boolean;
 }
 
-function Members({ view, animated, range, onMerge }: Props) {
+function Members({ view, animated, range, admin = false }: Props) {
   const { lang } = useLang();
   const t = useT(messages);
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
@@ -301,8 +290,6 @@ function Members({ view, animated, range, onMerge }: Props) {
   const [focusFiche, setFocusFiche] = useState(0);
   // "Voir la fiche" button of a plate that opened the card: Escape brings focus back there.
   const opener = useRef<HTMLElement | null>(null);
-  // Member being merged into another one (dialog open).
-  const [merging, setMerging] = useState<UserStats | null>(null);
 
   // New period: back to listening time if it exists, otherwise to requests.
   useEffect(() => {
@@ -320,7 +307,7 @@ function Members({ view, animated, range, onMerge }: Props) {
   // Members shown under the same name are told apart: the older plays of a nickname are marked.
   const shared = useMemo(() => sharedNames(users), [users]);
   const marker = (u: UserStats) => {
-    const m = nameMarker(lang, u, shared, !!onMerge);
+    const m = nameMarker(lang, u, shared, admin);
     return m && <span className={ms.bare}> ({m})</span>;
   };
 
@@ -367,24 +354,6 @@ function Members({ view, animated, range, onMerge }: Props) {
     setPreview(null);
     setSelected(h.winner.id);
     setFocusFiche((n) => n + 1);
-  };
-
-  // The other members, by name, told apart when several share one.
-  const mergeOptions = useMemo(
-    () => (merging ? mergeChoices(lang, users.filter((u) => u.id !== merging.id), view.now) : []),
-    [merging, users, lang, view.now],
-  );
-
-  const merge = async (into: string) => {
-    if (!merging || !onMerge) return false;
-    const ok = await onMerge(merging, into);
-    if (ok) {
-      // The merged member is gone: the card shows the one it now counts as.
-      setPreview(null);
-      setSelected(into);
-      requestAnimationFrame(() => setFocusFiche((n) => n + 1));
-    }
-    return ok;
   };
 
   const rankOf = (u: UserStats) => sorted.indexOf(u);
@@ -494,7 +463,7 @@ function Members({ view, animated, range, onMerge }: Props) {
       id={inline ? `${ficheId}-${rankOf(u)}` : ficheId}
       headingRef={ficheHeading}
       onEscape={backToRow}
-      onMerge={onMerge && users.length > 1 ? setMerging : undefined}
+      admin={admin}
       namesake={shared.has(u.name)}
     />
   );
@@ -646,19 +615,6 @@ function Members({ view, animated, range, onMerge }: Props) {
           </div>
         )}
       </div>
-      {onMerge && (
-        <SelectDialog
-          open={!!merging}
-          title={merging ? t.mergeTitle(shownName(lang, merging.name)) : ''}
-          message={merging ? <p>{t.mergeText(shownName(lang, merging.name))}</p> : undefined}
-          label={t.mergeLabel}
-          options={mergeOptions}
-          placeholder={t.mergePlaceholder}
-          submitLabel={t.mergeSubmit}
-          onSubmit={merge}
-          onClose={() => setMerging(null)}
-        />
-      )}
     </section>
   );
 }

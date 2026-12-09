@@ -19,6 +19,8 @@ const MAX_LINES: usize = 300_000;
 const MAX_USERS: usize = 200;
 /// Maximum number of other nicknames shown for a person.
 const MAX_AKA: usize = 4;
+/// Maximum number of members listed in the merge tools.
+const MAX_MEMBERS: usize = 5000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Entry {
@@ -205,9 +207,10 @@ pub struct StatsView {
 	pub users: Vec<UserStats>,
 	/// The `users` list was cut at `MAX_USERS` people.
 	pub users_truncated: bool,
-	/// Members merged by an administrator (sent to those who can change settings only).
+	/// Number of merges suggested for the older plays of nicknames (sent to those who can merge
+	/// members only).
 	#[serde(skip_serializing_if = "Option::is_none")]
-	pub merges: Option<Vec<MergeView>>,
+	pub suggestions: Option<usize>,
 }
 
 /// A merge, as the dashboard shows it.
@@ -217,8 +220,8 @@ pub struct MergeView {
 	pub id: String,
 	/// Name of the merged person.
 	pub from: String,
-	/// `from` is a TeamSpeak identity (`false`: a nickname's older plays, which may follow an
-	/// identity since the merge).
+	/// `from` is a TeamSpeak identity (`false`: a nickname's older plays, which may have been
+	/// merged with an identity since).
 	pub from_linked: bool,
 	/// Name of the member the administrator chose.
 	pub into: String,
@@ -227,6 +230,44 @@ pub struct MergeView {
 	/// Name the merged member is shown under (the latest nickname of the group).
 	pub shown: String,
 	pub t: u64,
+}
+
+/// A member in brief, for the merge tools of the Settings page.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct MemberBrief {
+	/// Opaque identifier (`UserStats::id`).
+	pub id: String,
+	/// Latest nickname.
+	pub name: String,
+	/// Other nicknames, the most recent first (at most `MAX_AKA`).
+	pub aka: Vec<String>,
+	/// Tied to a TeamSpeak identity (`false`: a nickname only).
+	pub linked: bool,
+	/// Tracks requested and played, since the history began.
+	pub requested: u64,
+	/// Tracks heard.
+	pub tracks_heard: u64,
+	/// Last play they appear in, or last time the bot saw them on the server (0: never).
+	pub last_seen: u64,
+}
+
+/// A merge the bot suggests: the older plays of a nickname, and the only member ever seen with it.
+#[derive(Debug, Serialize)]
+pub struct SuggestionView {
+	/// The older plays (a nickname only).
+	pub from: MemberBrief,
+	/// The member they would join (tied to a TeamSpeak identity).
+	pub into: MemberBrief,
+}
+
+/// The merge tools of the Settings page: every member, the suggested merges and the merges made.
+#[derive(Debug, Serialize)]
+pub struct MembersView {
+	/// Every member since the history began, the biggest listeners first (at most `MAX_MEMBERS`).
+	pub members: Vec<MemberBrief>,
+	pub members_truncated: bool,
+	pub suggestions: Vec<SuggestionView>,
+	pub merges: Vec<MergeView>,
 }
 
 impl History {
@@ -263,7 +304,7 @@ impl History {
 #[derive(Default)]
 struct Users<'a> {
 	of: HashMap<&'a str, HashSet<&'a str>>,
-	/// Seen with too many identities on the server to remember them: never linked.
+	/// Seen with too many identities on the server to remember them: never suggested.
 	shared: HashSet<&'a str>,
 }
 
@@ -348,14 +389,17 @@ impl<'a> Sets<'a> {
 /// Who each name of the history is. A line records a nickname and, in newer lines, the TeamSpeak
 /// identity behind it: the statistics count per identity, under its latest nickname.
 ///
-/// The people are groups of identities and nicknames:
-/// - an administrator's merge puts its two sides in one group, whichever way it was made;
-/// - a group without any identity (older lines, nicknames merged together) joins the identity its
-///   nicknames point to: the only one ever seen with each of them, in the history or on the server
-///   (identities merged together count as one). A nickname used by several identities links
-///   nothing, and such a link never makes two identities one person;
-/// - a nickname merged with an identity belongs to that identity's group for good: someone else
-///   taking it later is counted apart.
+/// The people are groups of identities and nicknames, and only administrators make them: a merge
+/// puts its two sides in one group, whichever way it was made. Nothing else joins two groups. The
+/// older plays of a nickname (recorded before identities were) stay a member of their own until an
+/// administrator merges them, even when someone uses that nickname today; a nickname merged with an
+/// identity belongs to that identity's group for good, and someone else taking it later is counted
+/// apart.
+///
+/// For the older plays, the resolver also works out the merges it suggests: a group without any
+/// identity whose nicknames point to a single one, the only identity ever seen with each of them
+/// in the history or on the server (identities merged together count as one). A nickname used by
+/// several identities suggests nothing.
 ///
 /// Everything is worked out again from the history and the merges at each request: the order in
 /// which merges were made and identities appeared does not matter.
@@ -368,6 +412,9 @@ struct Resolver<'a> {
 	rep: Vec<usize>,
 	/// Per group (by its `rep`): its identities, when it has some.
 	uids: HashMap<usize, Vec<&'a str>>,
+	/// Suggested merges, by `rep`: a group without any identity, and the group of the only identity
+	/// its nicknames point to.
+	suggested: Vec<(usize, usize)>,
 	/// Recorded (name, identity) → person (`None`: the dashboard, counted for nobody).
 	cache: HashMap<(&'a str, Option<&'a str>), Option<usize>>,
 	/// Per person: the key of its group.
@@ -411,7 +458,11 @@ impl<'a> Resolver<'a> {
 			let (a, b) = (sets.id(Node::of(&m.from)), sets.id(Node::of(&m.into)));
 			sets.union(a, b);
 		}
-		// The groups the administrators made, and each nickname of the older lines alone.
+		// The groups without any identity (older plays, nicknames merged together), and the
+		// identity their nicknames point to: the only one ever seen with each of them (identities
+		// an administrator merged count as one). Several identities, or one nickname shared, and
+		// nothing is suggested. A nickname that an administrator merged with an identity is in that
+		// identity's group already: nothing is suggested for it.
 		let mut bare: BTreeMap<usize, Vec<&'a str>> = BTreeMap::new();
 		let mut with_uid: HashSet<usize> = HashSet::new();
 		for i in 0..sets.nodes.len() {
@@ -423,13 +474,7 @@ impl<'a> Resolver<'a> {
 				}
 			}
 		}
-		// A group without an identity joins the one its nicknames point to: the only identity ever
-		// seen with each of them (identities an administrator merged count as one). Several
-		// identities, or one nickname shared, and it stays as it is. Decided on the administrators'
-		// groups, then applied: the result does not depend on the order. A nickname that an
-		// administrator merged with an identity is in that identity's group already: whoever takes
-		// it later does not take that group over.
-		let mut links = Vec::new();
+		let mut pairs = Vec::new();
 		for (&g, names) in &bare {
 			if with_uid.contains(&g) {
 				continue;
@@ -445,27 +490,17 @@ impl<'a> Resolver<'a> {
 				}
 			}
 			if let (Some(t), false) = (target, shared) {
-				links.push((g, t));
+				pairs.push((g, t));
 			}
 		}
-		// The nodes that joined their group through such a link (not by an administrator's merge).
-		let joined: Vec<bool> = {
-			let linked: HashSet<usize> = links.iter().map(|(g, _)| *g).collect();
-			(0..sets.nodes.len()).map(|i| linked.contains(&sets.find(i))).collect()
-		};
-		for (a, b) in links {
-			sets.union(a, b);
-		}
-		// What a group goes by: a node no merge starts from (a new merge may start from it), then
-		// one of the administrators' own groups rather than a nickname linked to it (a merge made
-		// with that key must land on the identity's side, not tie an identity to the nickname, which
-		// would stop its link), an identity first, then the smallest. Every administrators' group
-		// has a node no merge starts from: the key never falls on a linked nickname.
+		// What a group goes by: a node no merge starts from (a new merge may start from it), an
+		// identity first, then the smallest. Each group made by merges has such a node, unless a
+		// cycle was written into the file by hand.
 		let from: HashSet<Node> = dir.merge_list.iter().map(|m| Node::of(&m.from)).collect();
 		let mut best: HashMap<usize, usize> = HashMap::new();
 		for i in 0..sets.nodes.len() {
 			let g = sets.find(i);
-			let rank = |j: usize| (from.contains(&sets.nodes[j]), joined[j], sets.nodes[j]);
+			let rank = |j: usize| (from.contains(&sets.nodes[j]), sets.nodes[j]);
 			match best.get(&g) {
 				Some(b) if rank(*b) <= rank(i) => {}
 				_ => {
@@ -482,12 +517,14 @@ impl<'a> Resolver<'a> {
 				uids.entry(r).or_default().push(u);
 			}
 		}
+		let suggested = pairs.into_iter().map(|(g, t)| (best[&g], best[&t])).collect();
 		let mut r = Self {
 			dir,
 			ids: sets.ids,
 			nodes: sets.nodes,
 			rep,
 			uids,
+			suggested,
 			cache: HashMap::new(),
 			keys: Vec::new(),
 			reps: Vec::new(),
@@ -507,7 +544,7 @@ impl<'a> Resolver<'a> {
 		r
 	}
 
-	/// The `rep` of a node's group (a node of its own when no merge nor link names it).
+	/// The `rep` of a node's group (a node of its own when no merge names it).
 	fn rep_of(&mut self, n: Node<'a>) -> usize {
 		if let Some(i) = self.ids.get(&n) {
 			return self.rep[*i];
@@ -645,6 +682,27 @@ impl<'a> Resolver<'a> {
 			})
 			.collect()
 	}
+
+	/// The suggested merges whose older plays are a person of the statistics: (that person, the
+	/// `rep` of the group they would join, and that group), by the older nickname.
+	fn suggestions(&self) -> Vec<(usize, usize, Found)> {
+		let mut out: Vec<(usize, usize, Found)> = self
+			.suggested
+			.iter()
+			.filter_map(|&(from, into)| {
+				let i = *self.index.get(&from)?;
+				let key = self.nodes[into].key();
+				let name = match (self.index.get(&into), self.seen_name(into)) {
+					(Some(j), _) => self.name(*j),
+					(None, Some(seen)) => seen.name.clone(),
+					(None, None) => self.key_name(&key),
+				};
+				Some((i, into, Found { key, name, linked: true }))
+			})
+			.collect();
+		out.sort_by_cached_key(|(i, _, _)| (self.name(*i).to_lowercase(), self.dir.id_of(&self.keys[*i])));
+		out
+	}
 }
 
 /// Stands for a member nothing names any more (merged, then the statistics were reset).
@@ -670,6 +728,76 @@ pub fn find_people(entries: &[Entry], dir: &Directory, ids: &[&str]) -> Vec<Opti
 	ids.iter()
 		.map(|id| known.get(*id).map(|i| Found { key: r.keys[*i].clone(), name: r.name(*i), linked: r.linked(*i) }))
 		.collect()
+}
+
+/// A merge the bot suggests, with the keys to make it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Suggested {
+	/// The older plays of a nickname.
+	pub from: Found,
+	/// The member they would join.
+	pub into: Found,
+}
+
+/// The merges the bot suggests for the older plays of nicknames in the statistics of `entries`.
+pub fn find_suggestions(entries: &[Entry], dir: &Directory) -> Vec<Suggested> {
+	let r = Resolver::new(entries, dir);
+	r.suggestions()
+		.into_iter()
+		.map(|(i, _, into)| Suggested { from: Found { key: r.keys[i].clone(), name: r.name(i), linked: false }, into })
+		.collect()
+}
+
+/// Every member since the history began, the suggested merges and the merges made, named in `l`.
+pub fn members_view(entries: &[Entry], dir: &Directory, l: Lang) -> MembersView {
+	let mut r = Resolver::new(entries, dir);
+	let played: Vec<&Entry> = entries.iter().filter(|e| e.end != "echec").collect();
+	let played: Vec<&&Entry> = played.iter().collect();
+	let all = users(&played, &r);
+	let brief = |u: &UserStats| MemberBrief {
+		id: u.id.clone(),
+		name: u.name.clone(),
+		aka: u.aka.clone(),
+		linked: u.linked,
+		requested: u.requested,
+		tracks_heard: u.tracks_heard,
+		last_seen: u.last_seen,
+	};
+	let by_id: HashMap<&str, &UserStats> = all.iter().map(|u| (u.id.as_str(), u)).collect();
+	let suggestions = r
+		.suggestions()
+		.into_iter()
+		.map(|(i, rep, into)| {
+			let from_id = dir.id_of(&r.keys[i]);
+			let from = by_id.get(from_id.as_str()).map(|u| brief(u)).unwrap_or_else(|| MemberBrief {
+				id: from_id,
+				name: r.name(i),
+				aka: Vec::new(),
+				linked: false,
+				requested: 0,
+				tracks_heard: 0,
+				last_seen: 0,
+			});
+			// Seen on the server only, never in the history: named and dated by the server.
+			let into_id = dir.id_of(&into.key);
+			let into = by_id.get(into_id.as_str()).map(|u| brief(u)).unwrap_or_else(|| MemberBrief {
+				id: into_id,
+				name: if into.name.is_empty() { unnamed(l).to_string() } else { into.name },
+				aka: Vec::new(),
+				linked: true,
+				requested: 0,
+				tracks_heard: 0,
+				last_seen: r.seen_name(rep).map_or(0, |s| s.t),
+			});
+			SuggestionView { from, into }
+		})
+		.collect();
+	MembersView {
+		members: all.iter().take(MAX_MEMBERS).map(brief).collect(),
+		members_truncated: all.len() > MAX_MEMBERS,
+		suggestions,
+		merges: r.merge_views(unnamed(l)),
+	}
 }
 
 /// The merges, named as the statistics of `entries` show their members, in `l`.
@@ -747,9 +875,9 @@ impl UserAcc<'_> {
 	}
 }
 
-/// Per-person aggregates: requests played, listening time, tracks skipped. Failed plays and the
-/// dashboard do not count.
-fn users(played: &[&&Entry], r: &Resolver) -> (Vec<UserStats>, bool) {
+/// Per-person aggregates, from the biggest listener to the smallest: requests played, listening
+/// time, tracks skipped. Failed plays and the dashboard do not count.
+fn users(played: &[&&Entry], r: &Resolver) -> Vec<UserStats> {
 	let mut acc: HashMap<usize, UserAcc> = HashMap::new();
 	for e in played {
 		if let Some(p) = r.of(&e.by, e.by_uid.as_deref()) {
@@ -812,19 +940,18 @@ fn users(played: &[&&Entry], r: &Resolver) -> (Vec<UserStats>, bool) {
 			.then(a.name.cmp(&b.name))
 			.then(a.id.cmp(&b.id))
 	});
-	let truncated = out.len() > MAX_USERS;
-	out.truncate(MAX_USERS);
-	(out, truncated)
+	out
 }
 
 /// Statistics over the last `days` days, per person as `dir` resolves them.
 pub fn compute(entries: &[Entry], dir: &Directory, now: u64, days: u64) -> StatsView {
-	compute_with(entries, dir, now, days, None)
+	compute_with(entries, dir, now, days, false)
 }
 
-/// `compute`, plus the list of merges named in `merges_in` (for those who may undo them).
-pub fn compute_with(entries: &[Entry], dir: &Directory, now: u64, days: u64, merges_in: Option<Lang>) -> StatsView {
-	let mut r = Resolver::new(entries, dir);
+/// `compute`, plus the number of suggested merges when `suggestions` (for those who may merge
+/// members).
+pub fn compute_with(entries: &[Entry], dir: &Directory, now: u64, days: u64, suggestions: bool) -> StatsView {
+	let r = Resolver::new(entries, dir);
 	let since = now.saturating_sub(days * 86_400);
 	let all: Vec<&Entry> = entries.iter().collect();
 	let period: Vec<&Entry> = entries.iter().filter(|e| e.t >= since).collect();
@@ -878,7 +1005,9 @@ pub fn compute_with(entries: &[Entry], dir: &Directory, now: u64, days: u64, mer
 		})
 		.collect();
 	recent.truncate(25);
-	let (users, users_truncated) = users(&played, &r);
+	let mut users = users(&played, &r);
+	let users_truncated = users.len() > MAX_USERS;
+	users.truncate(MAX_USERS);
 
 	StatsView {
 		now,
@@ -893,7 +1022,7 @@ pub fn compute_with(entries: &[Entry], dir: &Directory, now: u64, days: u64, mer
 		recent,
 		users,
 		users_truncated,
-		merges: merges_in.map(|l| r.merge_views(unnamed(l))),
+		suggestions: suggestions.then(|| r.suggestions().len()),
 	}
 }
 
@@ -1058,8 +1187,11 @@ mod tests {
 		assert_eq!(compute(&entries, &dir, now, 30).users[0].name, "Roi Arthur");
 	}
 
+	/// Older plays only have a nickname: they stay a member of their own, whoever uses that nickname
+	/// today. The bot suggests the safe ones (a single identity ever seen with the nickname), and
+	/// accepting a suggestion is an ordinary merge.
 	#[test]
-	fn old_lines_linked_when_safe() {
+	fn old_lines_stay_apart_and_are_suggested() {
 		let now = 100_000_000;
 		let entries = vec![
 			// Before identities were recorded.
@@ -1069,33 +1201,74 @@ mod tests {
 			),
 			// Arthur since: a single identity.
 			uid(e(now - 500, "B", "Arthur", 50, "fini"), U1),
-			// "Merlin" was used by two identities: the old line is not given to either.
+			// "Merlin" was used by two identities.
 			uid(e(now - 400, "C", "Merlin", 20, "fini"), U2),
 			uid(e(now - 300, "D", "Merlin", 20, "fini"), "autre"),
 		];
-		let mut dir = Directory::default();
+		let mut dir = Directory::with_key("cle");
 		// Lancelot never played since, but the bot saw him on the server.
 		dir.see("Lancelot", "u-lancelot", now - 50);
 		// Perceval: seen with two identities on the server.
 		dir.see("Perceval", "u-p1", now - 50);
 		dir.see("Perceval", "u-p2", now - 40);
 		let v = compute(&entries, &dir, now, 30);
-		let find = |name: &str| v.users.iter().filter(|u| u.name == name).collect::<Vec<_>>();
-		let arthur = find("Arthur");
-		assert_eq!(arthur.len(), 1);
-		assert_eq!((arthur[0].requested, arthur[0].listened_secs, arthur[0].linked), (2, 100, true));
-		let merlin = find("Merlin");
-		assert_eq!(merlin.len(), 3, "two identities and the old nickname, apart");
-		assert_eq!(merlin.iter().filter(|u| !u.linked).count(), 1);
-		let ids: HashSet<&str> = merlin.iter().map(|u| u.id.as_str()).collect();
-		assert_eq!(ids.len(), 3, "distinct identifiers");
-		let lancelot = find("Lancelot");
-		assert!(lancelot[0].linked, "linked through what the bot saw");
-		assert!(!find("Perceval")[0].linked, "shared on the server: not linked");
+		let find = |v: &StatsView, name: &str| {
+			let mut f: Vec<(u64, u64, bool)> =
+				v.users.iter().filter(|u| u.name == name).map(|u| (u.requested, u.listened_secs, u.linked)).collect();
+			f.sort();
+			f
+		};
+		assert_eq!(find(&v, "Arthur"), [(1, 0, true), (1, 100, false)], "the older plays apart from the identity");
+		assert_eq!(find(&v, "Merlin"), [(0, 100, false), (1, 0, true), (1, 0, true)], "two identities and the old nickname");
+		assert_eq!(find(&v, "Lancelot"), [(0, 60, false)], "not tied to anyone by itself");
+		assert_eq!(find(&v, "Perceval"), [(0, 10, false)]);
+		let ids: HashSet<&str> = v.users.iter().map(|u| u.id.as_str()).collect();
+		assert_eq!(ids.len(), v.users.len(), "distinct identifiers");
 		let sum = |f: fn(&UserStats) -> u64| v.users.iter().map(f).sum::<u64>();
 		assert_eq!(sum(|u| u.listened_secs), v.period.heard_secs);
 		assert_eq!(v.users.iter().filter(|u| u.requested > 0).count() as u64, v.period.distinct_requesters);
 		assert_eq!(v.users.iter().filter(|u| u.listened_secs > 0).count() as u64, v.period.distinct_listeners);
+		// Suggested: Arthur (one identity in the history) and Lancelot (one on the server); not
+		// Merlin (two identities) nor Perceval (two on the server).
+		assert_eq!(suggested(&entries, &dir), [s("Arthur", "Arthur"), s("Lancelot", "Lancelot")]);
+		let found = find_suggestions(&entries, &dir);
+		assert_eq!((&found[0].from.key, &found[0].into.key), (&nick("Arthur"), &ident(U1)));
+		assert_eq!(found[1].into.key, ident("u-lancelot"));
+		assert!(found.iter().all(|s| !s.from.linked && s.into.linked));
+		assert_eq!(compute_with(&entries, &dir, now, 30, true).suggestions, Some(2));
+		assert_eq!(v.suggestions, None, "only on request");
+		// Accepted: ordinary merges, nothing left to suggest.
+		let all = accept_all(&entries, &dir);
+		assert_eq!(all.merge_list.len(), 2);
+		let v = compute(&entries, &all, now, 30);
+		assert_eq!(find(&v, "Arthur"), [(2, 100, true)]);
+		assert_eq!(find(&v, "Lancelot"), [(0, 60, true)]);
+		assert!(suggested(&entries, &all).is_empty());
+		// One undone: back as before, suggested again.
+		let mut undone = all.clone();
+		undone.merge_list.remove(0);
+		assert_eq!(suggested(&entries, &undone), [s("Arthur", "Arthur")]);
+	}
+
+	/// Someone takes the nickname of a member who has not come back since the update: they count
+	/// apart, and nothing moves until an administrator decides.
+	#[test]
+	fn a_nickname_taken_later_gets_nothing_by_itself() {
+		let now = 100_000_000;
+		let mut entries = vec![e(now - 900, "A", "Gauvain", 10, "fini"), e(now - 800, "B", "Gauvain", 10, "fini")];
+		let mut dir = Directory::with_key("cle");
+		assert_eq!(members(&entries, &dir), [m("Gauvain", false, 2)]);
+		dir.see("Gauvain", U2, now - 100);
+		entries.push(uid(e(now - 50, "C", "Gauvain", 10, "fini"), U2));
+		assert_eq!(members(&entries, &dir), [m("Gauvain", false, 2), m("Gauvain", true, 1)]);
+		assert_eq!(suggested(&entries, &dir), [s("Gauvain", "Gauvain")], "only a suggestion");
+		// The real owner comes back under another nickname: the administrator merges them.
+		entries.push(uid(e(now - 10, "D", "Sire Gauvain", 10, "fini"), U1));
+		let found = find_people(&entries, &dir, &[&dir.id_of(&nick("Gauvain")), &dir.id_of(&ident(U1))]);
+		let (old, owner) = (found[0].clone().unwrap(), found[1].clone().unwrap());
+		dir.merge(old.key, owner.key);
+		assert_eq!(members(&entries, &dir), [m("Gauvain", true, 1), m("Sire Gauvain", true, 3)]);
+		assert!(suggested(&entries, &dir).is_empty());
 	}
 
 	#[test]
@@ -1110,35 +1283,41 @@ mod tests {
 		];
 		let count = |dir: &Directory| compute(&entries, dir, now, 30).users.len();
 		let base = Directory::default();
-		assert_eq!(count(&base), 4, "Vieux, Arthur (with its old line), Arturo, Encore");
+		assert_eq!(count(&base), 5, "Vieux, Arthur, the older Arthur plays, Arturo, Encore");
 		let mut dir = Directory::default();
 		// A nickname into an identity, an identity into another, and a chain.
 		dir.merge(PersonKey::Name("Vieux".into()), PersonKey::Uid(U1.into()));
 		dir.merge(PersonKey::Uid(U2.into()), PersonKey::Uid(U1.into()));
 		dir.merge(PersonKey::Name("Encore".into()), PersonKey::Name("Vieux".into()));
-		let v = compute_with(&entries, &dir, now, 30, Some(Lang::En));
+		dir.merge(PersonKey::Name("Arthur".into()), PersonKey::Uid(U1.into()));
+		let v = compute(&entries, &dir, now, 30);
 		assert_eq!(v.users.len(), 1);
 		let u = &v.users[0];
 		assert_eq!((u.requested, u.requested_secs), (5, 150));
 		assert_eq!(u.name, "Arthur", "the latest name of the history");
 		assert_eq!(u.aka, ["Encore", "Arturo", "Vieux"]);
 		assert_eq!(v.period.distinct_requesters, 1);
-		let m = v.merges.as_ref().unwrap();
+		let m = merge_views(&entries, &dir, Lang::En);
 		let shown: Vec<(&str, &str, &str)> = m.iter().map(|m| (m.from.as_str(), m.into.as_str(), m.shown.as_str())).collect();
 		assert_eq!(
 			shown,
-			[("Vieux", "Arthur", "Arthur"), ("Arturo", "Arthur", "Arthur"), ("Encore", "Vieux", "Arthur")],
+			[
+				("Vieux", "Arthur", "Arthur"),
+				("Arturo", "Arthur", "Arthur"),
+				("Encore", "Vieux", "Arthur"),
+				("Arthur", "Arthur", "Arthur")
+			],
 			"each side by its own name, and the name the group is shown under"
 		);
 		let kinds: Vec<(bool, bool)> = m.iter().map(|m| (m.from_linked, m.into_linked)).collect();
-		assert_eq!(kinds, [(false, true), (true, true), (false, false)]);
+		assert_eq!(kinds, [(false, true), (true, true), (false, false), (false, true)]);
 		assert_eq!(m[1].id, dir.id_of(&PersonKey::Uid(U2.into())));
-		assert!(compute(&entries, &dir, now, 30).merges.is_none(), "only on request");
 		// Undone: back as before.
 		let mut undo = dir.clone();
 		undo.merge_list.clear();
-		assert_eq!(count(&undo), 4);
-		// An administrator's merge wins over the automatic link of an old nickname.
+		assert_eq!(count(&undo), 5);
+		// The administrator decides where an older nickname goes, not the bot's suggestion.
+		assert_eq!(suggested(&entries, &base), [s("Arthur", "Arthur")]);
 		let mut dir = Directory::default();
 		dir.merge(PersonKey::Name("Arthur".into()), PersonKey::Uid(U2.into()));
 		let v = compute(&entries, &dir, now, 30);
@@ -1146,6 +1325,7 @@ mod tests {
 		assert_eq!(arturo.requested, 2, "Arturo and the old Arthur line");
 		let arthur = v.users.iter().find(|u| u.id == dir.id_of(&PersonKey::Uid(U1.into()))).unwrap();
 		assert_eq!(arthur.requested, 1);
+		assert!(suggested(&entries, &dir).is_empty());
 		// A cycle written by hand does not hang.
 		let mut dir = Directory::default();
 		dir.merge(PersonKey::Uid(U1.into()), PersonKey::Uid(U2.into()));
@@ -1171,8 +1351,7 @@ mod tests {
 		assert_eq!(people(&entries, &dir), [("Robert".to_string(), 3)]);
 		entries.push(uid(e(now - 600, "D", "Bob", 10, "fini"), U1));
 		assert_eq!(people(&entries, &dir), [("Bob".to_string(), 4)], "one member, not two Bobs");
-		let v = compute_with(&entries, &dir, now, 30, Some(Lang::En));
-		let m = &v.merges.unwrap()[0];
+		let m = &merge_views(&entries, &dir, Lang::En)[0];
 		assert_eq!((m.from.as_str(), m.into.as_str(), m.shown.as_str()), ("Bob", "Bob", "Bob"));
 		assert_eq!((m.from_linked, m.into_linked), (true, false), "the two sides still told apart");
 		// Someone else then takes the nickname: they stay apart, and nobody takes over the merge.
@@ -1198,10 +1377,10 @@ mod tests {
 			vec![uid(e(now - 900, "A", "Sire Testeur", 10, "fini"), U1), uid(e(now - 100, "B", "Merlin", 10, "fini"), U2)];
 		let mut dir = Directory::default();
 		dir.merge(PersonKey::Uid(U2.into()), PersonKey::Uid(U1.into()));
-		let v = compute_with(&entries, &dir, now, 30, Some(Lang::En));
+		let v = compute(&entries, &dir, now, 30);
 		assert_eq!(v.users.len(), 1);
 		assert_eq!(v.users[0].name, "Merlin");
-		let m = &v.merges.unwrap()[0];
+		let m = &merge_views(&entries, &dir, Lang::En)[0];
 		assert_eq!((m.from.as_str(), m.into.as_str(), m.shown.as_str()), ("Merlin", "Sire Testeur", "Merlin"));
 		assert_eq!(shown_name(&entries, &dir, &PersonKey::Uid(U1.into())), "Merlin");
 		assert_eq!(shown_name(&entries, &Directory::default(), &PersonKey::Uid(U1.into())), "Sire Testeur");
@@ -1238,10 +1417,29 @@ mod tests {
 		(name.into(), linked, requested)
 	}
 
+	/// The suggested merges: (older nickname, name of the member they would join).
+	fn suggested(entries: &[Entry], dir: &Directory) -> Vec<(String, String)> {
+		find_suggestions(entries, dir).into_iter().map(|s| (s.from.name, s.into.name)).collect()
+	}
+
+	fn s(from: &str, into: &str) -> (String, String) {
+		(from.into(), into.into())
+	}
+
+	/// `dir` with every suggested merge accepted, as the Settings page records them.
+	fn accept_all(entries: &[Entry], dir: &Directory) -> Directory {
+		let mut d = dir.clone();
+		for s in find_suggestions(entries, dir) {
+			d.merge(s.from.key, s.into.key);
+		}
+		d
+	}
+
 	/// The older plays of "Lancelot" and "Lance", merged by an administrator right after the
-	/// update, then their owner comes back: one member, whichever way the merge was made.
+	/// update, then their owner comes back: suggested for them, whichever way the merge was made,
+	/// and one member once accepted.
 	#[test]
-	fn merged_nicknames_follow_their_identity() {
+	fn merged_nicknames_are_suggested_for_their_owner() {
 		let now = 100_000_000;
 		let old = vec![
 			e(now - 900, "A", "Lancelot", 10, "fini"),
@@ -1252,41 +1450,52 @@ mod tests {
 		let d_as = |name: &str, t: u64| uid(e(now - t, "D", name, 10, "fini"), D);
 		for dir in [merged(&[(nick("Lance"), nick("Lancelot"))]), merged(&[(nick("Lancelot"), nick("Lance"))])] {
 			assert_eq!(members(&old, &dir), [m("Lance", false, 3)], "the latest of the two nicknames");
+			assert!(suggested(&old, &dir).is_empty());
 			let entries = with(&[d_as("Lancelot", 100)]);
-			assert_eq!(members(&entries, &dir), [m("Lancelot", true, 4)]);
-			let v = compute(&entries, &dir, now, 30);
+			assert_eq!(members(&entries, &dir), [m("Lance", false, 3), m("Lancelot", true, 1)], "apart until accepted");
+			assert_eq!(suggested(&entries, &dir), [s("Lance", "Lancelot")]);
+			let done = accept_all(&entries, &dir);
+			assert_eq!(members(&entries, &done), [m("Lancelot", true, 4)]);
+			let v = compute(&entries, &done, now, 30);
 			assert_eq!(v.users[0].id, dir.id_of(&ident(D)), "known by the identity");
 			assert_eq!(v.users[0].aka, ["Lance"]);
-			let found = find_people(&entries, &dir, &[&v.users[0].id]).remove(0).unwrap();
-			assert!(found.linked && !dir.merge_list.iter().any(|m| m.from == found.key), "may be merged again");
+			let found = find_people(&entries, &done, &[&v.users[0].id]).remove(0).unwrap();
+			assert!(found.linked && !done.merge_list.iter().any(|m| m.from == found.key), "may be merged again");
 			// Under the other nickname.
-			assert_eq!(members(&with(&[d_as("Lance", 100)]), &dir), [m("Lance", true, 4)]);
-			// Only seen on the server so far.
+			let other = with(&[d_as("Lance", 100)]);
+			assert_eq!(suggested(&other, &dir), [s("Lance", "Lance")]);
+			assert_eq!(members(&other, &accept_all(&other, &dir)), [m("Lance", true, 4)]);
+			// Only seen on the server so far: suggested under the nickname the server saw.
 			let mut seen = dir.clone();
 			seen.see("Lancelot", D, now);
-			assert_eq!(members(&old, &seen), [m("Lancelot", true, 3)]);
-			// One identity per nickname: two people, neither gets the older plays.
+			assert_eq!(members(&old, &seen), [m("Lance", false, 3)]);
+			assert_eq!(suggested(&old, &seen), [s("Lance", "Lancelot")]);
+			assert_eq!(members(&old, &accept_all(&old, &seen)), [m("Lancelot", true, 3)]);
+			// One identity per nickname: nothing suggested.
 			let two = with(&[d_as("Lancelot", 100), uid(e(now - 50, "E", "Lance", 10, "fini"), E)]);
 			assert_eq!(members(&two, &dir), [m("Lance", false, 3), m("Lance", true, 1), m("Lancelot", true, 1)]);
-			// A nickname shared by two identities: neither either.
+			assert!(suggested(&two, &dir).is_empty());
+			// A nickname shared by two identities: nothing either.
 			let shared = with(&[d_as("Lancelot", 100), uid(e(now - 50, "E", "Lancelot", 10, "fini"), E)]);
-			assert_eq!(members(&shared, &dir), [m("Lance", false, 3), m("Lancelot", true, 1), m("Lancelot", true, 1)]);
+			assert!(suggested(&shared, &dir).is_empty());
 			let mut seen = dir.clone();
 			seen.see("Lance", D, now - 200);
 			seen.see("Lance", E, now);
-			assert_eq!(members(&entries, &seen), [m("Lance", false, 3), m("Lancelot", true, 1)], "shared on the server");
+			assert!(suggested(&entries, &seen).is_empty(), "shared on the server");
 		}
-		// Undone: the older "Lancelot" plays stay with their only identity, "Lance" counts apart.
+		// Not merged: only the nickname the identity used is suggested.
+		let entries = with(&[d_as("Lancelot", 100)]);
 		assert_eq!(
-			members(&with(&[d_as("Lancelot", 100)]), &Directory::default()),
-			[m("Lance", false, 1), m("Lancelot", true, 3)]
+			members(&entries, &Directory::default()),
+			[m("Lance", false, 1), m("Lancelot", false, 2), m("Lancelot", true, 1)]
 		);
+		assert_eq!(suggested(&entries, &Directory::default()), [s("Lancelot", "Lancelot")]);
 	}
 
-	/// The owner came back before the administrator merged their other nickname: same result, from
-	/// either side.
+	/// The administrator accepts the suggestion for the owner's older "Lancelot" plays, then merges
+	/// their other older nickname: same result, from either side.
 	#[test]
-	fn merge_after_the_link() {
+	fn merge_after_accepting_a_suggestion() {
 		let now = 100_000_000;
 		let entries = vec![
 			e(now - 900, "A", "Lancelot", 10, "fini"),
@@ -1295,20 +1504,23 @@ mod tests {
 			uid(e(now - 100, "D", "Lancelot", 10, "fini"), D),
 		];
 		let base = Directory::with_key("cle");
-		assert_eq!(members(&entries, &base), [m("Lance", false, 1), m("Lancelot", true, 3)]);
-		let v = compute(&entries, &base, now, 30);
+		assert_eq!(members(&entries, &base), [m("Lance", false, 1), m("Lancelot", false, 2), m("Lancelot", true, 1)]);
+		let linked = accept_all(&entries, &base);
+		assert_eq!(members(&entries, &linked), [m("Lance", false, 1), m("Lancelot", true, 3)]);
+		let v = compute(&entries, &linked, now, 30);
 		let id = |name: &str| v.users.iter().find(|u| u.name == name).unwrap().id.clone();
-		let found = find_people(&entries, &base, &[&id("Lancelot"), &id("Lance")]);
+		let found = find_people(&entries, &linked, &[&id("Lancelot"), &id("Lance")]);
 		let (lancelot, lance) = (found[0].clone().unwrap(), found[1].clone().unwrap());
 		assert_eq!((&lancelot.key, &lance.key), (&ident(D), &nick("Lance")));
-		for dir in [merged(&[(lance.key.clone(), lancelot.key.clone())]), merged(&[(lancelot.key.clone(), lance.key.clone())])] {
+		for (from, into) in [(lance.key.clone(), lancelot.key.clone()), (lancelot.key.clone(), lance.key.clone())] {
+			let mut dir = linked.clone();
+			dir.merge(from, into);
 			assert_eq!(members(&entries, &dir), [m("Lancelot", true, 4)]);
-			let v = compute_with(&entries, &dir, now, 30, Some(Lang::En));
-			let views = v.merges.unwrap();
-			assert_eq!(views[0].shown, "Lancelot");
+			assert_eq!(merge_views(&entries, &dir, Lang::En)[1].shown, "Lancelot");
 			// Then someone else takes "Lance": the merge holds, they count apart.
 			let more = [entries.as_slice(), &[uid(e(now - 50, "E", "Lance", 10, "fini"), E)]].concat();
 			assert_eq!(members(&more, &dir), [m("Lance", true, 1), m("Lancelot", true, 4)]);
+			assert!(suggested(&more, &dir).is_empty());
 		}
 	}
 
@@ -1327,21 +1539,25 @@ mod tests {
 		seen.see("Robert", U1, now - 700);
 		entries.push(heard_by(uid(e(now - 100, "D", "Bob", 10, "fini"), U2), &[("Bob", U2, 10)]));
 		seen.see("Bob", U2, now - 100);
-		// Without the merge, the older "Bob" plays go to the only identity seen with it.
-		assert_eq!(members(&entries, &seen), [m("Bob", true, 3), m("Robert", true, 1)]);
+		// Without the merge, the older "Bob" plays stay apart: the bot only suggests them for the
+		// only identity seen with that nickname, and the administrator decides.
+		assert_eq!(members(&entries, &seen), [m("Bob", false, 2), m("Bob", true, 1), m("Robert", true, 1)]);
+		assert_eq!(suggested(&entries, &seen), [s("Bob", "Bob")]);
 		for (from, into) in [(ident(U1), nick("Bob")), (nick("Bob"), ident(U1))] {
 			let mut dir = seen.clone();
 			dir.merge(from, into);
 			assert_eq!(members(&entries, &dir), [m("Bob", true, 1), m("Robert", true, 3)]);
+			assert!(suggested(&entries, &dir).is_empty());
 			let v = compute(&entries, &dir, now, 30);
 			let other = v.users.iter().find(|u| u.id == dir.id_of(&ident(U2))).unwrap();
 			assert_eq!((other.requested, other.listened_secs), (1, 10));
 		}
 	}
 
-	/// Two identities of one person (a reinstall), merged: a nickname both used is theirs.
+	/// Two identities of one person (a reinstall), merged: a nickname both used is suggested for
+	/// them.
 	#[test]
-	fn merged_identities_share_their_nicknames() {
+	fn merged_identities_are_suggested_their_nicknames() {
 		let now = 100_000_000;
 		let entries = vec![
 			e(now - 900, "A", "Arthur", 10, "fini"),
@@ -1349,18 +1565,19 @@ mod tests {
 			uid(e(now - 100, "C", "Arthur", 10, "fini"), U2),
 		];
 		assert_eq!(members(&entries, &Directory::default()), [m("Arthur", false, 1), m("Arthur", true, 1), m("Arthur", true, 1)]);
+		assert!(suggested(&entries, &Directory::default()).is_empty(), "two identities");
 		for dir in [merged(&[(ident(U2), ident(U1))]), merged(&[(ident(U1), ident(U2))])] {
-			assert_eq!(members(&entries, &dir), [m("Arthur", true, 3)]);
+			assert_eq!(members(&entries, &dir), [m("Arthur", false, 1), m("Arthur", true, 2)]);
+			assert_eq!(suggested(&entries, &dir), [s("Arthur", "Arthur")]);
+			assert_eq!(members(&entries, &accept_all(&entries, &dir)), [m("Arthur", true, 3)]);
 		}
-		// A third identity with it: shared, the older line stays apart.
+		// A third identity with it: shared, nothing suggested.
 		let more = [entries.as_slice(), &[uid(e(now - 50, "D", "Arthur", 10, "fini"), D)]].concat();
-		assert_eq!(
-			members(&more, &merged(&[(ident(U2), ident(U1))])),
-			[m("Arthur", false, 1), m("Arthur", true, 1), m("Arthur", true, 2)]
-		);
+		assert!(suggested(&more, &merged(&[(ident(U2), ident(U1))])).is_empty());
 	}
 
-	/// Chains of merges of every kind give the same members whatever the order they were made in.
+	/// Chains of merges of every kind give the same members and suggestions whatever the order they
+	/// were made in.
 	#[test]
 	fn merges_in_any_order() {
 		let now = 100_000_000;
@@ -1381,7 +1598,7 @@ mod tests {
 			(nick("Lance"), nick("Lancelot")),
 			(ident(E), nick("Perceval")),
 		];
-		let expected = [m("Arturo", true, 4), m("Lancelot", true, 3), m("Perceval", true, 1)];
+		let expected = [m("Arturo", true, 4), m("Lancelot", false, 2), m("Lancelot", true, 1), m("Perceval", true, 1)];
 		let ids = |dir: &Directory| {
 			let mut v: Vec<String> = compute(&entries, dir, now, 30).users.into_iter().map(|u| u.id).collect();
 			v.sort();
@@ -1394,11 +1611,22 @@ mod tests {
 		let other = merged(&reversed);
 		assert_eq!(members(&entries, &other), expected);
 		assert_eq!(ids(&first), ids(&other), "the same identifiers");
+		assert_eq!(find_suggestions(&entries, &first), find_suggestions(&entries, &other));
+		assert_eq!(suggested(&entries, &first), [s("Lancelot", "Lancelot")]);
+		let (a, b) = (accept_all(&entries, &first), accept_all(&entries, &other));
+		assert_eq!(members(&entries, &a), [m("Arturo", true, 4), m("Lancelot", true, 3), m("Perceval", true, 1)]);
+		assert_eq!(ids(&a), ids(&b));
 		// Undoing one merge of the chain splits it there.
 		let undone = merged(&[pairs[0].clone(), pairs[2].clone(), pairs[3].clone(), pairs[4].clone()]);
 		assert_eq!(
 			members(&entries, &undone),
-			[m("Arturo", true, 2), m("Encore", false, 2), m("Lancelot", true, 3), m("Perceval", true, 1)]
+			[
+				m("Arturo", true, 2),
+				m("Encore", false, 2),
+				m("Lancelot", false, 2),
+				m("Lancelot", true, 1),
+				m("Perceval", true, 1)
+			]
 		);
 	}
 
@@ -1411,9 +1639,8 @@ mod tests {
 		dir.merge(nick("Vieux"), ident(U1));
 		dir.merge_list[0].from_name = "Merlin".into();
 		dir.merge_list[0].into_name = "Sire Testeur".into();
-		let v = compute_with(&[], &dir, 100_000_000, 30, Some(Lang::Fr));
-		let views: Vec<(&str, &str, &str)> =
-			v.merges.as_ref().unwrap().iter().map(|m| (m.from.as_str(), m.into.as_str(), m.shown.as_str())).collect();
+		let views = merge_views(&[], &dir, Lang::Fr);
+		let views: Vec<(&str, &str, &str)> = views.iter().map(|m| (m.from.as_str(), m.into.as_str(), m.shown.as_str())).collect();
 		assert_eq!(views, [("Merlin", "Sire Testeur", "Sire Testeur"), ("Vieux", "Sire Testeur", "Sire Testeur")]);
 		// Seen on the server since: the current nickname.
 		dir.see("Merlin le Sage", U2, 100_000_000);
@@ -1442,9 +1669,56 @@ mod tests {
 		assert_eq!(found[1], Some(Found { key: PersonKey::Name("Vieux".into()), name: "Vieux".into(), linked: false }));
 		assert_eq!(found[2], None);
 		// Nothing in the view gives an identity away.
-		let json = serde_json::to_string(&compute_with(&entries, &dir, now, 30, Some(Lang::En))).unwrap();
+		let json = serde_json::to_string(&compute_with(&entries, &dir, now, 30, true)).unwrap();
+		assert!(!json.contains(U1), "{}", json);
+		let json = serde_json::to_string(&members_view(&entries, &dir, Lang::En)).unwrap();
 		assert!(!json.contains(U1), "{}", json);
 		assert!(json.contains(r#""linked":true"#) && json.contains(r#""aka":[]"#), "{}", json);
+	}
+
+	/// The merge tools: every member since the history began (not only the period), each
+	/// suggestion with the numbers of both sides, the merges made.
+	#[test]
+	fn members_for_the_merge_tools() {
+		let now = 100_000_000;
+		let entries = vec![
+			e(now - 90 * 86_400, "A", "Arthur", 10, "fini"),
+			e(now - 80 * 86_400, "B", "Arthur", 10, "fini"),
+			e(now - 70 * 86_400, "C", "Lancelot", 10, "echec"),
+			heard(e(now - 60 * 86_400, "D", "Vieux", 10, "fini"), &[("Lancelot", 10)]),
+			uid(e(now - 100, "E", "Arthur", 10, "fini"), U1),
+		];
+		let mut dir = Directory::with_key("cle");
+		dir.see("Lancelot", U2, now - 50);
+		dir.merge(nick("Vieux"), ident(D));
+		dir.merge_list[0].into_name = "Dagonet".into();
+		let v = members_view(&entries, &dir, Lang::En);
+		assert!(!v.members_truncated);
+		let mut names: Vec<(&str, bool, u64, u64)> =
+			v.members.iter().map(|u| (u.name.as_str(), u.linked, u.requested, u.tracks_heard)).collect();
+		names.sort();
+		assert_eq!(names, [("Arthur", false, 2, 0), ("Arthur", true, 1, 0), ("Lancelot", false, 0, 1), ("Vieux", true, 1, 0)]);
+		assert_eq!(compute(&entries, &dir, now, 30).users.len(), 1, "the period only has the newest play");
+		let sv: Vec<(&str, u64, u64, &str, bool, u64)> = v
+			.suggestions
+			.iter()
+			.map(|s| {
+				(s.from.name.as_str(), s.from.requested, s.from.last_seen, s.into.name.as_str(), s.into.linked, s.into.last_seen)
+			})
+			.collect();
+		assert_eq!(
+			sv,
+			[
+				("Arthur", 2, now - 80 * 86_400, "Arthur", true, now - 100),
+				("Lancelot", 0, now - 60 * 86_400, "Lancelot", true, now - 50)
+			],
+			"the identity seen on the server only is dated by the server"
+		);
+		assert_eq!(v.suggestions[0].from.id, dir.id_of(&nick("Arthur")));
+		assert_eq!(v.suggestions[1].into.id, dir.id_of(&ident(U2)));
+		assert_eq!(v.suggestions[1].into.requested, 0);
+		assert_eq!(v.merges.len(), 1);
+		assert_eq!((v.merges[0].from.as_str(), v.merges[0].into.as_str()), ("Vieux", "Dagonet"));
 	}
 
 	#[test]
@@ -1739,10 +2013,10 @@ mod tests {
 	}
 
 	/// One person, a computer and a phone, both "Xav", merged; older "Xav" plays. The server saw
-	/// the nickname with both, as it does for anyone online: the older plays are theirs all the
-	/// same, as when only the history says so.
+	/// the nickname with both, as it does for anyone online: the older plays are suggested for them
+	/// all the same, as when only the history says so.
 	#[test]
-	fn merged_devices_share_their_nickname() {
+	fn merged_devices_are_suggested_their_nickname() {
 		let now = 100_000_000;
 		let entries = vec![
 			e(now - 900, "A", "Xav", 10, "fini"),
@@ -1750,50 +2024,56 @@ mod tests {
 			uid(e(now - 400, "C", "Xav", 10, "fini"), U2),
 		];
 		let mut dir = merged(&[(ident(U2), ident(U1))]);
-		assert_eq!(members(&entries, &dir), [m("Xav", true, 3)]);
+		assert_eq!(members(&entries, &dir), [m("Xav", false, 1), m("Xav", true, 2)]);
+		assert_eq!(suggested(&entries, &dir), [s("Xav", "Xav")]);
 		dir.see("Xav", U1, now - 500);
 		dir.see("Xav", U2, now - 400);
-		assert_eq!(members(&entries, &dir), [m("Xav", true, 3)], "the server's sightings say the same");
+		assert_eq!(suggested(&entries, &dir), [s("Xav", "Xav")], "the server's sightings say the same");
 		// Seen on the server only, under other nicknames in the history.
 		let renamed = vec![
 			e(now - 900, "A", "Xav", 10, "fini"),
 			uid(e(now - 500, "B", "Xavier", 10, "fini"), U1),
 			uid(e(now - 400, "C", "Xavi", 10, "fini"), U2),
 		];
-		assert_eq!(members(&renamed, &dir), [m("Xavi", true, 3)]);
-		// Without the merge, two people used it: the older plays stay apart.
+		assert_eq!(members(&renamed, &dir), [m("Xav", false, 1), m("Xavi", true, 2)]);
+		assert_eq!(suggested(&renamed, &dir), [s("Xav", "Xavi")]);
+		assert_eq!(members(&renamed, &accept_all(&renamed, &dir)), [m("Xavi", true, 3)]);
+		// Without the merge, two people used it: nothing suggested.
 		let mut apart = Directory::default();
 		apart.see("Xav", U1, now - 500);
 		apart.see("Xav", U2, now - 400);
 		assert_eq!(members(&renamed, &apart), [m("Xav", false, 1), m("Xavi", true, 1), m("Xavier", true, 1)]);
+		assert!(suggested(&renamed, &apart).is_empty());
 		// A third identity, not merged: shared again.
 		dir.see("Xav", D, now - 300);
-		assert_eq!(members(&renamed, &dir), [m("Xav", false, 1), m("Xavi", true, 2)]);
+		assert!(suggested(&renamed, &dir).is_empty());
 		// Too many to remember: shared for good, merges or not.
 		let mut many = merged(&[(ident(U2), ident(U1))]);
 		for u in [U1, U2, D, E, "x5"] {
 			many.see("Xav", u, now - 600);
 		}
 		assert!(many.names["Xav"].many);
-		assert_eq!(members(&renamed, &many), [m("Xav", false, 1), m("Xavi", true, 2)]);
+		assert!(suggested(&renamed, &many).is_empty());
 	}
 
-	/// Identity U1 (shown "Bob") merged into the older nickname "Zed"; older "Bob" plays follow U1.
-	/// The member's key is not the linked "Bob": a reinstall merged with it, either way, makes one
-	/// member of all of them.
+	/// Identity U1 (shown "Bob") merged into the older nickname "Zed"; older "Bob" plays are
+	/// suggested for it. The member's key is an end of the merge: a reinstall merged with it, either
+	/// way, makes one member of all of them.
 	#[test]
-	fn merge_with_a_member_after_a_link() {
+	fn merge_with_a_member_after_a_suggestion() {
 		let now = 100_000_000;
 		let mut entries = vec![
 			e(now - 900, "A", "Bob", 10, "fini"),
 			e(now - 850, "B", "Zed", 10, "fini"),
 			uid(e(now - 800, "C", "Bob", 10, "fini"), U1),
 		];
-		let dir = merged(&[(ident(U1), nick("Zed"))]);
+		let base = merged(&[(ident(U1), nick("Zed"))]);
+		assert_eq!(members(&entries, &base), [m("Bob", false, 1), m("Bob", true, 2)]);
+		assert_eq!(suggested(&entries, &base), [s("Bob", "Bob")]);
+		let found = find_suggestions(&entries, &base).remove(0);
+		assert_eq!(found.into.key, nick("Zed"), "an end of the merge");
+		let dir = accept_all(&entries, &base);
 		assert_eq!(members(&entries, &dir), [m("Bob", true, 3)]);
-		let v = compute(&entries, &dir, now, 30);
-		let found = find_people(&entries, &dir, &[&v.users[0].id]).remove(0).unwrap();
-		assert_eq!(found.key, nick("Zed"), "an end of the merge, not the linked nickname");
 		// A reinstall: a new identity, "Robert".
 		entries.push(uid(e(now - 100, "D", "Robert", 10, "fini"), D));
 		let v = compute(&entries, &dir, now, 30);
@@ -1809,9 +2089,10 @@ mod tests {
 	}
 
 	/// Small random histories and sightings, merged the way the dashboard does (with the keys
-	/// `find_people` gives): a merge never splits a member, puts both sides together, and leaves
-	/// fewer members (older plays may follow); identities are only ever joined by merges; undoing a merge restores the
-	/// statistics.
+	/// `find_people` gives, or by accepting a suggestion): a merge never splits a member, puts both
+	/// sides together, and never leaves more members (fewer when both sides are members); identities
+	/// are only ever joined by merges; undoing a merge restores the statistics; nothing is suggested
+	/// once every suggestion is accepted.
 	#[test]
 	fn merges_never_split_members() {
 		const NOW: u64 = 100_000_000;
@@ -1840,7 +2121,7 @@ mod tests {
 			out
 		};
 		let json = |entries: &[Entry], dir: &Directory| serde_json::to_string(&compute(entries, dir, NOW, 30)).unwrap();
-		let mut merges = 0;
+		let (mut merges, mut suggestions) = (0, 0);
 		for case in 0..300 {
 			let n = 3 + rnd(14);
 			let switch = rnd(n + 1);
@@ -1876,10 +2157,18 @@ mod tests {
 					break;
 				}
 				let part = partition(&entries, &dir);
-				let (i, j) = (rnd(v.users.len()), rnd(v.users.len() - 1));
-				let j = if j >= i { j + 1 } else { j };
-				let f = find_people(&entries, &dir, &[&v.users[i].id, &v.users[j].id]);
-				let (from, into) = (f[0].clone().unwrap().key, f[1].clone().unwrap().key);
+				let offered = find_suggestions(&entries, &dir);
+				let (from, into) = if !offered.is_empty() && rnd(2) == 0 {
+					let s = offered[rnd(offered.len())].clone();
+					assert!(!s.from.linked && s.into.linked, "case {case}: {s:?}");
+					suggestions += 1;
+					(s.from.key, s.into.key)
+				} else {
+					let (i, j) = (rnd(v.users.len()), rnd(v.users.len() - 1));
+					let j = if j >= i { j + 1 } else { j };
+					let f = find_people(&entries, &dir, &[&v.users[i].id, &v.users[j].id]);
+					(f[0].clone().unwrap().key, f[1].clone().unwrap().key)
+				};
 				assert!(!dir.merge_list.iter().any(|m| m.from == from), "case {case}: {from:?} is merged already");
 				let before = json(&entries, &dir);
 				let mut after = dir.clone();
@@ -1893,8 +2182,14 @@ mod tests {
 					}
 				}
 				let side = |k: &PersonKey| part.iter().find(|(_, x)| *x == k).map(|(r, _)| p2[r].clone());
-				assert_eq!(side(&from), side(&into), "sides apart, {}", log());
-				assert!(compute(&entries, &after, NOW, 30).users.len() < v.users.len(), "{}", log());
+				let after_len = compute(&entries, &after, NOW, 30).users.len();
+				if side(&into).is_some() {
+					assert_eq!(side(&from), side(&into), "sides apart, {}", log());
+					assert!(after_len < v.users.len(), "{}", log());
+				} else {
+					// A suggestion for an identity only seen on the server: the older plays get it.
+					assert!(side(&from).is_some() && after_len == v.users.len(), "{}", log());
+				}
 				// Identities of one member are joined by merges.
 				let mut joined = Sets::default();
 				for m in &after.merge_list {
@@ -1908,14 +2203,21 @@ mod tests {
 						roots.entry(k).or_default().insert(joined.find(id));
 					}
 				}
-				assert!(roots.values().all(|r| r.len() == 1), "identities joined by a link, {}", log());
+				assert!(roots.values().all(|r| r.len() == 1), "identities joined without a merge, {}", log());
 				// Undone: as before.
 				let mut undone = after.clone();
 				undone.merge_list.pop();
 				assert_eq!(json(&entries, &undone), before, "{}", log());
 				dir = after;
 			}
+			let all = accept_all(&entries, &dir);
+			assert!(find_suggestions(&entries, &all).is_empty(), "case {case}: suggestions left");
+			let v = compute(&entries, &all, NOW, 30);
+			let sum = |f: fn(&UserStats) -> u64| v.users.iter().map(f).sum::<u64>();
+			assert_eq!(sum(|u| u.listened_secs), v.period.heard_secs, "case {case}");
+			assert_eq!(sum(|u| u.requested), v.period.requested_plays, "case {case}");
 		}
 		assert!(merges > 500, "{merges} merges tried");
+		assert!(suggestions > 50, "{suggestions} suggestions accepted");
 	}
 }

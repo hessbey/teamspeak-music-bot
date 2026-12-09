@@ -682,7 +682,8 @@ pub enum Op {
 	PlaylistReplace,
 	Stats,
 	StatsReset,
-	/// Merge two members of the statistics, or undo it.
+	/// Merge two members of the statistics, accept a suggested merge or undo one, and list the
+	/// members, suggestions and merges for it.
 	StatsMerge,
 	/// State of the blind test game.
 	BlindView,

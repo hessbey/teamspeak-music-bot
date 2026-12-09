@@ -490,6 +490,7 @@ export const SECTIONS = [
   { id: 'securite', draft: null },
   { id: 'saison', draft: null },
   { id: 'animations', draft: null },
+  { id: 'membres', draft: null },
   { id: 'danger', draft: null },
 ] as const satisfies readonly { id: string; draft: SectionKey | null }[];
 

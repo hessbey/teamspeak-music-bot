@@ -26,7 +26,7 @@ The dashboard is available on port **8080**, from a computer or a phone on the l
 | **Playlists** | Import one or more links, library, playback, refresh |
 | **Blind test** | Start a game, lobby, answers, live scoreboard, podium (see [Blind test](blind-test.md)) |
 | **Statistics** | Key figures, listening by day and by hour, top charts, members, blind test hall of fame, recent plays |
-| **Settings** (`/settings`) | Server, chat and commands, audio, automatic behaviour, sources, Spotify, access, password, seasonal decor, animations, danger zone |
+| **Settings** (`/settings`) | Server, chat and commands, audio, automatic behaviour, sources, Spotify, access, password, seasonal decor, animations, statistics members, danger zone |
 
 <p>
   <img src="images/screenshot-playlists.jpg" alt="Playlists page" width="49%">
@@ -87,7 +87,7 @@ TeamSpeak identifier and a button to copy it):
 | Remove the playing track from its playlist, put a removed track back | the ones they added ⁴ | ✓ ⁴ | ✓ |
 | Bot settings (server, chat, audio, automation, sources, access, Christmas theme) | | ✓ ² | ✓ |
 | Reset the statistics and the blind test leaderboard | | ✓ ² | ✓ |
-| Merge members in the statistics | | ✓ ² | ✓ |
+| Merge members in the statistics (**Settings › Statistics members**) | | ✓ ² | ✓ |
 | Change the dashboard password | | | ✓ |
 
 ¹ From the bot's channel in TeamSpeak, like the [chat commands](commands.md#who-may-use-which-command).
@@ -150,27 +150,28 @@ Administrators**.
   member keeps their numbers when they change nickname, and shows under their latest one; their
   card lists their other nicknames. The **Recent plays** log keeps the nicknames of the
   time.
-- Plays recorded by older versions only have a nickname. They count for the person who uses
-  that nickname when the bot has only ever seen one identity with it (in the history or on the
-  server); a nickname seen with two identities is not linked, unless an administrator merged
-  them (one person's computer and phone, say). The same goes for a track at the
-  end of which two identities had the same nickname. This is a best guess: someone who takes a
-  nickname nobody else uses on the server gets its older plays, and a nickname used by a second
-  identity, even on purpose, unlinks them. An administrator's merge always wins.
-- Otherwise, an administrator can tie two members together: **Same person as…** on a member's
-  card, then the member they are. Both then count as one member, shown under the most recent
-  nickname among them. The **Merged members** card lists the merges, each with **Undo**; after a
-  statistics reset it still names each side as it was when merged. Older nicknames merged
-  together keep following their owner: once the bot has seen one identity, and only one, with
-  them, the merged member counts for it (two identities, or a nickname shared, and it stays
-  apart). A nickname merged with an identity stays with that identity: someone else who takes it
-  later counts apart. Two identities merged together share their nicknames.
-- Administrators see "(nickname only)" next to members without a TeamSpeak identity, the older
-  plays of a nickname. When such a member has the same name as another one, everyone sees
-  "(older plays)" next to it. In the **Same person as…** list, members still shown the same are
-  told apart by their other nicknames and their last visit; in **Merged members**, a side that was
-  a nickname's older plays is marked "(older plays)". Members and administrators without the
-  settings right do not see the merge controls.
+- Plays recorded by older versions (before 1.11.0) only have a nickname. The bot does not guess
+  whose they are: they stay a member of their own, marked "(nickname only)" for administrators,
+  until an administrator merges them, even when someone uses that nickname today. Someone who
+  takes the nickname of a person who has not come back gets none of their older plays.
+- The merge tools are in **Settings › Statistics members** (administrators only):
+  - **Suggestions**: older nicknames that a single member has used since, in the history or on
+    the server (identities merged together count as one), with what each side has played. A
+    nickname used by several identities is never suggested. **Merge** accepts one, **Merge all**
+    accepts them all after a confirmation. Check before accepting: someone may have taken the
+    nickname of a person who has not come back.
+  - **Merge two members**: any two members, for what the bot cannot suggest (a nickname several
+    people used, a reinstall with a new identity, a computer and a phone). Members shown the same
+    are told apart by their other nicknames and their last visit.
+  - **Merges made**: every merge, each with **Undo**. After a statistics reset it still names each
+    side as it was when merged; a side that was a nickname's older plays is marked "(older plays)".
+- Merged members count as one member, shown under the most recent nickname among them; two
+  identities merged together (one person's computer and phone) count once for a track they both
+  heard. A nickname merged with an identity stays with that identity: someone else who takes it
+  later counts apart. Accepting a suggestion is an ordinary merge, undone the same way.
+- When the bot has suggestions, administrators see one line on the **Statistics** page saying how
+  many, with a link to them; nobody else sees anything new. When two members share a name,
+  everyone sees "(older plays)" next to the one recorded under that nickname only.
 - The blind test hall of fame is described in [Blind test](blind-test.md#scoring-and-hall-of-fame).
 
 ## Listening time

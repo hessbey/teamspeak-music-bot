@@ -19,9 +19,7 @@ pub(super) async fn stats_get(
 	};
 	let days = q.days.unwrap_or(30).clamp(1, 3650);
 	let (history, people) = (st.history.clone(), st.people.clone());
-	let merges_in = admin.then_some(l);
-	let compute =
-		move || crate::stats::compute_with(&history.load(), &people.directory(), crate::library::now(), days, merges_in);
+	let compute = move || crate::stats::compute_with(&history.load(), &people.directory(), crate::library::now(), days, admin);
 	match tokio::task::spawn_blocking(compute).await {
 		Ok(v) => Json(v).into_response(),
 		Err(_) => {
@@ -58,6 +56,12 @@ pub(super) struct MergeBody {
 #[derive(Deserialize)]
 pub(super) struct UnmergeBody {
 	pub(super) id: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct AcceptBody {
+	/// The suggestions accepted, as the page showed them (older plays, member they join).
+	pub(super) pairs: Vec<MergeBody>,
 }
 
 /// Member identifier as `UserStats::id` makes it.
@@ -195,6 +199,94 @@ pub(super) async fn stats_unmerge(State(st): State<St>, headers: HeaderMap, Json
 				fr: format!("« {} » compte de nouveau à part.", name),
 			))
 		}
+		Ok(Err(e)) => merge_refused(e, l),
+		Err(_) => json_err(StatusCode::INTERNAL_SERVER_ERROR, msg_internal_error(l)),
+	}
+}
+
+/// The merge tools of the Settings page: every member, the merges the bot suggests for the older
+/// plays of nicknames, and the merges made.
+pub(super) async fn stats_members(State(st): State<St>, headers: HeaderMap) -> Response {
+	let l = match require(&st, &headers, Op::StatsMerge) {
+		Ok(me) => me.lang,
+		Err(e) => return web_err(e),
+	};
+	let (history, people) = (st.history.clone(), st.people.clone());
+	let view = move || crate::stats::members_view(&history.load(), &people.directory(), l);
+	match tokio::task::spawn_blocking(view).await {
+		Ok(v) => Json(v).into_response(),
+		Err(_) => {
+			json_err(StatusCode::INTERNAL_SERVER_ERROR, tr!(l, en: "Statistics unavailable.", fr: "Statistiques indisponibles."))
+		}
+	}
+}
+
+/// Accepts suggested merges: each is recorded as an administrator's merge (undone the same way).
+/// Only those still suggested as the page showed them are made; none at all when one is refused.
+pub(super) async fn stats_suggestions_accept(
+	State(st): State<St>,
+	headers: HeaderMap,
+	JsonBody(body): JsonBody<AcceptBody>,
+) -> Response {
+	let me = match require(&st, &headers, Op::StatsMerge) {
+		Ok(me) => me,
+		Err(e) => return web_err(e),
+	};
+	let l = me.lang;
+	if body.pairs.is_empty()
+		|| body.pairs.len() > crate::people::MAX_MERGES
+		|| body.pairs.iter().any(|p| !valid_id(&p.from) || !valid_id(&p.into))
+	{
+		return json_err(StatusCode::BAD_REQUEST, msg_invalid_request(l));
+	}
+	let (history, people) = (st.history.clone(), st.people.clone());
+	let admin = me.name.clone();
+	let done = tokio::task::spawn_blocking(move || {
+		let dir = people.directory();
+		let wanted: std::collections::HashSet<(&str, &str)> =
+			body.pairs.iter().map(|p| (p.from.as_str(), p.into.as_str())).collect();
+		let found: Vec<crate::stats::Suggested> = crate::stats::find_suggestions(&history.load(), &dir)
+			.into_iter()
+			.filter(|s| wanted.contains(&(dir.id_of(&s.from.key).as_str(), dir.id_of(&s.into.key).as_str())))
+			.collect();
+		if found.is_empty() {
+			return Err(MergeError::Unknown);
+		}
+		let names: Vec<(String, String)> = found.iter().map(|s| (s.from.name.clone(), s.into.name.clone())).collect();
+		let list = found
+			.iter()
+			.map(|s| ((s.from.key.clone(), s.from.name.as_str()), (s.into.key.clone(), s.into.name.as_str())))
+			.collect();
+		people.add_merges(list, &admin, crate::library::now()).map(|()| names)
+	})
+	.await;
+	match done {
+		Ok(Ok(names)) => {
+			for (from, into) in &names {
+				tracing::info!("Statistics: \"{}\" (older plays) merged into \"{}\" by \"{}\"", from, into, me.name);
+			}
+			let msg = match names.as_slice() {
+				[(from, into)] => {
+					let (from, into) = (crate::i18n::shown_name(from, l), crate::i18n::shown_name(into, l));
+					tr!(l,
+						en: format!("The older plays of \"{}\" now count for \"{}\".", from, into),
+						fr: format!("Les anciennes écoutes de « {} » comptent maintenant pour « {} ».", from, into),
+					)
+				}
+				_ => tr!(l,
+					en: format!("{} older nicknames merged with their member.", names.len()),
+					fr: format!("{} anciens pseudos rattachés à leur membre.", names.len()),
+				),
+			};
+			json_ok(msg)
+		}
+		Ok(Err(MergeError::Unknown)) => json_err(
+			StatusCode::NOT_FOUND,
+			tr!(l,
+				en: "These suggestions changed in the meantime: reload the page.",
+				fr: "Ces suggestions ont changé entre-temps : recharge la page.",
+			),
+		),
 		Ok(Err(e)) => merge_refused(e, l),
 		Err(_) => json_err(StatusCode::INTERNAL_SERVER_ERROR, msg_internal_error(l)),
 	}

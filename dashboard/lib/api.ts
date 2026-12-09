@@ -17,6 +17,7 @@ import type {
   LoginNames,
   LoopMode,
   Lyrics,
+  MembersView,
   Playlist,
   PlaylistSummary,
   PlayMode,
@@ -182,6 +183,10 @@ export const api = {
   mergeMembers: (from: string, into: string) => request<ApiMessage>('/api/stats/merge', { from, into }),
   /** Undo a merge (`StatsMerge.id`). */
   unmergeMember: (id: string) => request<ApiMessage>('/api/stats/unmerge', { id }),
+  /** Every member, the suggested merges and the merges made (Settings). */
+  statsMembers: () => request<MembersView>('/api/stats/members'),
+  /** Accept suggested merges, as shown (`MemberBrief.id` of both sides). */
+  acceptSuggestions: (pairs: { from: string; into: string }[]) => request<ApiMessage>('/api/stats/suggestions/accept', { pairs }),
 
   blindtest: () => request<BlindView>('/api/blindtest', undefined, 4000),
   blindStart: (body: BlindStartBody) => request<ApiMessage>('/api/blindtest/start', body),

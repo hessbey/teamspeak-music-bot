@@ -292,7 +292,8 @@ export function MotionSection() {
 
 // ---------- Danger zone ----------
 
-export function DangerZone() {
+/** `onReset`: called once the statistics are reset. */
+export function DangerZone({ onReset }: { onReset?: () => void }) {
   const t = useT(messages).danger;
   const rich = useT(richMessages);
   const common = useT(commonMessages);
@@ -328,6 +329,7 @@ export function DangerZone() {
     try {
       const r = await api.resetStats();
       setDone(r.message || t.done);
+      onReset?.();
       dialog.current?.close();
       opener.current?.focus();
     } catch (err) {

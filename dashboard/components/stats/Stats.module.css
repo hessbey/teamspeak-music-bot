@@ -139,6 +139,25 @@
 .errorText strong { color: var(--danger); }
 
 .capNote { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+/* Merges the bot suggests (those who may merge members only): one quiet line, the tools are in Settings. */
+.suggestNote {
+  justify-self: start;
+  display: flex; align-items: baseline; gap: var(--s-2);
+  max-width: 100%;
+  margin: 0;
+  padding: 8px 14px 10px;
+  color: var(--text);
+  font-size: var(--fs-small);
+  background: var(--card-bg);
+  box-shadow:
+    0 calc(-1 * var(--px-fine)) 0 0 var(--line),
+    0 var(--px-fine) 0 0 var(--line),
+    calc(-1 * var(--px-fine)) 0 0 0 var(--line),
+    var(--px-fine) 0 0 0 var(--line),
+    0 var(--px) 0 0 var(--drop);
+}
+.suggestNote :global(.px-icon) { flex: none; align-self: center; color: var(--accent-ink); }
+.suggestNote a { color: var(--accent-ink); font-weight: 700; }
 
 /* ---------- Grid ---------- */
 .grid {
@@ -431,10 +450,5 @@ a.rankName:hover { text-decoration: underline; }
 }
 
 /* ---------- Reset ---------- */
-/* Merged members (administrators). */
-.merged { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
-.mergedRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); padding: 8px 12px; background: var(--sunken-bg); box-shadow: inset 0 var(--px-fine) 0 0 var(--sunken-lo); }
-.mergedText { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
-.mergedDate { display: block; color: var(--muted); font-size: var(--fs-small); }
 .danger { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-4); }
 .dangerText { flex: 1 1 22rem; margin: 0; color: var(--muted); }

@@ -3,6 +3,7 @@
 
 import type { Catalog } from '@/lib/i18n';
 import type { MotionLevel } from '@/lib/bot';
+import { dePrefix } from '../stats/members.messages.ts';
 import type { SectionId } from './model';
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -48,6 +49,7 @@ const en = {
     securite: { label: 'Password', short: 'Password' },
     saison: { label: 'Seasonal decor', short: 'Season' },
     animations: { label: 'Animations', short: 'Animations' },
+    membres: { label: 'Statistics members', short: 'Members' },
     danger: { label: 'Danger zone', short: 'Danger' },
   } satisfies Record<SectionId, { label: string; short: string }>,
   /** "3 changes": section header, table of contents, save bar. */
@@ -266,6 +268,53 @@ const en = {
     legend: 'Animation level',
     default: '(default)',
   },
+  members: {
+    intro:
+      'Plays recorded before the bot noted TeamSpeak identities only have a nickname. The bot does not guess whose they are: merge them here with the right member. Every merge can be undone.',
+    loading: 'Loading the members…',
+    loadFailed: 'Could not load the members.',
+    retry: 'Try again',
+    suggestionsTitle: 'Suggestions',
+    suggestionsText:
+      'Older nicknames that a single member has used since. Check before merging: someone may have taken the nickname of a person who has not come back.',
+    suggestionsNone: 'Nothing to suggest: each older nickname is merged already, or used by several members, or by nobody.',
+    /** After the name of the older plays of a nickname. */
+    older: (name: string) => `${name} (older plays)`,
+    requested: (n: number) => (n === 1 ? '1 track requested' : `${n} tracks requested`),
+    heard: (n: number) => (n === 1 ? '1 track heard' : `${n} tracks heard`),
+    seen: (when: string) => `last seen ${when}`,
+    neverSeen: 'never seen',
+    /** Between the older plays and the member they would join (screen readers). */
+    goesTo: 'would join',
+    merge: 'Merge',
+    /** Hidden end of a suggestion's Merge button. */
+    mergeOf: (from: string, into: string) => `${from} with ${into}`,
+    mergeAll: (n: number) => `Merge all (${n})`,
+    mergeAllTitle: (n: number) => `Merge the ${n} suggestions?`,
+    mergeAllText: 'Each older nickname will count for the member shown next to it. Each merge can be undone afterwards from the list of merges.',
+    mergeAllYes: 'Merge all',
+    merging: 'Merging…',
+    manualTitle: 'Merge two members',
+    manualText: 'For what the bot cannot suggest: a nickname several people used, a reinstall with a new identity, a computer and a phone.',
+    manualButton: 'Merge two members…',
+    manualNone: 'There are not two members to merge yet.',
+    dialogText: 'Both will count as one member, under the more recent nickname of the two.',
+    first: 'Member',
+    second: 'Same person as',
+    placeholder: 'Choose a member…',
+    truncated: (n: number) => `Only the ${n} biggest listeners are listed.`,
+    mergesTitle: 'Merges made',
+    mergesNone: 'No merge yet.',
+    mergedRow: (from: string, into: string) => `${from} and ${into}: same person`,
+    mergedShown: (name: string) => `Shown as ${name}`,
+    mergedOn: (date: string) => `merged on ${date}`,
+    undo: 'Undo',
+    undoing: 'Undoing…',
+    /** Hidden end of the Undo button: " the merge of Arthur and Merlin". */
+    undoOf: (from: string, into: string) => `the merge of ${from} and ${into}`,
+    merged: 'Members merged.',
+    unmerged: 'Member counted separately again.',
+  },
   danger: {
     intro: 'Actions that cannot be undone: proceed with care.',
     title: 'Reset the statistics',
@@ -357,6 +406,7 @@ const fr: SettingsMessages = {
     securite: { label: 'Mot de passe', short: 'Mot de passe' },
     saison: { label: 'Décor de saison', short: 'Saison' },
     animations: { label: 'Animations', short: 'Animations' },
+    membres: { label: 'Membres des statistiques', short: 'Membres' },
     danger: { label: 'Zone dangereuse', short: 'Danger' },
   },
   changes: (n) => `${n} modification${frS(n)}`,
@@ -568,6 +618,50 @@ const fr: SettingsMessages = {
     preview: 'Aperçu',
     legend: 'Niveau d’animations',
     default: '(de base)',
+  },
+  members: {
+    intro:
+      'Les écoutes enregistrées avant que le bot note l’identité TeamSpeak n’ont qu’un pseudo. Le bot ne devine pas à qui elles sont : rattache-les ici au bon membre. Chaque fusion peut être annulée.',
+    loading: 'Chargement des membres…',
+    loadFailed: 'Impossible de charger les membres.',
+    retry: 'Réessayer',
+    suggestionsTitle: 'Suggestions',
+    suggestionsText:
+      'Les anciens pseudos qu’un seul membre a utilisés depuis. Vérifie avant de fusionner : quelqu’un a pu prendre le pseudo d’une personne qui n’est pas revenue.',
+    suggestionsNone: 'Rien à suggérer : chaque ancien pseudo est déjà fusionné, ou utilisé par plusieurs membres, ou par personne.',
+    older: (name) => `${name} (anciennes écoutes)`,
+    requested: (n) => (n > 1 ? `${n} titres demandés` : `${n} titre demandé`),
+    heard: (n) => (n > 1 ? `${n} titres entendus` : `${n} titre entendu`),
+    seen: (when) => `vu ${when}`,
+    neverSeen: 'jamais vu',
+    goesTo: 'rejoindrait',
+    merge: 'Fusionner',
+    mergeOf: (from, into) => `${from} avec ${into}`,
+    mergeAll: (n) => `Tout fusionner (${n})`,
+    mergeAllTitle: (n) => `Fusionner les ${n} suggestions ?`,
+    mergeAllText: 'Chaque ancien pseudo comptera pour le membre affiché à côté. Chaque fusion pourra ensuite être annulée depuis la liste des fusions.',
+    mergeAllYes: 'Tout fusionner',
+    merging: 'Fusion…',
+    manualTitle: 'Fusionner deux membres',
+    manualText: 'Pour ce que le bot ne peut pas suggérer : un pseudo pris par plusieurs personnes, une réinstallation avec une nouvelle identité, un ordinateur et un téléphone.',
+    manualButton: 'Fusionner deux membres…',
+    manualNone: 'Il n’y a pas encore deux membres à fusionner.',
+    dialogText: 'Les deux compteront comme un seul membre, sous le plus récent de leurs pseudos.',
+    first: 'Membre',
+    second: 'Même personne que',
+    placeholder: 'Choisis un membre…',
+    truncated: (n) => `Seuls les ${n} plus grands auditeurs sont listés.`,
+    mergesTitle: 'Fusions faites',
+    mergesNone: 'Aucune fusion pour l’instant.',
+    mergedRow: (from, into) => `${from} et ${into} : même personne`,
+    mergedShown: (name) => `Affiché sous le nom ${name}`,
+    mergedOn: (date) => `fusionnés le ${date}`,
+    undo: 'Séparer',
+    undoing: 'Séparation…',
+    /** « Séparer Arthur de Merlin ». */
+    undoOf: (from, into) => `${from} ${dePrefix(into)}${into}`,
+    merged: 'Membres fusionnés.',
+    unmerged: 'Membre de nouveau compté à part.',
   },
   danger: {
     intro: 'Actions sans retour possible : avance avec prudence.',

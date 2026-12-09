@@ -15,7 +15,6 @@ import Podium from '@/components/stats/Podium';
 import RankedBars from '@/components/stats/RankedBars';
 import RecentTable from '@/components/stats/RecentTable';
 import SourceSplit from '@/components/stats/SourceSplit';
-import { shownName } from '@/components/stats/locale';
 import { messages } from '@/components/stats/messages';
 import styles from '@/components/stats/Stats.module.css';
 import { api } from '@/lib/api';
@@ -23,7 +22,7 @@ import { useBot } from '@/lib/bot';
 import { DEFAULT_BOT_NAME } from '@/lib/brand';
 import { commonMessages, fmtDate, fmtNumber, useLang, useT, type Lang } from '@/lib/i18n';
 import { disabledReason, permMessages } from '@/lib/perm';
-import type { Leaderboard, StatsView, UserStats } from '@/lib/types';
+import type { Leaderboard, StatsView } from '@/lib/types';
 
 const DAYS_KEY = 'tsmb-stats-days';
 const REFRESH_MS = 60_000;
@@ -64,7 +63,7 @@ export default function StatsPage() {
   const botName = state?.bot_name ?? '';
   // Reset: password session or listed admin (button visible, disabled otherwise).
   const resetDenied = state ? disabledReason(lang, state, 'settings') : null;
-  // Merging members: same permission, and nothing at all is shown to the others.
+  // Merging members (Settings): same permission. Only they see the notice of suggested merges.
   const canMerge = !!state?.me.can.settings;
   // Blind test leaderboard: same permission, and the bot refuses during a game.
   const boardResetDenied = resetDenied ?? (state?.blindtest ? permMessages[lang].blindTestRunning : null);
@@ -164,43 +163,6 @@ export default function StatsPage() {
       localStorage.setItem(DAYS_KEY, String(d));
     } catch {
       /* storage unavailable */
-    }
-  };
-
-  // "Same person as…": the statistics are reloaded before the dialog closes.
-  const mergeMembers = useCallback(
-    async (from: UserStats, into: string) => {
-      try {
-        const r = await api.mergeMembers(from.id, into);
-        toast(r.message ?? tp.merged);
-        if (days !== null) await load(days);
-        return true;
-      } catch (e) {
-        toast(e instanceof Error ? e.message : common.error, true);
-        return false;
-      }
-    },
-    [days, load, toast, tp.merged, common.error],
-  );
-
-  const [undoing, setUndoing] = useState<string | null>(null);
-  const unmerge = async (id: string) => {
-    if (undoing) return;
-    setUndoing(id);
-    try {
-      const r = await api.unmergeMember(id);
-      toast(r.message ?? tp.unmerged);
-      if (days !== null) await load(days);
-      // The row is gone: focus goes to the card title, or to the next card if the list is empty.
-      requestAnimationFrame(() => {
-        if (document.activeElement === document.body || !document.activeElement?.isConnected) {
-          document.querySelector<HTMLElement>('#merged-t, #reset-t')?.focus();
-        }
-      });
-    } catch (e) {
-      toast(e instanceof Error ? e.message : common.error, true);
-    } finally {
-      setUndoing(null);
     }
   };
 
@@ -346,7 +308,17 @@ export default function StatsPage() {
             <p className={styles.capNote}>{tp.capNote(fmtNumber(lang, view.events.length))}</p>
           )}
 
-          <Members view={view} animated={animated} range={rangeText(lang, view)} onMerge={canMerge ? mergeMembers : undefined} />
+          {canMerge && !!view.suggestions && (
+            <p className={styles.suggestNote}>
+              <span className="px-icon px-icon--utilisateur px-icon--s" aria-hidden="true" />
+              <span>
+                {tp.suggestionsNotice(view.suggestions)}{' '}
+                <Link href="/settings#membres">{tp.suggestionsLink}</Link>
+              </span>
+            </p>
+          )}
+
+          <Members view={view} animated={animated} range={rangeText(lang, view)} admin={canMerge} />
 
           {leaderboard}
 
@@ -383,42 +355,6 @@ export default function StatsPage() {
               <p className={styles.cardSub}>{tp.recentSub(view.recent.length)}</p>
               {view.recent.length ? <RecentTable view={view} /> : <p className="empty">{tp.recentNone}</p>}
             </section>
-
-            {canMerge && !!view.merges?.length && (
-              <section className={`card ${styles.span12}`} aria-labelledby="merged-t">
-                <h2 className="card-title" id="merged-t" tabIndex={-1}>
-                  {tp.mergedTitle}
-                </h2>
-                <p className={styles.cardSub}>{tp.mergedSub}</p>
-                <ul className={styles.merged}>
-                  {view.merges.map((m) => {
-                    // A nickname's older plays are marked: the same name can be both a person and their older plays.
-                    // Said of the merge's side, not of the member now: those plays may follow an identity since.
-                    const name = (n: string, linked: boolean) => (linked ? shownName(lang, n) : tp.bare(shownName(lang, n)));
-                    const [from, into] = [name(m.from, m.from_linked), name(m.into, m.into_linked)];
-                    return (
-                      <li key={m.id} className={styles.mergedRow}>
-                        <span className={styles.mergedText}>
-                          {tp.mergedRow(from, into)}
-                          <span className={styles.mergedDate}>
-                            {tp.mergedShown(shownName(lang, m.shown))} · {tp.mergedOn(fmtDate(lang, m.t))}
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          className="btn btn--ghost btn--small"
-                          onClick={() => unmerge(m.id)}
-                          aria-disabled={!!undoing}
-                        >
-                          {undoing === m.id ? tp.undoing : tp.undo}
-                          <span className="visually-hidden"> {tp.undoOf(from, into)}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            )}
 
             <section className={`card ${styles.span12}`} aria-labelledby="reset-t">
               <h2 className="card-title" id="reset-t" tabIndex={-1}>

@@ -412,8 +412,39 @@ export interface StatsView {
   users: UserStats[];
   /** The users list was truncated to 200 people. */
   users_truncated: boolean;
-  /** Members merged by an administrator: only sent to those who may change settings. */
-  merges?: StatsMerge[];
+  /** Number of merges the bot suggests for older nicknames: only sent to those who may merge
+   *  members (the tools are in Settings). */
+  suggestions?: number;
+}
+
+/** A member in brief, for the merge tools of the Settings page. */
+export interface MemberBrief {
+  /** Opaque identifier (`UserStats.id`). */
+  id: string;
+  name: string;
+  aka: string[];
+  /** Tied to a TeamSpeak identity (false: the older plays of a nickname). */
+  linked: boolean;
+  /** Tracks requested, since the history began. */
+  requested: number;
+  tracks_heard: number;
+  /** Last play they appear in, or last time the bot saw them on the server (0: never). */
+  last_seen: number;
+}
+
+/** A merge the bot suggests: the older plays of a nickname, and the only member seen with it. */
+export interface StatsSuggestion {
+  from: MemberBrief;
+  into: MemberBrief;
+}
+
+/** GET /api/stats/members (those who may merge members only). */
+export interface MembersView {
+  /** Every member since the history began, the biggest listeners first (at most 5,000). */
+  members: MemberBrief[];
+  members_truncated: boolean;
+  suggestions: StatsSuggestion[];
+  merges: StatsMerge[];
 }
 
 /** "`from` counts as `into`" (display names). */
@@ -422,7 +453,7 @@ export interface StatsMerge {
   id: string;
   /** Name of the merged member. */
   from: string;
-  /** `from` is a TeamSpeak identity (false: a nickname's older plays, which may follow an identity since). */
+  /** `from` is a TeamSpeak identity (false: a nickname's older plays). */
   from_linked: boolean;
   /** Name of the member the administrator chose. */
   into: string;
