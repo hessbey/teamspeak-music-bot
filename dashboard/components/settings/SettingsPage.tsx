@@ -339,8 +339,10 @@ function FullSettings({ me }: { me: Me }) {
       raf = 0;
       // A section becomes current a third of the way down the visible area: below the tab strip
       // stuck at the top on a phone (it hides the start of the page), the whole window otherwise.
-      const strip = narrow.matches ? document.querySelector<HTMLElement>('[data-sticky-overlay="top"]') : null;
-      const top = strip ? Math.max(0, strip.getBoundingClientRect().bottom) : 0;
+      let top = 0;
+      if (narrow.matches) {
+        for (const bar of document.querySelectorAll<HTMLElement>('[data-sticky-overlay="top"]')) top = Math.max(top, bar.getBoundingClientRect().bottom);
+      }
       const line = top + (window.innerHeight - top) * 0.32;
       let current: SectionId = SECTIONS[0].id;
       for (const s of SECTIONS) {

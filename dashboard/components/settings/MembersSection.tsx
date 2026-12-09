@@ -271,7 +271,8 @@ export function MembersSection({ version }: { version: number }) {
             <ul className={ms.confirmList}>
               {suggestions.slice(0, LISTED).map((s) => (
                 <li key={s.from.id}>
-                  {t.older(name(s.from.name))} → {name(s.into.name)}
+                  {t.older(name(s.from.name))} <span aria-hidden="true">→</span>
+                  <span className="visually-hidden"> {t.goesTo} </span> {name(s.into.name)}
                   <span className={ms.meta}>{s.since ? t.since(day(s.since)) : t.sinceServer}</span>
                 </li>
               ))}
@@ -294,10 +295,11 @@ export function MembersSection({ version }: { version: number }) {
         onClose={() => setManual(false)}
         fields={(working) => (
           <>
-            <label className="field">
-              <span>{t.first}</span>
+            <div className="field">
+              <span id="membres-premier-nom">{t.first}</span>
               <select
                 className="select"
+                aria-labelledby="membres-premier-nom"
                 value={first}
                 onChange={(e) => {
                   setFirst(e.target.value);
@@ -321,11 +323,12 @@ export function MembersSection({ version }: { version: number }) {
                   {summary(first)}
                 </span>
               )}
-            </label>
-            <label className="field">
-              <span>{t.second}</span>
+            </div>
+            <div className="field">
+              <span id="membres-second-nom">{t.second}</span>
               <select
                 className="select"
+                aria-labelledby="membres-second-nom"
                 value={second}
                 onChange={(e) => setSecond(e.target.value)}
                 disabled={working || !first}
@@ -345,7 +348,7 @@ export function MembersSection({ version }: { version: number }) {
                   {summary(second)}
                 </span>
               )}
-            </label>
+            </div>
             {view?.members_truncated && <p className="small muted">{t.truncated(view.members.length)}</p>}
             {failed && (
               <p className="error" role="alert">

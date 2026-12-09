@@ -813,16 +813,15 @@ pub fn members_view(entries: &[Entry], dir: &Directory, l: Lang) -> MembersView 
 		})
 		.collect();
 	// When each target first appears under one of the older nicknames.
+	let by_group: HashMap<usize, (usize, usize)> =
+		found.iter().enumerate().map(|(n, (i, rep, _))| (r.reps[*i], (n, *rep))).collect();
 	let mut wanted: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
-	for (n, (i, rep, _)) in found.iter().enumerate() {
-		let group = r.reps[*i];
-		for (j, node) in r.nodes.iter().enumerate() {
-			if let (Node::Name(name), true) = (node, r.rep[j] == group) {
-				wanted.entry(name).or_default().push((n, *rep));
-			}
+	for (j, node) in r.nodes.iter().enumerate() {
+		if let (Node::Name(name), Some(&x)) = (node, by_group.get(&r.rep[j])) {
+			wanted.entry(name).or_default().push(x);
 		}
 	}
-	for e in entries {
+	for e in entries.iter().filter(|e| e.end != "echec") {
 		for (name, uid) in e.recorded() {
 			let (Some(list), Some(uid)) = (wanted.get(name), uid) else { continue };
 			let Some(rep) = r.ids.get(&Node::Uid(uid)).map(|j| r.rep[*j]) else { continue };
@@ -1775,6 +1774,7 @@ mod tests {
 			e(now - 9_000, "A", "Lance", 10, "fini"),
 			e(now - 8_000, "B", "Lanceur", 10, "fini"),
 			uid(e(now - 7_000, "C", "Galaad", 10, "fini"), U1),
+			uid(e(now - 6_500, "F", "Lanceur", 0, "echec"), U2),
 			heard_by(uid(e(now - 6_000, "D", "Perceval", 10, "fini"), D), &[("Lanceur", U2, 10)]),
 			uid(e(now - 5_000, "E", "Lance", 10, "fini"), U1),
 		];
@@ -1789,7 +1789,11 @@ mod tests {
 			(s.from.name.as_str(), s.from.aka.as_slice(), s.from.last_seen),
 			("Lanceur", &["Lance".to_string()][..], now - 8_000)
 		);
-		assert_eq!((s.into.name.as_str(), s.since), ("Lance", now - 6_000), "heard as Lanceur by the second identity");
+		assert_eq!(
+			(s.into.name.as_str(), s.since),
+			("Lance", now - 6_000),
+			"heard as Lanceur by the second identity, a failed request not counted"
+		);
 	}
 
 	/// More suggestions than 1.11.0 allowed merges: every one can be accepted, at once.

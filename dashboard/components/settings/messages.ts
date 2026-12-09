@@ -652,7 +652,7 @@ const fr: SettingsMessages = {
     neverSeen: 'jamais vu',
     playsSpan: (first, last) => (first === last ? `écoutes le ${first}` : `écoutes du ${first} au ${last}`),
     since: (date) => `utilise ce pseudo depuis le ${date}`,
-    sinceServer: 'vu avec ce pseudo sur le serveur seulement',
+    sinceServer: 'vu sous ce pseudo, sur le serveur uniquement',
     alsoKnown: (names) => `aussi ${names}`,
     goesTo: 'rejoindrait',
     merge: 'Fusionner',
