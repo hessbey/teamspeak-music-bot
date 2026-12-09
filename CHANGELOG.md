@@ -7,6 +7,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-09
+
+### Changed
+
+- The bot no longer ties older plays to anyone by itself. Plays recorded before 1.11.0 only have
+  a nickname; 1.11.0 counted them for the person using that nickname when the bot had only ever
+  seen one identity with it, so someone who took the nickname of a person who had not come back
+  since the update got that person's older plays. Older plays now stay a member of their own
+  until an administrator merges them. After updating, members that 1.11.0 linked this way show
+  apart again, their older plays marked "(nickname only)" for administrators: they are listed as
+  suggestions in **Settings › Statistics members**, where **Merge** (or **Merge all**) puts them
+  back together. Merges already made are kept, and `people.json` and `nicknames.json` written by
+  1.11.0 are read as they are. See [Statistics](docs/dashboard.md#statistics).
+- The merge tools moved from the Statistics page to the new **Statistics members** section of
+  Settings: merging two members, and the list of merges with **Undo**. Member cards no longer
+  have a **Same person as…** button, and the **Merged members** card is gone from the Statistics
+  page.
+
+### Added
+
+- Merge suggestions in **Settings › Statistics members**: the older nicknames a single member has
+  used since (in the history or on the server, identities merged together counting as one), with
+  what each side has played, each with **Merge**, and **Merge all** after a confirmation. A
+  nickname used by several identities is never suggested. Accepting a suggestion records an
+  ordinary merge, undone the same way. When there are suggestions, administrators see one line on
+  the Statistics page that links to them; nobody else sees anything new.
+
 ## [1.11.0] - 2026-12-08
 
 ### Changed
@@ -153,7 +180,8 @@ First public release.
 - Docker image and Docker Compose file, systemd unit for installations without Docker, and an
   end-to-end test scenario against a TeamSpeak 6 server.
 
-[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.2...v1.10.0
 [1.9.2]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.1...v1.9.2
