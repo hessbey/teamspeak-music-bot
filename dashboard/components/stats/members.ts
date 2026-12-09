@@ -220,13 +220,12 @@ export function sharedNames(users: UserStats[]): Set<string> {
   return shared;
 }
 
-/** What follows a member's name, if anything. Administrators (`admin`, who may merge members) see
- *  every member known by a nickname only; everyone sees which of the members shown under the same
- *  name holds older plays. */
+/** What follows a member's name, if anything: "older plays" for a member known by a nickname only.
+ *  Administrators (`admin`, who may merge members) see it on every such member; everyone sees it
+ *  on the one among members shown under the same name. */
 export function nameMarker(lang: Lang, u: UserStats, shared: Set<string>, admin: boolean): string | null {
   if (u.linked) return null;
-  if (admin) return messages[lang].nicknameOnly;
-  return shared.has(u.name) ? messages[lang].olderPlays : null;
+  return admin || shared.has(u.name) ? messages[lang].olderPlays : null;
 }
 
 /** "il y a 3 h", "12 nov. à 21:40" (fr); "3 h ago", "Nov 12 at 9:40 PM" (en). */
@@ -246,7 +245,7 @@ export type MergeCandidate = Pick<UserStats, 'id' | 'name' | 'aka' | 'linked' | 
  *  nickname, say) are told apart by their other nicknames and their last visit, then numbered. */
 export function mergeChoices(lang: Lang, users: MergeCandidate[], now: number): { value: string; label: string }[] {
   const t = messages[lang];
-  const base = (u: MergeCandidate) => `${shownName(lang, u.name)}${u.linked ? '' : ` (${t.nicknameOnly})`}`;
+  const base = (u: MergeCandidate) => `${shownName(lang, u.name)}${u.linked ? '' : ` (${t.olderPlays})`}`;
   const detailed = (u: MergeCandidate) => {
     const parts = [base(u)];
     if (u.aka.length) parts.push(t.alsoKnown(u.aka.slice(0, 2).map((n) => shownName(lang, n)).join(', ')));

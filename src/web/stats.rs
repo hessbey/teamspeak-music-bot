@@ -69,6 +69,19 @@ fn valid_id(id: &str) -> bool {
 	id.len() == 16 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// `n` with its thousands separated ("10,000", "10 000").
+fn grouped(n: usize, sep: &str) -> String {
+	let digits = n.to_string();
+	let mut out = String::new();
+	for (i, c) in digits.chars().enumerate() {
+		if i > 0 && (digits.len() - i).is_multiple_of(3) {
+			out.push_str(sep);
+		}
+		out.push(c);
+	}
+	out
+}
+
 fn member_gone(l: Lang) -> Response {
 	json_err(
 		StatusCode::NOT_FOUND,
@@ -84,7 +97,7 @@ fn merge_refused(e: MergeError, l: Lang) -> Response {
 		MergeError::Same => {
 			json_err(StatusCode::BAD_REQUEST, tr!(l, en: "These are already the same member.", fr: "C'est déjà le même membre."))
 		}
-		MergeError::AlreadyMerged | MergeError::Cycle => json_err(
+		MergeError::AlreadyMerged | MergeError::Cycle | MergeError::Changed => json_err(
 			StatusCode::CONFLICT,
 			tr!(l,
 				en: "These members changed in the meantime: reload the page.",
@@ -94,8 +107,8 @@ fn merge_refused(e: MergeError, l: Lang) -> Response {
 		MergeError::Full => json_err(
 			StatusCode::CONFLICT,
 			tr!(l,
-				en: format!("Too many merged members ({} at most): undo some first.", crate::people::MAX_MERGES),
-				fr: format!("Trop de membres fusionnés ({} au maximum) : sépare-en d'abord.", crate::people::MAX_MERGES),
+				en: format!("Too many merged members ({} at most): undo some first.", grouped(crate::people::MAX_MERGES, ",")),
+				fr: format!("Trop de membres fusionnés ({} au maximum) : sépare-en d'abord.", grouped(crate::people::MAX_MERGES, "\u{202f}")),
 			),
 		),
 		MergeError::Unknown => member_gone(l),
@@ -126,13 +139,13 @@ pub(super) async fn stats_merge(State(st): State<St>, headers: HeaderMap, JsonBo
 		let dir = people.directory();
 		let found = crate::stats::find_people(&entries, &dir, &[&body.from, &body.into]);
 		let [Some(from), Some(into)] = <[_; 2]>::try_from(found).ok()? else { return Some(Err(MergeError::Unknown)) };
-		// The same nickname on both sides: the one without an identity is marked in the message.
+		// The same nickname on both sides: the older plays (no identity) are marked in the message.
 		let same = from.name == into.name;
 		let from_name = (from.name.clone(), same && !from.linked);
 		let into_name = (into.name.clone(), same && !into.linked);
 		let into_key = into.key.clone();
 		let (from, into) = ((from.key, from.name.as_str()), (into.key, into.name.as_str()));
-		Some(people.add_merge(from, into, &admin, crate::library::now()).map(|()| {
+		Some(people.add_merge(from, into, &admin, crate::library::now(), Some(&dir.merge_list)).map(|()| {
 			// The name the merged member now shows under: the latest nickname of the two.
 			(from_name, into_name, crate::stats::shown_name(&entries, &people.directory(), &into_key))
 		}))
@@ -144,7 +157,7 @@ pub(super) async fn stats_merge(State(st): State<St>, headers: HeaderMap, JsonBo
 			let name = |n: &str, bare: bool| {
 				let n = if n.is_empty() { crate::stats::unnamed(l) } else { crate::i18n::shown_name(n, l) };
 				if bare {
-					tr!(l, en: format!("{} (nickname only)", n), fr: format!("{} (pseudo seul)", n))
+					tr!(l, en: format!("{} (older plays)", n), fr: format!("{} (anciennes écoutes)", n))
 				} else {
 					n.to_string()
 				}
@@ -222,7 +235,8 @@ pub(super) async fn stats_members(State(st): State<St>, headers: HeaderMap) -> R
 }
 
 /// Accepts suggested merges: each is recorded as an administrator's merge (undone the same way).
-/// Only those still suggested as the page showed them are made; none at all when one is refused.
+/// All of them or none: when one is no longer suggested as the page showed it (the history, the
+/// nicknames seen or the merges changed since), nothing is merged and the page is to be reloaded.
 pub(super) async fn stats_suggestions_accept(
 	State(st): State<St>,
 	headers: HeaderMap,
@@ -233,11 +247,11 @@ pub(super) async fn stats_suggestions_accept(
 		Err(e) => return web_err(e),
 	};
 	let l = me.lang;
-	if body.pairs.is_empty()
-		|| body.pairs.len() > crate::people::MAX_MERGES
-		|| body.pairs.iter().any(|p| !valid_id(&p.from) || !valid_id(&p.into))
-	{
+	if body.pairs.is_empty() || body.pairs.iter().any(|p| !valid_id(&p.from) || !valid_id(&p.into)) {
 		return json_err(StatusCode::BAD_REQUEST, msg_invalid_request(l));
+	}
+	if body.pairs.len() > crate::people::MAX_MERGES {
+		return merge_refused(MergeError::Full, l);
 	}
 	let (history, people) = (st.history.clone(), st.people.clone());
 	let admin = me.name.clone();
@@ -249,7 +263,7 @@ pub(super) async fn stats_suggestions_accept(
 			.into_iter()
 			.filter(|s| wanted.contains(&(dir.id_of(&s.from.key).as_str(), dir.id_of(&s.into.key).as_str())))
 			.collect();
-		if found.is_empty() {
+		if found.len() != wanted.len() {
 			return Err(MergeError::Unknown);
 		}
 		let names: Vec<(String, String)> = found.iter().map(|s| (s.from.name.clone(), s.into.name.clone())).collect();
@@ -257,7 +271,7 @@ pub(super) async fn stats_suggestions_accept(
 			.iter()
 			.map(|s| ((s.from.key.clone(), s.from.name.as_str()), (s.into.key.clone(), s.into.name.as_str())))
 			.collect();
-		people.add_merges(list, &admin, crate::library::now()).map(|()| names)
+		people.add_merges(list, &admin, crate::library::now(), Some(&dir.merge_list)).map(|()| names)
 	})
 	.await;
 	match done {

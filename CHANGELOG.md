@@ -16,23 +16,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   seen one identity with it, so someone who took the nickname of a person who had not come back
   since the update got that person's older plays. Older plays now stay a member of their own
   until an administrator merges them. After updating, members that 1.11.0 linked this way show
-  apart again, their older plays marked "(nickname only)" for administrators: they are listed as
+  apart again, their older plays marked "(older plays)" for administrators: they are listed as
   suggestions in **Settings › Statistics members**, where **Merge** (or **Merge all**) puts them
   back together. Merges already made are kept, and `people.json` and `nicknames.json` written by
   1.11.0 are read as they are. See [Statistics](docs/dashboard.md#statistics).
 - The merge tools moved from the Statistics page to the new **Statistics members** section of
   Settings: merging two members, and the list of merges with **Undo**. Member cards no longer
   have a **Same person as…** button, and the **Merged members** card is gone from the Statistics
-  page.
+  page. When merging two members, the dialog shows what each one has played and when, so two
+  members with the same nickname can be told apart.
+- Up to 10,000 merges are kept (500 before), as many as the nicknames the bot remembers, so that
+  every suggestion can be accepted.
 
 ### Added
 
 - Merge suggestions in **Settings › Statistics members**: the older nicknames a single member has
-  used since (in the history or on the server, identities merged together counting as one), with
-  what each side has played, each with **Merge**, and **Merge all** after a confirmation. A
-  nickname used by several identities is never suggested. Accepting a suggestion records an
-  ordinary merge, undone the same way. When there are suggestions, administrators see one line on
-  the Statistics page that links to them; nobody else sees anything new.
+  used since (in the history or on the server, identities merged together counting as one). Each
+  shows when the older plays end and since when the member uses the nickname, so someone who took
+  the nickname of a person who has not come back is easier to spot. Each has **Merge**, and
+  **Merge all** lists them all in its confirmation; if one of them changed in the meantime,
+  nothing is merged and the page asks to be reloaded. A nickname used by several identities is
+  never suggested. Accepting a suggestion records an ordinary merge, undone the same way. When
+  there are suggestions, administrators see one line on the Statistics page that links to them;
+  nobody else sees anything new.
 
 ## [1.11.0] - 2026-12-08
 

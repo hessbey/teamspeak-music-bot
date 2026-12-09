@@ -8,7 +8,7 @@
 //! - `people.json`: the members an administrator merged (Settings, statistics members), and the
 //!   secret that makes the opaque member identifiers sent to the dashboard.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -18,8 +18,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::stats::DASHBOARD_REQUESTER;
 
-/// Maximum number of merges kept.
-pub const MAX_MERGES: usize = 500;
+/// Maximum number of merges kept: as many as the nicknames remembered, so that every suggestion
+/// can be accepted.
+pub const MAX_MERGES: usize = 10_000;
 /// Maximum number of nicknames and identities remembered (the oldest are forgotten first).
 const MAX_NAMES: usize = 10_000;
 const MAX_UIDS: usize = 10_000;
@@ -170,6 +171,8 @@ pub enum MergeError {
 	Cycle,
 	/// `MAX_MERGES` reached.
 	Full,
+	/// The merges changed since the caller read them (another administrator).
+	Changed,
 	/// No such merge.
 	Unknown,
 	/// The file could not be written.
@@ -290,13 +293,13 @@ fn prune(names: &mut BTreeMap<String, NameSeen>, uids: &mut BTreeMap<String, Uid
 	}
 }
 
-/// Follows the merges from `k` (at most 16 steps).
-fn follow<'a>(merges: &'a [Merge], mut k: &'a PersonKey) -> Vec<&'a PersonKey> {
+/// Follows the merges (`from` → `into`) from `k` (at most 16 steps).
+fn follow<'a>(merges: &HashMap<&'a PersonKey, &'a PersonKey>, mut k: &'a PersonKey) -> Vec<&'a PersonKey> {
 	let mut path = vec![k];
 	for _ in 0..16 {
-		match merges.iter().find(|m| &m.from == k) {
-			Some(m) if !path.contains(&&m.into) => {
-				k = &m.into;
+		match merges.get(k) {
+			Some(next) if !path.contains(next) => {
+				k = next;
 				path.push(k);
 			}
 			_ => break,
@@ -360,39 +363,56 @@ impl People {
 	}
 
 	/// `from` now counts as `into` (both as shown in the statistics, with the name each is shown
-	/// under). Saved right away.
-	pub fn add_merge(&self, from: Side, into: Side, by: &str, now: u64) -> Result<(), MergeError> {
-		self.add_merges(vec![(from, into)], by, now)
+	/// under). Saved right away. `based_on`: the merges the caller worked from (`Directory`); the
+	/// merge is refused if they changed since.
+	pub fn add_merge(&self, from: Side, into: Side, by: &str, now: u64, based_on: Option<&[Merge]>) -> Result<(), MergeError> {
+		self.add_merges(vec![(from, into)], by, now, based_on)
 	}
 
 	/// Several merges at once, each as `add_merge` takes it: all of them, or none if one is refused.
 	/// Saved right away, once.
-	pub fn add_merges(&self, list: Vec<(Side, Side)>, by: &str, now: u64) -> Result<(), MergeError> {
+	pub fn add_merges(&self, list: Vec<(Side, Side)>, by: &str, now: u64, based_on: Option<&[Merge]>) -> Result<(), MergeError> {
 		let mut g = self.inner.lock();
 		if !g.people_writable {
 			return Err(MergeError::Save("people.json could not be read at start".into()));
 		}
-		let mut merges = g.file.merges.clone();
-		for ((from, from_name), (into, into_name)) in list {
-			if from == into {
-				return Err(MergeError::Same);
-			}
-			if merges.iter().any(|m| m.from == from) {
-				return Err(MergeError::AlreadyMerged);
-			}
-			if follow(&merges, &into).contains(&&from) {
-				return Err(MergeError::Cycle);
-			}
-			if merges.len() >= MAX_MERGES {
-				return Err(MergeError::Full);
-			}
-			let (from_name, into_name) = (from_name.to_string(), into_name.to_string());
-			merges.push(Merge { from, into, t: now, by: by.to_string(), from_name, into_name });
+		if based_on.is_some_and(|seen| seen != g.file.merges.as_slice()) {
+			return Err(MergeError::Changed);
 		}
-		let before = std::mem::replace(&mut g.file.merges, merges);
+		if g.file.merges.len() + list.len() > MAX_MERGES {
+			return Err(MergeError::Full);
+		}
+		let added: Vec<Merge> = list
+			.into_iter()
+			.map(|((from, from_name), (into, into_name))| Merge {
+				from,
+				into,
+				t: now,
+				by: by.to_string(),
+				from_name: from_name.to_string(),
+				into_name: into_name.to_string(),
+			})
+			.collect();
+		{
+			let mut links: HashMap<&PersonKey, &PersonKey> = g.file.merges.iter().map(|m| (&m.from, &m.into)).collect();
+			for m in &added {
+				if m.from == m.into {
+					return Err(MergeError::Same);
+				}
+				if links.contains_key(&m.from) {
+					return Err(MergeError::AlreadyMerged);
+				}
+				if follow(&links, &m.into).contains(&&m.from) {
+					return Err(MergeError::Cycle);
+				}
+				links.insert(&m.from, &m.into);
+			}
+		}
+		let before = g.file.merges.len();
+		g.file.merges.extend(added);
 		g.file.v = 1;
 		if let Err(e) = save_json(&self.people_path, &g.file) {
-			g.file.merges = before;
+			g.file.merges.truncate(before);
 			tracing::error!("Could not save {}: {}", self.people_path.display(), e);
 			return Err(MergeError::Save(e));
 		}
@@ -547,7 +567,8 @@ mod tests {
 		assert_eq!(key.len(), 64, "the secret is created at once");
 		assert!(p.observe([("u1", "Arthur"), ("u2", "Merlin")], 100));
 		assert!(!p.observe([("u1", "Arthur")], 101));
-		p.add_merge((PersonKey::Name("Vieux".into()), "Vieux"), (PersonKey::Uid("u1".into()), "Arthur"), "Admin", 7).unwrap();
+		p.add_merge((PersonKey::Name("Vieux".into()), "Vieux"), (PersonKey::Uid("u1".into()), "Arthur"), "Admin", 7, None)
+			.unwrap();
 		p.save_if_dirty(SAVE_EVERY);
 		// Throttled: a second change is not written right away...
 		p.observe([("u3", "Perceval")], 102);
@@ -607,7 +628,7 @@ mod tests {
 		assert!(d.join("people.json").is_dir() && !d.join("people.json.bak").exists());
 		let (a, b) = (PersonKey::Uid("a".into()), PersonKey::Uid("b".into()));
 		assert!(
-			matches!(p.add_merge((a, "a"), (b, "b"), "x", 1), Err(MergeError::Save(_))),
+			matches!(p.add_merge((a, "a"), (b, "b"), "x", 1, None), Err(MergeError::Save(_))),
 			"refused rather than lost at the next start"
 		);
 		assert!(p.observe([("u1", "Arthur")], 100));
@@ -618,7 +639,7 @@ mod tests {
 		std::fs::remove_dir(d.join("people.json")).unwrap();
 		let first = People::load(&d);
 		let key = first.directory().key.clone();
-		first.add_merge((PersonKey::Name("v".into()), "v"), (PersonKey::Uid("u".into()), "u"), "x", 1).unwrap();
+		first.add_merge((PersonKey::Name("v".into()), "v"), (PersonKey::Uid("u".into()), "u"), "x", 1, None).unwrap();
 		let f = d.join("people.json");
 		std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
 		if std::fs::read(&f).is_err() {
@@ -640,18 +661,40 @@ mod tests {
 		let d = dir();
 		let p = People::load(&d);
 		let (a, b, c) = (PersonKey::Uid("a".into()), PersonKey::Uid("b".into()), PersonKey::Name("c".into()));
-		assert_eq!(p.add_merge((a.clone(), ""), (a.clone(), ""), "x", 1), Err(MergeError::Same));
-		p.add_merge((a.clone(), ""), (b.clone(), ""), "x", 1).unwrap();
-		assert_eq!(p.add_merge((a.clone(), ""), (c.clone(), ""), "x", 1), Err(MergeError::AlreadyMerged));
-		p.add_merge((b.clone(), ""), (c.clone(), ""), "x", 1).unwrap();
-		assert_eq!(p.add_merge((c.clone(), ""), (a.clone(), ""), "x", 1), Err(MergeError::Cycle), "c → a → b → c");
+		assert_eq!(p.add_merge((a.clone(), ""), (a.clone(), ""), "x", 1, None), Err(MergeError::Same));
+		p.add_merge((a.clone(), ""), (b.clone(), ""), "x", 1, None).unwrap();
+		assert_eq!(p.add_merge((a.clone(), ""), (c.clone(), ""), "x", 1, None), Err(MergeError::AlreadyMerged));
+		p.add_merge((b.clone(), ""), (c.clone(), ""), "x", 1, None).unwrap();
+		assert_eq!(p.add_merge((c.clone(), ""), (a.clone(), ""), "x", 1, None), Err(MergeError::Cycle), "c → a → b → c");
 		let removed = p.remove_merge(|k| k == &b).unwrap();
 		assert_eq!((removed.from, removed.into), (b.clone(), c.clone()));
 		assert_eq!(p.remove_merge(|k| k == &b), Err(MergeError::Unknown));
-		for i in 1..MAX_MERGES {
-			p.add_merge((PersonKey::Name(format!("n{}", i)), ""), (b.clone(), ""), "x", 1).unwrap();
-		}
-		assert_eq!(p.add_merge((PersonKey::Name("trop".into()), ""), (b.clone(), ""), "x", 1), Err(MergeError::Full));
+		let fill = |from: std::ops::Range<usize>| -> Vec<(Side, Side)> {
+			from.map(|i| ((PersonKey::Name(format!("n{}", i)), ""), (b.clone(), ""))).collect()
+		};
+		// A batch that would go over the limit is refused whole.
+		assert_eq!(p.add_merges(fill(1..MAX_MERGES + 1), "x", 1, None), Err(MergeError::Full));
+		assert_eq!(p.directory().merge_list.len(), 1);
+		p.add_merges(fill(1..MAX_MERGES), "x", 1, None).unwrap();
+		assert_eq!(p.add_merge((PersonKey::Name("trop".into()), ""), (b.clone(), ""), "x", 1, None), Err(MergeError::Full));
+		let _ = std::fs::remove_dir_all(&d);
+	}
+
+	/// Merges made from a copy of the merges another administrator changed since are refused.
+	#[test]
+	fn merges_from_an_old_copy() {
+		let d = dir();
+		let p = People::load(&d);
+		let (a, b, c) = (PersonKey::Name("a".into()), PersonKey::Uid("b".into()), PersonKey::Uid("c".into()));
+		p.add_merge((b.clone(), "B"), (c.clone(), "C"), "x", 1, None).unwrap();
+		let seen = p.directory().merge_list;
+		// Undone meanwhile: what was worked out from `seen` no longer holds.
+		p.remove_merge(|k| k == &b).unwrap();
+		assert_eq!(p.add_merges(vec![((a.clone(), "A"), (c.clone(), "C"))], "x", 2, Some(&seen)), Err(MergeError::Changed));
+		assert!(p.directory().merge_list.is_empty());
+		let now = p.directory().merge_list;
+		p.add_merges(vec![((a.clone(), "A"), (c.clone(), "C"))], "x", 2, Some(&now)).unwrap();
+		assert_eq!(p.directory().merge_list.len(), 1);
 		let _ = std::fs::remove_dir_all(&d);
 	}
 
@@ -662,13 +705,14 @@ mod tests {
 		let p = People::load(&d);
 		let (a, b, c) = (PersonKey::Name("a".into()), PersonKey::Name("b".into()), PersonKey::Uid("c".into()));
 		let u = PersonKey::Uid("u".into());
-		p.add_merges(vec![((a.clone(), "A"), (c.clone(), "C")), ((b.clone(), "B"), (c.clone(), "C"))], "x", 1).unwrap();
+		p.add_merges(vec![((a.clone(), "A"), (c.clone(), "C")), ((b.clone(), "B"), (c.clone(), "C"))], "x", 1, None).unwrap();
 		assert_eq!(People::load(&d).directory().merge_list.len(), 2, "saved");
 		// One refused (merged already): none made.
-		let refused = p.add_merges(vec![((u.clone(), "U"), (c.clone(), "C")), ((a.clone(), "A"), (u.clone(), "U"))], "x", 2);
+		let refused =
+			p.add_merges(vec![((u.clone(), "U"), (c.clone(), "C")), ((a.clone(), "A"), (u.clone(), "U"))], "x", 2, None);
 		assert_eq!(refused, Err(MergeError::AlreadyMerged));
 		// Within the batch too.
-		let twice = p.add_merges(vec![((u.clone(), "U"), (c.clone(), "C")), ((u.clone(), "U"), (b.clone(), "B"))], "x", 2);
+		let twice = p.add_merges(vec![((u.clone(), "U"), (c.clone(), "C")), ((u.clone(), "U"), (b.clone(), "B"))], "x", 2, None);
 		assert_eq!(twice, Err(MergeError::AlreadyMerged));
 		let merges = People::load(&d).directory().merge_list;
 		assert_eq!(merges.iter().map(|m| (m.from.clone(), m.from_name.as_str())).collect::<Vec<_>>(), [(a, "A"), (b, "B")]);

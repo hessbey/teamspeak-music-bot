@@ -36,6 +36,23 @@
 .arrow { font: 400 var(--fs-h3)/1 var(--font-ui); color: var(--accent-ink); }
 .mergeText { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
 
+/* A member picked in the merge dialog: what tells them from a namesake. */
+.picked {
+  display: block;
+  margin-top: 4px; padding: 4px 8px;
+  background: var(--sunken-bg);
+  box-shadow: inset 0 var(--px-fine) 0 0 var(--sunken-lo);
+  color: var(--muted); font-size: var(--fs-small); font-weight: 400;
+  overflow-wrap: anywhere;
+}
+/* The pairs of "Merge all", in the confirmation. */
+.confirmList {
+  display: grid; gap: 4px;
+  max-height: 14rem; overflow-y: auto;
+  margin: 12px 0 0; padding: 0 0 0 20px;
+  text-align: start;
+}
+
 .loadError { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .loadError p { margin: 0; flex: 1 1 16rem; }
 

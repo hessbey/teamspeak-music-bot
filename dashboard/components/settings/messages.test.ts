@@ -69,6 +69,14 @@ test('texts of the statistics members section', () => {
   assert.equal(fr.undoOf('Testeur', 'Sire Testeur'), 'Testeur de Sire Testeur');
   assert.equal(fr.undoOf('Merlin', 'Arthur'), 'Merlin d’Arthur');
   assert.equal(fr.mergedRow(fr.older('Testeur'), 'Testeur'), 'Testeur (anciennes écoutes) et Testeur : même personne');
+  [en.playsSpan('May 1, 2025', 'June 2, 2025'), en.since('December 9, 2026'), en.alsoKnown('Lance'), en.andMore(4)].forEach(assertEnglish);
+  [en.mergedTwin('Arthur'), en.undoTwin('Arthur')].forEach(assertEnglish);
+  assert.equal(fr.playsSpan('1 mai 2025', '2 juin 2025'), 'écoutes du 1 mai 2025 au 2 juin 2025');
+  assert.equal(fr.playsSpan('1 mai 2025', '1 mai 2025'), 'écoutes le 1 mai 2025');
+  assert.equal(fr.andMore(1), 'et 1 autre');
+  // Two identities under one nickname: the row says so rather than « Arthur et Arthur ».
+  assert.equal(fr.mergedTwin('Arthur'), 'Deux identités TeamSpeak d’Arthur : même personne');
+  assert.equal(fr.undoTwin('Merlin'), 'les deux identités de Merlin');
   // The Statistics page points to this section.
   assert.equal(messages.fr.sections.membres.label, 'Membres des statistiques');
 });

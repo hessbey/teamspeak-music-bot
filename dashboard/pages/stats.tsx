@@ -313,7 +313,7 @@ export default function StatsPage() {
               <span className="px-icon px-icon--utilisateur px-icon--s" aria-hidden="true" />
               <span>
                 {tp.suggestionsNotice(view.suggestions)}{' '}
-                <Link href="/settings#membres">{tp.suggestionsLink}</Link>
+                <Link href="/settings#membres">{tp.suggestionsLink(view.suggestions)}</Link>
               </span>
             </p>
           )}

@@ -76,7 +76,7 @@ const en = {
     /** Notice for those who may merge members, when the bot suggests merges (Settings). */
     suggestionsNotice: (n: number) =>
       n === 1 ? '1 older nickname could belong to a member.' : `${fmtNumber('en', n)} older nicknames could belong to members.`,
-    suggestionsLink: 'Review them in Settings',
+    suggestionsLink: (n: number): string => (n === 1 ? 'Review it in Settings' : 'Review them in Settings'),
   },
   chart: {
     backToChart: 'Back to the chart',
@@ -297,7 +297,7 @@ const fr: StatsMessages = {
     resetButton: 'Remettre à zéro',
     suggestionsNotice: (n) =>
       n === 1 ? '1 ancien pseudo pourrait appartenir à un membre.' : `${fmtNumber('fr', n)} anciens pseudos pourraient appartenir à des membres.`,
-    suggestionsLink: 'Les vérifier dans les réglages',
+    suggestionsLink: (n) => (n === 1 ? 'Le vérifier dans les réglages' : 'Les vérifier dans les réglages'),
   },
   chart: {
     backToChart: 'Revenir au graphique',

@@ -169,6 +169,10 @@ test('members are told apart by their identifier, not their nickname', () => {
   assert.equal(messages.fr.page.suggestionsNotice(1), '1 ancien pseudo pourrait appartenir à un membre.');
   assert.equal(messages.fr.page.suggestionsNotice(3), '3 anciens pseudos pourraient appartenir à des membres.');
   assert.equal(messages.en.page.suggestionsNotice(1200), '1,200 older nicknames could belong to members.');
+  // The link follows the number too.
+  assert.equal(messages.fr.page.suggestionsLink(1), 'Le vérifier dans les réglages');
+  assert.equal(messages.fr.page.suggestionsLink(3), 'Les vérifier dans les réglages');
+  assert.equal(messages.en.page.suggestionsLink(1), 'Review it in Settings');
 });
 
 test('members of the same name are told apart for everyone', () => {
@@ -182,9 +186,9 @@ test('members of the same name are told apart for everyone', () => {
   assert.equal(nameMarker('fr', old, shared, false), 'anciennes écoutes');
   assert.equal(nameMarker('en', today, shared, false), null, 'the member with an identity keeps a plain name');
   assert.equal(nameMarker('en', merlin, shared, false), null, 'a name of its own needs no marker');
-  // Administrators: every nickname-only member, with the wording of the merge tool.
-  assert.equal(nameMarker('en', old, shared, true), 'nickname only');
-  assert.equal(nameMarker('fr', merlin, shared, true), 'pseudo seul');
+  // Administrators: every nickname-only member, with the same wording as the merge tools.
+  assert.equal(nameMarker('en', old, shared, true), 'older plays');
+  assert.equal(nameMarker('fr', merlin, shared, true), 'anciennes écoutes');
   assert.equal(nameMarker('en', today, shared, true), null);
   assert.deepEqual([...sharedNames([today, user({ id: '1111000000000000' })])], ['Arthur'], 'two identities under one nickname');
   assert.equal(sharedNames([merlin, today]).size, 0);
@@ -209,12 +213,12 @@ test('the merge dialog (Settings) tells members of the same name apart', () => {
       ['f', 'Gareth'],
       ['b', 'Kay · also Sir Kay, Keu · seen 10\u00a0min ago'],
       ['a', 'Kay · seen 2\u00a0h ago'],
-      ['c', 'Kay (nickname only)'],
+      ['c', 'Kay (older plays)'],
     ],
   );
   const fr = mergeChoices('fr', users, now).map((c) => c.label);
   assert.ok(fr.includes('Kay · aussi Sir Kay, Keu · vu il y a 10\u00a0min'), fr.join(' | '));
-  assert.ok(fr.includes('Kay (pseudo seul)'));
+  assert.ok(fr.includes('Kay (anciennes écoutes)'));
   assert.equal(new Set(fr).size, users.length, 'every label differs');
   for (const l of en) assertEnglish(l.label);
 });
@@ -262,6 +266,8 @@ test('English statistics texts contain no French', () => {
     ...metrics('en').map((m) => m.spoken(2)),
     t.page.suggestionsNotice(1),
     t.page.suggestionsNotice(3),
+    t.page.suggestionsLink(1),
+    t.page.suggestionsLink(3),
     membersMessages.en.nicknameOnlyHint,
     membersMessages.en.olderPlays,
   ];

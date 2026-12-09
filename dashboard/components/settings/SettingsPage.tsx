@@ -334,9 +334,14 @@ function FullSettings({ me }: { me: Me }) {
   useEffect(() => {
     if (!cfg) return;
     let raf = 0;
+    const narrow = window.matchMedia('(max-width: 1023px)');
     const measure = () => {
       raf = 0;
-      const line = window.innerHeight * 0.32;
+      // A section becomes current a third of the way down the visible area: below the tab strip
+      // stuck at the top on a phone (it hides the start of the page), the whole window otherwise.
+      const strip = narrow.matches ? document.querySelector<HTMLElement>('[data-sticky-overlay="top"]') : null;
+      const top = strip ? Math.max(0, strip.getBoundingClientRect().bottom) : 0;
+      const line = top + (window.innerHeight - top) * 0.32;
       let current: SectionId = SECTIONS[0].id;
       for (const s of SECTIONS) {
         const el = document.getElementById(s.id);

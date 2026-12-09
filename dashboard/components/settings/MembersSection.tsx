@@ -48,8 +48,17 @@ export function MembersSection({ version }: { version: number }) {
   }, [load, version]);
 
   const name = (n: string) => shownName(lang, n);
+  /** A date kept on one line ("9 décembre 2026"). */
+  const day = (secs: number) => fmtDate(lang, secs).replace(/ /g, '\u00a0');
   const seen = (m: MemberBrief) => (m.last_seen ? t.seen(fmtRelative(lang, m.last_seen, now)) : t.neverSeen);
   const counts = (m: MemberBrief) => (m.requested > 0 || m.tracks_heard === 0 ? t.requested(m.requested) : t.heard(m.tracks_heard));
+  const aka = (m: MemberBrief) => (m.aka.length ? t.alsoKnown(m.aka.slice(0, 3).map(name).join(', ')) : null);
+  /** When the plays of a member span (falls back on the last visit without any play). */
+  const span = (m: MemberBrief) => (m.first_seen ? t.playsSpan(day(m.first_seen), day(m.last_seen)) : seen(m));
+  /** What tells the two sides of a suggestion apart: when the older plays end, since when the
+   *  member uses the nickname. */
+  const olderMeta = (m: MemberBrief) => [counts(m), span(m), aka(m)].filter(Boolean).join(' · ');
+  const intoMeta = (s: StatsSuggestion) => [seen(s.into), s.since ? t.since(day(s.since)) : t.sinceServer, aka(s.into)].filter(Boolean).join(' · ');
 
   /** Runs an action, shows its message, reads the lists again. Focus left on a row that is gone
    *  goes to the heading of its part. */
@@ -81,6 +90,16 @@ export function MembersSection({ version }: { version: number }) {
 
   const choices = useMemo(() => (view ? mergeChoices(lang, view.members, now) : []), [view, lang, now]);
   const others = useMemo(() => choices.filter((c) => c.value !== first), [choices, first]);
+  const byId = useMemo(() => new Map((view?.members ?? []).map((m) => [m.id, m])), [view]);
+  /** What the dialog says of a picked member: enough to tell two members of the same name apart. */
+  const summary = (id: string) => {
+    const m = byId.get(id);
+    if (!m) return null;
+    const numbers = [t.requested(m.requested), t.heard(m.tracks_heard)].join(' · ');
+    return [m.linked ? t.identity : t.olderKind, numbers, span(m), aka(m)].filter(Boolean).join(' · ');
+  };
+  /** Pairs listed in the "Merge all" confirmation; the rest is counted. */
+  const LISTED = 30;
 
   const openManual = () => {
     setFirst('');
@@ -130,7 +149,14 @@ export function MembersSection({ version }: { version: number }) {
                 <p className={ms.partText}>{t.suggestionsText}</p>
               </div>
               {suggestions.length > 1 && (
-                <button type="button" className={`btn btn--small ${ms.partBtn}`} onClick={() => setConfirmAll(true)} aria-disabled={!!busy}>
+                <button
+                  type="button"
+                  className={`btn btn--small ${ms.partBtn}`}
+                  onClick={() => {
+                    if (!busy) setConfirmAll(true);
+                  }}
+                  aria-disabled={!!busy}
+                >
                   {busy === 'all' ? t.merging : t.mergeAll(suggestions.length)}
                 </button>
               )}
@@ -146,9 +172,7 @@ export function MembersSection({ version }: { version: number }) {
                       <span className={ms.pair}>
                         <span className={ms.side}>
                           <span className={ms.name}>{from}</span>
-                          <span className={ms.meta}>
-                            {counts(s.from)} · {seen(s.from)}
-                          </span>
+                          <span className={ms.meta}>{olderMeta(s.from)}</span>
                         </span>
                         <span className={ms.arrow} aria-hidden="true">
                           →
@@ -156,7 +180,7 @@ export function MembersSection({ version }: { version: number }) {
                         <span className="visually-hidden"> {t.goesTo} </span>
                         <span className={ms.side}>
                           <span className={ms.name}>{into}</span>
-                          <span className={ms.meta}>{seen(s.into)}</span>
+                          <span className={ms.meta}>{intoMeta(s)}</span>
                         </span>
                       </span>
                       <button
@@ -210,12 +234,14 @@ export function MembersSection({ version }: { version: number }) {
                   // A nickname's older plays are marked: the same name can be both a person and their older plays.
                   const side = (n: string, linked: boolean) => (linked ? name(n) : t.older(name(n)));
                   const [from, into] = [side(m.from, m.from_linked), side(m.into, m.into_linked)];
+                  // Two identities that use the same nickname: "Arthur and Arthur" would say nothing.
+                  const twin = from === into;
                   return (
                     <li key={m.id} className={ms.row}>
                       <span className={ms.mergeText}>
-                        {t.mergedRow(from, into)}
+                        {twin ? t.mergedTwin(from) : t.mergedRow(from, into)}
                         <span className={ms.meta}>
-                          {t.mergedShown(name(m.shown))} · {t.mergedOn(fmtDate(lang, m.t))}
+                          {t.mergedShown(name(m.shown))} · {t.mergedOn(day(m.t))}
                         </span>
                       </span>
                       <button
@@ -225,7 +251,7 @@ export function MembersSection({ version }: { version: number }) {
                         aria-disabled={!!busy}
                       >
                         {busy === m.id ? t.undoing : t.undo}
-                        <span className="visually-hidden"> {t.undoOf(from, into)}</span>
+                        <span className="visually-hidden"> {twin ? t.undoTwin(from) : t.undoOf(from, into)}</span>
                       </button>
                     </li>
                   );
@@ -239,7 +265,20 @@ export function MembersSection({ version }: { version: number }) {
       <ConfirmDialog
         open={confirmAll}
         title={t.mergeAllTitle(suggestions.length)}
-        message={<p>{t.mergeAllText}</p>}
+        message={
+          <>
+            <p>{t.mergeAllText}</p>
+            <ul className={ms.confirmList}>
+              {suggestions.slice(0, LISTED).map((s) => (
+                <li key={s.from.id}>
+                  {t.older(name(s.from.name))} → {name(s.into.name)}
+                  <span className={ms.meta}>{s.since ? t.since(day(s.since)) : t.sinceServer}</span>
+                </li>
+              ))}
+              {suggestions.length > LISTED && <li className={ms.meta}>{t.andMore(suggestions.length - LISTED)}</li>}
+            </ul>
+          </>
+        }
         confirmLabel={t.mergeAllYes}
         onConfirm={() => accept(suggestions, 'all')}
         onClose={() => setConfirmAll(false)}
@@ -265,6 +304,7 @@ export function MembersSection({ version }: { version: number }) {
                   if (e.target.value === second) setSecond('');
                 }}
                 disabled={working}
+                aria-describedby={first ? 'membres-premier' : undefined}
                 autoFocus
               >
                 <option value="" disabled>
@@ -276,10 +316,21 @@ export function MembersSection({ version }: { version: number }) {
                   </option>
                 ))}
               </select>
+              {first && (
+                <span id="membres-premier" className={ms.picked}>
+                  {summary(first)}
+                </span>
+              )}
             </label>
             <label className="field">
               <span>{t.second}</span>
-              <select className="select" value={second} onChange={(e) => setSecond(e.target.value)} disabled={working || !first}>
+              <select
+                className="select"
+                value={second}
+                onChange={(e) => setSecond(e.target.value)}
+                disabled={working || !first}
+                aria-describedby={second ? 'membres-second' : undefined}
+              >
                 <option value="" disabled>
                   {t.placeholder}
                 </option>
@@ -289,6 +340,11 @@ export function MembersSection({ version }: { version: number }) {
                   </option>
                 ))}
               </select>
+              {second && (
+                <span id="membres-second" className={ms.picked}>
+                  {summary(second)}
+                </span>
+              )}
             </label>
             {view?.members_truncated && <p className="small muted">{t.truncated(view.members.length)}</p>}
             {failed && (

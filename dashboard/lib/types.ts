@@ -428,6 +428,8 @@ export interface MemberBrief {
   /** Tracks requested, since the history began. */
   requested: number;
   tracks_heard: number;
+  /** First play they appear in (0: none, seen on the server only). */
+  first_seen: number;
   /** Last play they appear in, or last time the bot saw them on the server (0: never). */
   last_seen: number;
 }
@@ -436,6 +438,9 @@ export interface MemberBrief {
 export interface StatsSuggestion {
   from: MemberBrief;
   into: MemberBrief;
+  /** First play in which `into` appears under one of the older nicknames (0: seen with it on the
+   *  server only). */
+  since: number;
 }
 
 /** GET /api/stats/members (those who may merge members only). */

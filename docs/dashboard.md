@@ -151,20 +151,25 @@ Administrators**.
   card lists their other nicknames. The **Recent plays** log keeps the nicknames of the
   time.
 - Plays recorded by older versions (before 1.11.0) only have a nickname. The bot does not guess
-  whose they are: they stay a member of their own, marked "(nickname only)" for administrators,
+  whose they are: they stay a member of their own, marked "(older plays)" for administrators,
   until an administrator merges them, even when someone uses that nickname today. Someone who
   takes the nickname of a person who has not come back gets none of their older plays.
 - The merge tools are in **Settings › Statistics members** (administrators only):
   - **Suggestions**: older nicknames that a single member has used since, in the history or on
-    the server (identities merged together count as one), with what each side has played. A
-    nickname used by several identities is never suggested. **Merge** accepts one, **Merge all**
-    accepts them all after a confirmation. Check before accepting: someone may have taken the
-    nickname of a person who has not come back.
+    the server (identities merged together count as one). Each shows what the older plays hold
+    and when they end, and since when the member uses the nickname. A nickname used by several
+    identities is never suggested. **Merge** accepts one, **Merge all** accepts them all after a
+    confirmation that lists them; if one changed in the meantime, nothing is merged and the page
+    asks to be reloaded. Check before accepting: someone may have taken the nickname of a person
+    who has not come back, which shows as older plays that ended long before the member started
+    using the nickname.
   - **Merge two members**: any two members, for what the bot cannot suggest (a nickname several
     people used, a reinstall with a new identity, a computer and a phone). Members shown the same
-    are told apart by their other nicknames and their last visit.
+    are told apart by their other nicknames and their last visit; once picked, each one's plays
+    and dates are shown under it.
   - **Merges made**: every merge, each with **Undo**. After a statistics reset it still names each
     side as it was when merged; a side that was a nickname's older plays is marked "(older plays)".
+    Up to 10,000 merges are kept.
 - Merged members count as one member, shown under the most recent nickname among them; two
   identities merged together (one person's computer and phone) count once for a track they both
   heard. A nickname merged with an identity stays with that identity: someone else who takes it

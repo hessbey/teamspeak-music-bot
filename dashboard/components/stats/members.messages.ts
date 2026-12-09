@@ -114,11 +114,11 @@ const en = {
   hoursAgo: (n: number) => `${n}\u00a0h ago`,
   /** Nicknames used before ("Arthur, Merlin"). */
   aka: (names: string) => `Other nicknames: ${names}`,
-  /** Member known by a nickname only (older history, no TeamSpeak identity). */
-  nicknameOnly: 'nickname only',
-  /** On the card of such a member (administrators, and everyone when another member has the same name). */
-  nicknameOnlyHint: 'Nickname only: older plays, with no TeamSpeak identity',
-  /** After the name of such a member when another member has the same name (everyone but administrators). */
+  /** On the card of a member known by a nickname only (administrators, and everyone when another
+   *  member has the same name). */
+  nicknameOnlyHint: 'Older plays: recorded with a nickname only, no TeamSpeak identity',
+  /** After the name of such a member: for administrators (here and in the merge tools), and for
+   *  everyone when another member has the same name. */
   olderPlays: 'older plays',
   /** In the merge tools (Settings), to tell apart members with the same name. */
   alsoKnown: (names: string) => `also ${names}`,
@@ -201,8 +201,7 @@ const fr: MembersMessages = {
   minutesAgo: (n) => `il y a ${n}\u00a0min`,
   hoursAgo: (n) => `il y a ${n}\u00a0h`,
   aka: (names) => `Autres pseudos : ${names}`,
-  nicknameOnly: 'pseudo seul',
-  nicknameOnlyHint: 'Pseudo seul : anciennes écoutes, sans identité TeamSpeak',
+  nicknameOnlyHint: 'Anciennes écoutes : enregistrées avec le pseudo seul, sans identité TeamSpeak',
   olderPlays: 'anciennes écoutes',
   alsoKnown: (names) => `aussi ${names}`,
   seenWhen: (when) => `vu ${when}`,

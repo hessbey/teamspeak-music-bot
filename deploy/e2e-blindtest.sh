@@ -935,7 +935,7 @@ api GET "/api/stats?days=3650" "" "$JAR"
 N_USERS="$(jqb '.users | length')"
 FROM_ID="$(jqb '.users[] | select(.name == "Ancien") | .id')"
 INTO_ID="$(jqb '.users[] | select(.name == "Testeur2") | .id')"
-check "old line read: member Ancien, nickname only" is "$(jqb '.users[] | select(.name == "Ancien") | .linked')" false
+check "old line read: member Ancien, older plays only" is "$(jqb '.users[] | select(.name == "Ancien") | .linked')" false
 MERGE="{\"from\":\"$FROM_ID\",\"into\":\"$INTO_ID\"}"
 API_ORIGIN="http://ailleurs.example" api POST /api/stats/merge "$MERGE" "$JAR"
 check "merge from another site → 403" is "$STATUS" 403
@@ -947,7 +947,7 @@ api GET "/api/stats?days=3650" "" "$JAR"
 check "... one member fewer, Ancien counted for Testeur2" \
 	is "$(jqb '.users | length')/$(jqb '[.users[] | select(.name == "Testeur2")][0].aka | index("Ancien") != null')" "$((N_USERS - 1))/true"
 api GET /api/stats/members "" "$JAR"
-check "... listed: Ancien (nickname only) and Testeur2, shown as Testeur2" \
+check "... listed: Ancien (older plays) and Testeur2, shown as Testeur2" \
 	is "$(jqb '.merges[0] | "\(.from)/\(.from_linked)/\(.into)/\(.into_linked)/\(.shown)"')" "Ancien/false/Testeur2/true/Testeur2"
 MERGE_ID="$(jqb '.merges[0].id')"
 check "people.json readable by its owner only" is "$(stat -c %a "$DATA/people.json")" 600
@@ -988,7 +988,7 @@ T_REQ="$(jqb ".users[] | select(.id == \"$INTO_ID\") | .requested")"
 LANCE_ID="$(jqb '.users[] | select(.name == "Lance") | .id')"
 LANCEUR_ID="$(jqb '.users[] | select(.name == "Lanceur") | .id')"
 lances() { jqb '[.users[] | select(.name == "Lance" or .name == "Lanceur")] | sort_by(.name) | map("\(.name)/\(.requested)/\(.linked)") | join(",")'; }
-check "older lines read: Lance and Lanceur, nickname only" is "$(lances)" "Lance/1/false,Lanceur/2/false"
+check "older lines read: Lance and Lanceur, older plays only" is "$(lances)" "Lance/1/false,Lanceur/2/false"
 check "... nothing suggested: nobody used them since" is "$(jqb .suggestions)" 0
 API_ORIGIN="$BASE" api POST /api/stats/merge "{\"from\":\"$LANCE_ID\",\"into\":\"$LANCEUR_ID\"}" "$JAR"
 check "Lance merged into Lanceur → 200" is "$STATUS/$(jqb .message)" "200/« Lance » et « Lanceur » ne font plus qu'un, sous le nom « Lance »."
@@ -1007,7 +1007,14 @@ api GET "/api/stats?days=3650" "" "$JAR"
 check "... but not merged by themselves" \
 	is "$(jqb '[.users[] | select(.linked | not) | select(.name == "Lance")] | map("\(.requested)") | join(",")')/$(jqb ".users[] | select(.id == \"$INTO_ID\") | .requested")" "3/$T_REQ"
 check "... one suggestion counted on the Statistics page" is "$(jqb .suggestions)" 1
+check "... the suggestion names the other older nickname and dates both sides" \
+	is "$(jq -r '.suggestions[0] | "\(.from.aka | join("+"))/\(.from.first_seen > 0)/\(.since | type)"' <<<"$SUGG")" "Lanceur/true/number"
 PAIRS="$(jq -c '{pairs: [.suggestions[] | {from: .from.id, into: .into.id}]}' <<<"$SUGG")"
+STALE="$(jq -c '.pairs += [{from: "0123456789abcdef", into: "fedcba9876543210"}]' <<<"$PAIRS")"
+API_ORIGIN="$BASE" api POST /api/stats/suggestions/accept "$STALE" "$JAR"
+check "one pair no longer suggested → 404, nothing merged" is "$STATUS/$(jqb .error)" "404/Ces suggestions ont changé entre-temps : recharge la page."
+api GET "/api/stats?days=3650" "" "$JAR"
+check "... still one suggestion" is "$(jqb .suggestions)" 1
 API_ORIGIN="$BASE" api POST /api/stats/suggestions/accept "$PAIRS" "$AJAR"
 check "suggestion accepted by a member → 403" is "$STATUS" 403
 API_ORIGIN="http://ailleurs.example" api POST /api/stats/suggestions/accept "$PAIRS" "$JAR"

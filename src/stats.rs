@@ -69,6 +69,13 @@ impl Entry {
 	fn skipper(&self) -> Option<(&str, Option<&str>)> {
 		self.skipped_by.as_deref().map(|n| (n, self.skipped_uid.as_deref()))
 	}
+
+	/// Every (name, identity) the line records: who requested, heard and skipped it.
+	fn recorded(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+		std::iter::once((self.by.as_str(), self.by_uid.as_deref()))
+			.chain(self.listeners().map(|(n, u, _)| (n, u)))
+			.chain(self.skipper())
+	}
 }
 
 /// A person as the history records them: their nickname at that moment, and their TeamSpeak
@@ -247,6 +254,8 @@ pub struct MemberBrief {
 	pub requested: u64,
 	/// Tracks heard.
 	pub tracks_heard: u64,
+	/// First play they appear in (0: none, seen on the server only).
+	pub first_seen: u64,
 	/// Last play they appear in, or last time the bot saw them on the server (0: never).
 	pub last_seen: u64,
 }
@@ -258,6 +267,9 @@ pub struct SuggestionView {
 	pub from: MemberBrief,
 	/// The member they would join (tied to a TeamSpeak identity).
 	pub into: MemberBrief,
+	/// First play in which that member appears under one of the older nicknames (0: seen with it
+	/// on the server only). Long after the older plays end, it may be someone else who took it.
+	pub since: u64,
 }
 
 /// The merge tools of the Settings page: every member, the suggested merges and the merges made.
@@ -426,6 +438,8 @@ struct Resolver<'a> {
 	names: Vec<HashMap<&'a str, u64>>,
 	/// Latest name recorded with each identity.
 	uid_names: HashMap<&'a str, (u64, &'a str)>,
+	/// Name each key had when it was last merged (either side), when one was kept.
+	stored: HashMap<&'a PersonKey, &'a str>,
 }
 
 impl<'a> Resolver<'a> {
@@ -433,10 +447,7 @@ impl<'a> Resolver<'a> {
 		let mut users = Users::default();
 		let mut sets = Sets::default();
 		for e in entries {
-			let recorded = std::iter::once((e.by.as_str(), e.by_uid.as_deref()))
-				.chain(e.listeners().map(|(n, u, _)| (n, u)))
-				.chain(e.skipper());
-			for (name, uid) in recorded {
+			for (name, uid) in e.recorded() {
 				match uid {
 					Some(u) => users.add(name, u),
 					None if name != DASHBOARD_REQUESTER => {
@@ -518,6 +529,14 @@ impl<'a> Resolver<'a> {
 			}
 		}
 		let suggested = pairs.into_iter().map(|(g, t)| (best[&g], best[&t])).collect();
+		let mut stored = HashMap::new();
+		for m in &dir.merge_list {
+			for (k, name) in [(&m.from, &m.from_name), (&m.into, &m.into_name)] {
+				if !name.is_empty() {
+					stored.insert(k, name.as_str());
+				}
+			}
+		}
 		let mut r = Self {
 			dir,
 			ids: sets.ids,
@@ -531,6 +550,7 @@ impl<'a> Resolver<'a> {
 			index: HashMap::new(),
 			names: Vec::new(),
 			uid_names: HashMap::new(),
+			stored,
 		};
 		for e in entries {
 			r.note(&e.by, e.by_uid.as_deref(), e.t);
@@ -647,10 +667,7 @@ impl<'a> Resolver<'a> {
 		if !found.is_empty() {
 			return found;
 		}
-		let stored = self.dir.merge_list.iter().rev().find_map(|m| {
-			[(&m.from, &m.from_name), (&m.into, &m.into_name)].into_iter().find(|(key, name)| *key == k && !name.is_empty())
-		});
-		stored.map(|(_, name)| name.clone()).unwrap_or_default()
+		self.stored.get(k).map(|n| n.to_string()).unwrap_or_default()
 	}
 
 	/// Name under which the statistics show the person a key counts as. Empty when nothing names it.
@@ -761,13 +778,14 @@ pub fn members_view(entries: &[Entry], dir: &Directory, l: Lang) -> MembersView 
 		linked: u.linked,
 		requested: u.requested,
 		tracks_heard: u.tracks_heard,
+		first_seen: u.first_seen,
 		last_seen: u.last_seen,
 	};
 	let by_id: HashMap<&str, &UserStats> = all.iter().map(|u| (u.id.as_str(), u)).collect();
-	let suggestions = r
-		.suggestions()
-		.into_iter()
-		.map(|(i, rep, into)| {
+	let found = r.suggestions();
+	let mut suggestions: Vec<SuggestionView> = found
+		.iter()
+		.map(|&(i, rep, ref into)| {
 			let from_id = dir.id_of(&r.keys[i]);
 			let from = by_id.get(from_id.as_str()).map(|u| brief(u)).unwrap_or_else(|| MemberBrief {
 				id: from_id,
@@ -776,22 +794,46 @@ pub fn members_view(entries: &[Entry], dir: &Directory, l: Lang) -> MembersView 
 				linked: false,
 				requested: 0,
 				tracks_heard: 0,
+				first_seen: 0,
 				last_seen: 0,
 			});
 			// Seen on the server only, never in the history: named and dated by the server.
 			let into_id = dir.id_of(&into.key);
 			let into = by_id.get(into_id.as_str()).map(|u| brief(u)).unwrap_or_else(|| MemberBrief {
 				id: into_id,
-				name: if into.name.is_empty() { unnamed(l).to_string() } else { into.name },
+				name: if into.name.is_empty() { unnamed(l).to_string() } else { into.name.clone() },
 				aka: Vec::new(),
 				linked: true,
 				requested: 0,
 				tracks_heard: 0,
+				first_seen: 0,
 				last_seen: r.seen_name(rep).map_or(0, |s| s.t),
 			});
-			SuggestionView { from, into }
+			SuggestionView { from, into, since: 0 }
 		})
 		.collect();
+	// When each target first appears under one of the older nicknames.
+	let mut wanted: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
+	for (n, (i, rep, _)) in found.iter().enumerate() {
+		let group = r.reps[*i];
+		for (j, node) in r.nodes.iter().enumerate() {
+			if let (Node::Name(name), true) = (node, r.rep[j] == group) {
+				wanted.entry(name).or_default().push((n, *rep));
+			}
+		}
+	}
+	for e in entries {
+		for (name, uid) in e.recorded() {
+			let (Some(list), Some(uid)) = (wanted.get(name), uid) else { continue };
+			let Some(rep) = r.ids.get(&Node::Uid(uid)).map(|j| r.rep[*j]) else { continue };
+			for &(n, into) in list {
+				let since = &mut suggestions[n].since;
+				if into == rep && (*since == 0 || e.t < *since) {
+					*since = e.t;
+				}
+			}
+		}
+	}
 	MembersView {
 		members: all.iter().take(MAX_MEMBERS).map(brief).collect(),
 		members_truncated: all.len() > MAX_MEMBERS,
@@ -1715,10 +1757,67 @@ mod tests {
 			"the identity seen on the server only is dated by the server"
 		);
 		assert_eq!(v.suggestions[0].from.id, dir.id_of(&nick("Arthur")));
+		assert_eq!(v.suggestions[0].from.first_seen, now - 90 * 86_400);
+		assert_eq!(v.suggestions[0].since, now - 100, "first play of the identity under the older nickname");
+		assert_eq!(v.suggestions[1].since, 0, "seen with it on the server only");
 		assert_eq!(v.suggestions[1].into.id, dir.id_of(&ident(U2)));
 		assert_eq!(v.suggestions[1].into.requested, 0);
 		assert_eq!(v.merges.len(), 1);
 		assert_eq!((v.merges[0].from.as_str(), v.merges[0].into.as_str()), ("Vieux", "Dagonet"));
+	}
+
+	/// Since when the suggested member uses the older nickname: any nickname of the older group,
+	/// any identity of the member, the earliest play; another nickname of theirs does not count.
+	#[test]
+	fn suggestion_since() {
+		let now = 100_000_000;
+		let entries = vec![
+			e(now - 9_000, "A", "Lance", 10, "fini"),
+			e(now - 8_000, "B", "Lanceur", 10, "fini"),
+			uid(e(now - 7_000, "C", "Galaad", 10, "fini"), U1),
+			heard_by(uid(e(now - 6_000, "D", "Perceval", 10, "fini"), D), &[("Lanceur", U2, 10)]),
+			uid(e(now - 5_000, "E", "Lance", 10, "fini"), U1),
+		];
+		let mut dir = Directory::with_key("cle");
+		dir.merge(nick("Lance"), nick("Lanceur"));
+		assert!(members_view(&entries, &dir, Lang::En).suggestions.is_empty(), "two identities: nothing suggested");
+		dir.merge(ident(U2), ident(U1));
+		let v = members_view(&entries, &dir, Lang::En);
+		assert_eq!(v.suggestions.len(), 1);
+		let s = &v.suggestions[0];
+		assert_eq!(
+			(s.from.name.as_str(), s.from.aka.as_slice(), s.from.last_seen),
+			("Lanceur", &["Lance".to_string()][..], now - 8_000)
+		);
+		assert_eq!((s.into.name.as_str(), s.since), ("Lance", now - 6_000), "heard as Lanceur by the second identity");
+	}
+
+	/// More suggestions than 1.11.0 allowed merges: every one can be accepted, at once.
+	#[test]
+	fn many_suggestions_all_accepted() {
+		let now = 100_000_000;
+		let entries: Vec<Entry> = (0..600)
+			.flat_map(|i| {
+				let name = format!("Ancien{}", i);
+				[e(now - 9_000, "A", &name, 10, "fini"), uid(e(now - 100, "B", &name, 10, "fini"), &format!("uid{}", i))]
+			})
+			.collect();
+		let d = std::env::temp_dir().join(format!("stats-many-{}", crate::auth::random_token()));
+		std::fs::create_dir_all(&d).unwrap();
+		let people = crate::people::People::load(&d);
+		let dir = people.directory();
+		let found = find_suggestions(&entries, &dir);
+		assert_eq!(found.len(), 600);
+		let list = found
+			.iter()
+			.map(|s| ((s.from.key.clone(), s.from.name.as_str()), (s.into.key.clone(), s.into.name.as_str())))
+			.collect();
+		people.add_merges(list, "Admin", now, Some(&dir.merge_list)).unwrap();
+		let dir = people.directory();
+		assert!(find_suggestions(&entries, &dir).is_empty());
+		let members = members_view(&entries, &dir, Lang::En).members;
+		assert!(members.len() == 600 && members.iter().all(|m| m.linked && m.requested == 2));
+		let _ = std::fs::remove_dir_all(&d);
 	}
 
 	#[test]

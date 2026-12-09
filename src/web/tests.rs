@@ -1678,7 +1678,7 @@ async fn stats_merge_routes() {
 	let (code, v) = merge(&pw, &old, &ident).await;
 	assert_eq!(
 		(code, v["message"].as_str()),
-		(StatusCode::OK, Some("« Gauvain (pseudo seul) » et « Gauvain » ne font plus qu'un, sous le nom « Gauvain »."))
+		(StatusCode::OK, Some("« Gauvain (anciennes écoutes) » et « Gauvain » ne font plus qu'un, sous le nom « Gauvain »."))
 	);
 	let en = headers(&[("cookie", &format!("{}={}", COOKIE, pw)), ("accept-language", "en")]);
 	let (code, v) = unmerge(&pw, &old, Some(en)).await;
@@ -1695,6 +1695,9 @@ async fn stats_merge_routes() {
 		(Some("Bohort"), Some(false), Some(2))
 	);
 	assert_eq!((s["into"]["name"].as_str(), s["into"]["linked"].as_bool()), (Some("Bohort"), Some(true)));
+	// When the older plays end and since when the member uses the nickname: told to the admin.
+	assert_eq!((s["from"]["first_seen"].as_u64(), s["from"]["last_seen"].as_u64()), (Some(now - 70), Some(now - 60)));
+	assert_eq!(s["since"].as_u64(), Some(now - 50));
 	assert!(!m.to_string().contains(U4));
 	let (old, ident) = (s["from"]["id"].as_str().unwrap().to_string(), s["into"]["id"].as_str().unwrap().to_string());
 	let accept = |tok: &str, pairs: serde_json::Value| {
@@ -1715,6 +1718,23 @@ async fn stats_merge_routes() {
 		(code, v["error"].as_str()),
 		(StatusCode::NOT_FOUND, Some("Ces suggestions ont changé entre-temps : recharge la page.")),
 		"not as the page showed it"
+	);
+	// One pair no longer suggested among valid ones: nothing is merged, the page is to be reloaded.
+	let stale = serde_json::json!([{ "from": old, "into": ident }, { "from": "0123456789abcdef", "into": "fedcba9876543210" }]);
+	let (code, v) = accept(&pw, stale).await;
+	assert_eq!(
+		(code, v["error"].as_str()),
+		(StatusCode::NOT_FOUND, Some("Ces suggestions ont changé entre-temps : recharge la page.")),
+		"all or nothing"
+	);
+	assert_eq!(stats(&pw).await["suggestions"], 1, "nothing merged");
+	// More than can ever be merged: told so, not an unexplained refusal.
+	let many: Vec<serde_json::Value> =
+		(0..=crate::people::MAX_MERGES).map(|i| serde_json::json!({ "from": format!("{:016x}", i), "into": ident })).collect();
+	let (code, v) = accept(&pw, serde_json::Value::Array(many)).await;
+	assert_eq!(
+		(code, v["error"].as_str()),
+		(StatusCode::CONFLICT, Some("Trop de membres fusionnés (10\u{202f}000 au maximum) : sépare-en d'abord."))
 	);
 	let (code, v) = accept(&pw, pair.clone()).await;
 	assert_eq!(
