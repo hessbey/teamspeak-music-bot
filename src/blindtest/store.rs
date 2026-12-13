@@ -292,11 +292,7 @@ pub fn leaderboard(records: &[GameRecord], now: u64, days: u64) -> Leaderboard {
 		.rev()
 		.take(RECENT_LISTED)
 		.map(|r| {
-			let winner = if scored(r) {
-				r.players.iter().min_by_key(|p| (p.rank, std::cmp::Reverse(p.points)))
-			} else {
-				None
-			};
+			let winner = if scored(r) { r.players.iter().min_by_key(|p| (p.rank, std::cmp::Reverse(p.points))) } else { None };
 			LeaderGame {
 				t: r.t,
 				rounds: r.rounds,
