@@ -132,7 +132,8 @@
 
 .footer { position: relative; z-index: 1; display: grid; justify-items: center; gap: var(--s-3); padding: 0 0 var(--s-5); color: var(--muted); }
 .ground { width: 100%; max-width: 1240px; }
-.version { font: 400 var(--fs-label)/1 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--text); text-shadow: 0 2px 0 var(--title-shadow); }
+.version { padding: var(--s-2); font: 400 var(--fs-label)/1 var(--font-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--text); text-shadow: 0 2px 0 var(--title-shadow); }
+.version:hover, .version:focus-visible { color: var(--accent-ink); }
 
 .loading {
   position: relative; z-index: 1; min-height: 100vh;
