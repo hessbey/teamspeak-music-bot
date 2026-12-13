@@ -3,7 +3,6 @@
 // elapsed time, and frozen while paused. Hard resync when the track, the pause state or a
 // notable gap (more than 1.6 s) requires it; otherwise gentle drift correction, to avoid jerks.
 // While paused, a new position (seek within the track) is taken as is.
-import { useEffect, useState } from 'react';
 
 export class PlayClock {
   id: number | null = null;
@@ -42,21 +41,4 @@ export class PlayClock {
     if (this.duration) pos = Math.min(pos, this.duration);
     return Math.max(0, pos);
   }
-}
-
-/** Clock that stays stable for the component's whole lifetime, resynced on each received state. */
-export function usePlayClock(trackId: number | null, position: number, paused: boolean, duration: number | null) {
-  const [clock] = useState(() => {
-    const c = new PlayClock();
-    c.sync(trackId, position, paused);
-    c.duration = duration;
-    return c;
-  });
-  useEffect(() => {
-    clock.sync(trackId, position, paused);
-  }, [clock, trackId, position, paused]);
-  useEffect(() => {
-    clock.duration = duration;
-  }, [clock, duration]);
-  return clock;
 }
