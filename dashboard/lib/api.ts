@@ -30,12 +30,14 @@ import { initialLang, type Catalog, type Lang } from './i18n/core.ts';
 const en = {
   timeout: 'The response took too long.',
   unreachable: 'Dashboard unreachable.',
+  unreadable: 'Could not read the response from the bot.',
   status: (status: number) => `Error ${status}`,
 };
 type Messages = typeof en;
 const fr: Messages = {
   timeout: 'Délai de réponse dépassé.',
   unreachable: 'Tableau de bord injoignable.',
+  unreadable: 'Réponse du bot illisible.',
   status: (status) => `Erreur ${status}`,
 };
 const messages: Catalog<Messages> = { en, fr };
@@ -124,6 +126,9 @@ async function request<T>(path: string, body?: unknown, timeoutMs?: number): Pro
     }
     throw err;
   }
+  // Successful endpoints return a JSON object or an array. A truncated response or a
+  // proxy's HTML page must not be treated as a successful action or a new snapshot.
+  if (data === null || typeof data !== 'object') throw new ApiError(t.unreadable, res.status);
   return data as T;
 }
 

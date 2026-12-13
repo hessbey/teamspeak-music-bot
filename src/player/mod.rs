@@ -729,6 +729,12 @@ impl Player {
 		}
 		self.record("arret");
 		self.queue.clear();
+		self.become_idle();
+	}
+
+	/// A new queue must not inherit a pause or a streak of failures from the previous one.
+	fn become_idle(&mut self) {
+		self.failures = 0;
 		self.current = None;
 		self.stream = None;
 		self.preload = None;
@@ -986,7 +992,6 @@ impl Player {
 		if matches!(reason, EndReason::Failed) {
 			self.failures += 1;
 			if self.failures >= MAX_FAILURES && !self.queue.is_empty() {
-				self.failures = 0;
 				let n = self.queue.len();
 				self.stop();
 				let msg = too_many_failures(n, self.lang);
@@ -1008,10 +1013,7 @@ impl Player {
 
 	fn start_next(&mut self) {
 		let Some(next) = self.queue.pop_front() else {
-			self.current = None;
-			self.stream = None;
-			self.preload = None;
-			self.sync_prepared();
+			self.become_idle();
 			return;
 		};
 		let stream = match self.preload.take() {

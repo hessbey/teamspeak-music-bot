@@ -9,7 +9,7 @@ import { useLang } from '@/lib/i18n';
 import { canDislike, canSetVolume, disabledReason, dislikeReason, seekReason } from '@/lib/perm';
 import type { LoopMode, Snapshot } from '@/lib/types';
 import { lyricsInGame } from '@/components/access';
-import { usePlayClock } from './clock';
+import { usePlayClock } from './usePlayClock';
 import { ConfirmDialog } from './Dialog';
 import { Icon, type IconName } from './icons';
 import Lyrics, { type LyricsSeek } from './Lyrics';

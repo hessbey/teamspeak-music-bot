@@ -7,6 +7,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Playlist edits now report a save failure and keep the previous data in memory.
+- The dashboard reports an unreadable response even when the HTTP status indicates success.
+- Starting a new queue after playback stops no longer carries over previous failures.
+  Skipping the last track while paused clears the pause for the next queue.
+- Playlist imports distinguish links with different ports or encoded query separators.
+- The blind test leaderboard keeps players with matching scores and nicknames in a stable order.
+- Karaoke respects the 2,000-line limit even when one line has several timestamps.
+
+### Changed
+
+- Listening statistics and blind test results read recent records from the end of each log,
+  avoiding a full scan when older entries fall outside the history window.
+
 ## [1.12.0] - 2026-12-09
 
 ### Changed

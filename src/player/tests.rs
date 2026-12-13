@@ -273,6 +273,50 @@ async fn blind_reuses_resolved_url() {
 }
 
 #[tokio::test]
+async fn failures_only_count_within_one_queue() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	p.failures = MAX_FAILURES - 2;
+	p.end_current(EndReason::Failed);
+	assert!(p.is_idle());
+	assert_eq!(p.failures, 0);
+
+	// One failure in a fresh queue must leave the following track playing.
+	playing(&mut p, "Arthur");
+	let next = queued(&mut p, "Next");
+	p.end_current(EndReason::Failed);
+	assert_eq!(p.current.as_ref().unwrap().id, next);
+	assert_eq!(p.failures, 1);
+	p.stop();
+	assert_eq!(p.failures, 0);
+}
+
+#[tokio::test]
+async fn failure_limit_still_stops_a_running_queue() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	queued(&mut p, "Next");
+	p.failures = MAX_FAILURES - 1;
+	p.end_current(EndReason::Failed);
+	assert_eq!(p.len(), 0);
+	assert_eq!(p.failures, 0);
+	assert!(matches!(p.announcements.last(), Some(Announcement::Error { .. })));
+}
+
+#[tokio::test]
+async fn skipping_while_paused_only_clears_pause_at_the_end_of_the_queue() {
+	let mut p = new_player();
+	playing(&mut p, "Arthur");
+	queued(&mut p, "Next");
+	p.set_paused(true);
+	p.skip("Arthur").unwrap();
+	assert!(p.paused);
+	p.skip("Arthur").unwrap();
+	assert!(p.is_idle());
+	assert!(!p.paused);
+}
+
+#[tokio::test]
 async fn failed_resume_is_a_failure() {
 	let mut p = new_player();
 	playing(&mut p, "Arthur");

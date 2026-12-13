@@ -129,11 +129,24 @@ test('every request carries the viewer language, and local errors follow it', as
   assert.deepEqual(langs, ['en', 'en', 'fr']);
   // POST requests keep their JSON content type.
   assert.equal((calls[1].init.headers as Record<string, string>)['Content-Type'], 'application/json');
-  globalThis.fetch = async () => {
+  reply = () => {
     throw new TypeError('network');
   };
   setApiLang('en');
   assert.equal(((await api.state().catch((x: unknown) => x)) as Error).message, 'Dashboard unreachable.');
   setApiLang('fr');
   assert.equal(((await api.state().catch((x: unknown) => x)) as Error).message, 'Tableau de bord injoignable.');
+});
+
+test('a successful HTTP status still requires a readable response', async () => {
+  reply = () => new Response('{"ok":');
+  await assert.rejects(api.action({ action: 'stop' }), { message: 'Réponse du bot illisible.', status: 200 });
+  setApiLang('en');
+  for (const body of ['<html></html>', 'null', 'true', '42', '"ok"']) {
+    reply = () => new Response(body);
+    await assert.rejects(api.state(), { message: 'Could not read the response from the bot.', status: 200 });
+  }
+  reply = () => json(200, []);
+  assert.deepEqual(await api.playlists(), []);
+  assert.deepEqual(events, []);
 });
