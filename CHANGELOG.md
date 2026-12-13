@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-13
+
 ### Fixed
 
 - Playlist edits now report a save failure and keep the previous data in memory.
@@ -201,7 +203,8 @@ First public release.
 - Docker image and Docker Compose file, systemd unit for installations without Docker, and an
   end-to-end test scenario against a TeamSpeak 6 server.
 
-[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.12.1...HEAD
+[1.12.1]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.9.2...v1.10.0
