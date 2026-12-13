@@ -12,6 +12,11 @@ import { messages as shell } from './Shell.messages.ts';
 
 const catalogs: Record<string, Catalog<object>> = { identity, notFound, shell };
 
+test('the footer link announces GitHub and the new tab in both languages', () => {
+  assert.match(shell.en.projectLink, /GitHub.*new tab/);
+  assert.match(shell.fr.projectLink, /GitHub.*nouvel onglet/);
+});
+
 function keys(v: unknown, prefix = ''): string[] {
   if (!v || typeof v !== 'object') return [];
   return Object.entries(v).flatMap(([k, x]) => [`${prefix}${k}`, ...keys(x, `${prefix}${k}.`)]);

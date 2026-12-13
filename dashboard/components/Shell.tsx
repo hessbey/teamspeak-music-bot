@@ -196,7 +196,10 @@ export default function Shell({ children }: { children: ReactNode }) {
       </main>
       <footer className={styles.footer}>
         <span className={`px-herbe ${styles.ground}`} aria-hidden="true" />
-        <span className={styles.version}>TeamSpeak Music Bot {state?.version}</span>
+        <a className={styles.version} href="https://github.com/hessbey/teamspeak-music-bot" target="_blank" rel="noopener noreferrer" title={t.projectLink}>
+          TeamSpeak Music Bot {state?.version}
+          <span className="visually-hidden"> {t.projectLink}</span>
+        </a>
       </footer>
       <Toasts />
     </>

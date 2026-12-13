@@ -7,6 +7,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The bot name and version in the dashboard footer now open the GitHub project in a new tab.
+
 ## [1.12.1] - 2026-12-13
 
 ### Fixed

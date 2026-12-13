@@ -1,4 +1,4 @@
-// Texts of the dashboard frame (components/Shell.tsx): navigation, header, banners.
+// Texts of the dashboard frame (components/Shell.tsx): navigation, header, banners and footer.
 
 import type { Catalog } from '@/lib/i18n';
 import type { MotionLevel } from '@/lib/bot';
@@ -8,6 +8,7 @@ const en = {
   motion: { full: 'Animations: full', reduced: 'Animations: reduced', off: 'Animations: off' } satisfies Record<MotionLevel, string>,
   loading: 'Opening the gates',
   home: 'Dashboard home',
+  projectLink: 'View the project on GitHub (new tab)',
   sections: 'Sections',
   botNotConnected: 'Bot not connected to the TeamSpeak server',
   connected: 'Connected',
@@ -31,6 +32,7 @@ const fr: ShellMessages = {
   motion: { full: 'Animations : complètes', reduced: 'Animations : réduites', off: 'Animations : désactivées' },
   loading: 'Ouverture des portes',
   home: 'Accueil du tableau de bord',
+  projectLink: 'Voir le projet sur GitHub (nouvel onglet)',
   sections: 'Sections',
   botNotConnected: 'Bot non connecté au serveur TeamSpeak',
   connected: 'Connecté',
