@@ -132,17 +132,18 @@ export function linkKey(raw: string): string {
     return url;
   }
   const host = u.hostname.toLowerCase().replace(/^(www|m)\./, '');
+  const authority = u.port ? `${host}:${u.port}` : host;
   let path = u.pathname.replace(/\/+$/, '');
   const params: string[] = [];
-  if (host.endsWith('spotify.com')) {
+  if (host === 'spotify.com' || host.endsWith('.spotify.com')) {
     path = path.replace(/^\/intl-[a-z-]+/i, '');
   } else {
     u.searchParams.forEach((v, k) => {
-      if (!NOISE_PARAMS.test(k)) params.push(`${k}=${v}`);
+      if (!NOISE_PARAMS.test(k)) params.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
     });
     params.sort();
   }
-  return `https://${host}${path}${params.length ? '?' + params.join('&') : ''}`;
+  return `https://${authority}${path}${params.length ? '?' + params.join('&') : ''}`;
 }
 
 /** Cleans up a word of the pasted text; returns the link and whether https:// had to be added. */

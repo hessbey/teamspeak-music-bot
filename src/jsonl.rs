@@ -53,17 +53,76 @@ pub fn make_private(path: &Path) {
 	let _ = path;
 }
 
-/// The last `max` lines of `path` that parse. Read as bytes: a damaged line (invalid UTF-8,
-/// cut-off write) is skipped without losing the rest of the file. A missing file reads as empty.
+/// Reads the last `max` nonempty lines in file order. A damaged line still occupies its
+/// place in that window but produces no record. Missing files read as empty.
 pub fn load_tail<T: DeserializeOwned>(path: &Path, max: usize) -> Vec<T> {
-	let Ok(bytes) = std::fs::read(path) else { return Vec::new() };
-	let lines: Vec<&[u8]> = bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()).collect();
-	let start = lines.len().saturating_sub(max);
-	lines[start..].iter().filter_map(|l| serde_json::from_slice(l).ok()).collect()
+	std::fs::File::open(path).and_then(|mut f| read_tail(&mut f, max)).unwrap_or_default()
+}
+
+const BLOCK_SIZE: usize = 64 * 1024;
+
+/// Read backwards so old records need neither I/O nor a line index. Only the current
+/// (possibly multi-block) line and one block are buffered in addition to the result.
+fn read_tail<T: DeserializeOwned>(f: &mut (impl Read + Seek), mut remaining: usize) -> std::io::Result<Vec<T>> {
+	let mut end = f.seek(SeekFrom::End(0))?;
+	let mut buf = vec![0; BLOCK_SIZE];
+	let mut line = Vec::new();
+	let mut records = Vec::new();
+	while end > 0 && remaining > 0 {
+		let size = end.min(BLOCK_SIZE as u64) as usize;
+		end -= size as u64;
+		f.seek(SeekFrom::Start(end))?;
+		f.read_exact(&mut buf[..size])?;
+		for &byte in buf[..size].iter().rev() {
+			if byte != b'\n' {
+				line.push(byte);
+				continue;
+			}
+			if line.is_empty() {
+				continue;
+			}
+			line.reverse();
+			if let Ok(record) = serde_json::from_slice(&line) {
+				records.push(record);
+			}
+			line.clear();
+			remaining -= 1;
+			if remaining == 0 {
+				break;
+			}
+		}
+	}
+	if remaining > 0 && !line.is_empty() {
+		line.reverse();
+		if let Ok(record) = serde_json::from_slice(&line) {
+			records.push(record);
+		}
+	}
+	records.reverse();
+	Ok(records)
 }
 
 #[cfg(test)]
 mod tests {
+	use super::{read_tail, BLOCK_SIZE};
+	use std::io::Cursor;
+
+	#[test]
+	fn tail_preserves_the_window_and_skips_damaged_records() {
+		let mut f = Cursor::new(b"1\n2\n\n\xff\n3\r\n4");
+		assert!(read_tail::<u32>(&mut f, 0).unwrap().is_empty());
+		assert_eq!(read_tail::<u32>(&mut f, 3).unwrap(), [3, 4]);
+		assert_eq!(read_tail::<u32>(&mut f, 4).unwrap(), [2, 3, 4]);
+		assert_eq!(read_tail::<u32>(&mut f, 10).unwrap(), [1, 2, 3, 4]);
+	}
+
+	#[test]
+	fn tail_handles_a_record_spanning_several_blocks() {
+		let long = "é".repeat(BLOCK_SIZE);
+		let mut f = Cursor::new(format!("0\n\"{long}\"\n\"last\"\n").into_bytes());
+		assert_eq!(read_tail::<String>(&mut f, 2).unwrap(), [long, "last".to_string()]);
+	}
+
 	#[cfg(unix)]
 	#[test]
 	fn older_files_made_private() {

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import type { PlaylistSummary } from '../../lib/types';
 import { messages } from './messages.ts';
-import { errorText, fmtAgo, fmtTotal, SORT_KEYS, sortPlaylists, updatesFromSource } from './util.ts';
+import { errorText, fmtAgo, fmtTotal, linkKey, parseLinks, SORT_KEYS, sortPlaylists, updatesFromSource } from './util.ts';
 
 test('error toast: what failed, then the bot reason', () => {
   assert.equal(errorText('Import impossible.', new Error('la playlist est privée')), 'Import impossible. La playlist est privée.');
@@ -46,4 +46,24 @@ test('only playlists with an original link are updated from a source', () => {
   assert.equal(updatesFromSource({ source_url: 'https://www.youtube.com/playlist?list=PLx' }), true);
   // Saved from the queue: no source, so no note about updates under its removed tracks.
   assert.equal(updatesFromSource({ source_url: '' }), false);
+});
+
+test('import keeps separate ports and encoded query values distinct', () => {
+  const base = 'https://radio.example.org';
+  const links = parseLinks([
+    `${base}:8443/list`,
+    `${base}:9443/list`,
+    `${base}/list?a=1%26b%3D2`,
+    `${base}/list?a=1&b=2`,
+    `${base}/list?b=2&a=1&si=share`,
+  ].join('\n'));
+  assert.deepEqual(links.map((l) => l.duplicate), [false, false, false, false, true]);
+  assert.notEqual(linkKey(`${base}/?a%3Db=c`), linkKey(`${base}/?a=b%3Dc`));
+  assert.notEqual(linkKey('https://myspotify.com/?list=1'), linkKey('https://myspotify.com/?list=2'));
+});
+
+test('shared links to the same playlist still match', () => {
+  assert.equal(linkKey('https://youtu.be/X?list=PLabc&t=10'), linkKey('https://www.youtube.com/playlist?list=PLabc'));
+  const id = '37i9dQZF1DXcBWIGoYBM5M';
+  assert.equal(linkKey(`spotify:playlist:${id}`), linkKey(`https://open.spotify.com/intl-fr/playlist/${id}?si=abc`));
 });

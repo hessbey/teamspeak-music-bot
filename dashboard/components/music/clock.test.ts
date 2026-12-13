@@ -4,9 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-// Load the source file directly: Node runs it with the types stripped.
-const mod: typeof import('./clock') = await import('./clock' + '.ts');
-const { PlayClock } = mod;
+import { PlayClock } from './clock.ts';
 
 test('paused, a nearby seek is taken as is', () => {
   const c = new PlayClock();
@@ -28,4 +26,15 @@ test('playing, a small drift is smoothed', () => {
   // Large gap (seek): hard resync.
   c.sync(4, 120, false);
   assert.ok(Math.abs(c.read() - 120) < 0.1);
+});
+
+test('the duration caps the estimate even after a track change', () => {
+  const c = new PlayClock();
+  c.sync(4, 180, true);
+  c.duration = 180;
+  c.sync(5, 90, true);
+  c.duration = 89;
+  assert.equal(c.read(), 89);
+  c.duration = null;
+  assert.equal(c.read(), 90);
 });

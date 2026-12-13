@@ -38,7 +38,7 @@ pub fn parse_lrc(lrc: &str) -> Vec<(f64, String)> {
 			continue;
 		}
 		let text = rest.trim().to_string();
-		for t in times {
+		for t in times.into_iter().take(MAX_SYNCED_LINES - lines.len()) {
 			lines.push((t, text.clone()));
 		}
 		if lines.len() >= MAX_SYNCED_LINES {
@@ -211,6 +211,15 @@ mod tests {
 		let inst = vec![json!({"trackName": "B", "artistName": "Y", "instrumental": true, "plainLyrics": null})];
 		assert!(pick(&inst, None).unwrap().text.is_none());
 		assert!(pick(&[], None).is_none());
+	}
+
+	#[test]
+	fn repeated_timestamps_respect_the_line_limit() {
+		let mut lrc = "[00:01] Verse\n".repeat(MAX_SYNCED_LINES - 1);
+		lrc.push_str("[00:02][00:03] Chorus\n[00:04] End");
+		let lines = parse_lrc(&lrc);
+		assert_eq!(lines.len(), MAX_SYNCED_LINES);
+		assert_eq!(lines.last().unwrap(), &(2.0, "Chorus".to_string()));
 	}
 
 	#[test]

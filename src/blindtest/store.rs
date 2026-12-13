@@ -227,6 +227,7 @@ pub fn leaderboard(records: &[GameRecord], now: u64, days: u64) -> Leaderboard {
 	let mut acc: HashMap<&str, Acc> = HashMap::new();
 	for r in &period {
 		let solo = r.players.len() < 2;
+		let awards = !solo && !r.aborted && scored(r);
 		for p in &r.players {
 			let a = acc.entry(p.key.as_str()).or_default();
 			if r.t >= a.name_t {
@@ -247,7 +248,7 @@ pub fn leaderboard(records: &[GameRecord], now: u64, days: u64) -> Leaderboard {
 			a.best_game = a.best_game.max(p.points);
 			// Wins and podiums: games played to the end where someone scored (otherwise every
 			// player would be tied first without having found anything).
-			if !r.aborted && scored(r) {
+			if awards {
 				if p.rank == 1 {
 					a.wins += 1;
 				}
@@ -283,6 +284,7 @@ pub fn leaderboard(records: &[GameRecord], now: u64, days: u64) -> Leaderboard {
 			.then(b.wins.cmp(&a.wins))
 			.then(b.avg_round.total_cmp(&a.avg_round))
 			.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+			.then_with(|| a.id.cmp(&b.id))
 	});
 	entries.truncate(MAX_ENTRIES);
 	let recent_games = period
@@ -290,7 +292,11 @@ pub fn leaderboard(records: &[GameRecord], now: u64, days: u64) -> Leaderboard {
 		.rev()
 		.take(RECENT_LISTED)
 		.map(|r| {
-			let winner = r.players.iter().filter(|_| scored(r)).min_by_key(|p| (p.rank, std::cmp::Reverse(p.points)));
+			let winner = if scored(r) {
+				r.players.iter().min_by_key(|p| (p.rank, std::cmp::Reverse(p.points)))
+			} else {
+				None
+			};
 			LeaderGame {
 				t: r.t,
 				rounds: r.rounds,
@@ -379,6 +385,15 @@ mod tests {
 		assert!(s.load().is_empty());
 		assert!(s.recent_keys().is_empty());
 		assert!(s.path().with_extension("jsonl.bak").exists());
+	}
+
+	#[test]
+	fn matching_names_and_scores_have_a_stable_order() {
+		let players = vec![player("uid:a", "Alex", 50, 1), player("uid:b", "alex", 50, 1)];
+		let lb = leaderboard(&[game(100, false, players, "song")], 101, 30);
+		assert_eq!(lb.entries.len(), 2);
+		assert!(lb.entries[0].id < lb.entries[1].id);
+		assert!(lb.entries.iter().all(|e| e.wins == 1 && e.points == 50));
 	}
 
 	#[test]
