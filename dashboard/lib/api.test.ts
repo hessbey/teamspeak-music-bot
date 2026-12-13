@@ -129,7 +129,7 @@ test('every request carries the viewer language, and local errors follow it', as
   assert.deepEqual(langs, ['en', 'en', 'fr']);
   // POST requests keep their JSON content type.
   assert.equal((calls[1].init.headers as Record<string, string>)['Content-Type'], 'application/json');
-  globalThis.fetch = async () => {
+  reply = () => {
     throw new TypeError('network');
   };
   setApiLang('en');
