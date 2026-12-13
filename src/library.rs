@@ -563,15 +563,26 @@ impl Library {
 		Self { path: path.to_path_buf(), data: Mutex::new(data), importing: Mutex::new(None) }
 	}
 
-	fn save(&self, data: &Data) {
+	fn save(&self, data: &Data, l: Lang) -> Result<(), String> {
 		let tmp = self.path.with_extension("tmp");
 		let res = serde_json::to_vec(data)
 			.map_err(|e| e.to_string())
 			.and_then(|b| crate::settings::write_private(&tmp, &b).map_err(|e| e.to_string()))
 			.and_then(|_| std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string()));
-		if let Err(e) = res {
+		res.map_err(|e| {
 			tracing::warn!("Could not save {}: {}", self.path.display(), e);
+			tr!(l, en: "could not save the playlist library.", fr: "impossible d’enregistrer les playlists.").to_string()
+		})
+	}
+
+	/// Keep the previous playlist until the file has been replaced. The caller holds the
+	/// library lock throughout, so readers never see an edit that failed to reach disk.
+	fn save_edit(&self, data: &mut Data, index: usize, previous: Playlist, l: Lang) -> Result<(), String> {
+		if let Err(e) = self.save(data, l) {
+			data.playlists[index] = previous;
+			return Err(e);
 		}
+		Ok(())
 	}
 
 	pub fn list(&self) -> Vec<Summary> {
@@ -635,7 +646,8 @@ impl Library {
 		);
 		let mut data = self.data.lock().unwrap();
 		let t = now();
-		if let Some(p) = data.playlists.iter_mut().find(|p| !url.is_empty() && p.source_url == url) {
+		if let Some(index) = data.playlists.iter().position(|p| !url.is_empty() && p.source_url == url) {
+			let p = &mut data.playlists[index];
 			if !by.may_edit(p.added_by.as_ref()) {
 				return Err(update_refusal(p, l));
 			}
@@ -644,10 +656,11 @@ impl Library {
 			tracks.truncate(MAX_TRACKS);
 			check_complete(p.tracks.len(), tracks.len(), in_part, l)?;
 			check_not_shrunk(p.tracks.len(), tracks.len(), l)?;
+			let previous = p.clone();
 			p.tracks = tracks;
 			p.updated_at = t;
 			let s = p.summary().seen_by(by.uid.as_deref());
-			self.save(&data);
+			self.save_edit(&mut data, index, previous, l)?;
 			return Ok((s, false));
 		}
 		if let Some(e) = add_refusal(&data, by, l) {
@@ -667,7 +680,10 @@ impl Library {
 		};
 		let s = p.summary().seen_by(by.uid.as_deref());
 		data.playlists.push(p);
-		self.save(&data);
+		if let Err(e) = self.save(&data, l) {
+			data.playlists.pop();
+			return Err(e);
+		}
 		Ok((s, true))
 	}
 
@@ -683,26 +699,30 @@ impl Library {
 		let in_part = res.read_in_part(MAX_TRACKS);
 		let mut tracks = res.tracks;
 		let mut data = self.data.lock().unwrap();
-		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or(msg_not_found(l))?;
+		let index = data.playlists.iter().position(|p| p.id == id).ok_or(msg_not_found(l))?;
+		let p = &mut data.playlists[index];
 		// Checked under the lock: a track removed while the source was being read stays out too.
 		drop_removed(&p.removed, &mut tracks);
 		tracks.truncate(MAX_TRACKS);
 		check_complete(p.tracks.len(), tracks.len(), in_part, l)?;
 		check_not_shrunk(p.tracks.len(), tracks.len(), l)?;
+		let previous = p.clone();
 		p.tracks = tracks;
 		p.updated_at = now();
 		let s = p.summary();
-		self.save(&data);
+		self.save_edit(&mut data, index, previous, l)?;
 		Ok(s)
 	}
 
 	pub fn rename(&self, id: &str, name: &str, l: Lang) -> Result<Summary, String> {
 		let mut data = self.data.lock().unwrap();
-		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or(msg_not_found(l))?;
+		let index = data.playlists.iter().position(|p| p.id == id).ok_or(msg_not_found(l))?;
+		let p = &mut data.playlists[index];
+		let previous = p.clone();
 		p.name = clean_name(name, l);
 		p.updated_at = now();
 		let s = p.summary();
-		self.save(&data);
+		self.save_edit(&mut data, index, previous, l)?;
 		Ok(s)
 	}
 
@@ -712,7 +732,8 @@ impl Library {
 	pub fn remove_track(&self, id: &str, info: &TrackInfo, by: &str, l: Lang) -> Result<String, String> {
 		let key = track_key(info);
 		let mut data = self.data.lock().unwrap();
-		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or(msg_not_found(l))?;
+		let index = data.playlists.iter().position(|p| p.id == id).ok_or(msg_not_found(l))?;
+		let p = &mut data.playlists[index];
 		let pos = p.tracks.iter().position(|t| track_key(t) == key);
 		let track = pos.map_or_else(|| info.clone(), |i| p.tracks[i].clone());
 		let known = p.removed.iter().any(|r| r.key == key);
@@ -721,6 +742,7 @@ impl Library {
 		if !known && p.removed.len() >= MAX_TRACKS {
 			return Err(msg_removed_full(l));
 		}
+		let previous = p.clone();
 		p.tracks.retain(|t| track_key(t) != key);
 		if !known {
 			let by: String = by.chars().filter(|c| !c.is_control()).collect();
@@ -729,7 +751,7 @@ impl Library {
 		}
 		p.updated_at = now();
 		let name = p.name.clone();
-		self.save(&data);
+		self.save_edit(&mut data, index, previous, l)?;
 		Ok(name)
 	}
 
@@ -737,13 +759,15 @@ impl Library {
 	/// is no longer left out of the updates from the source. Returns its title and the playlist name.
 	pub fn restore_track(&self, id: &str, key: &str, l: Lang) -> Result<(String, String), String> {
 		let mut data = self.data.lock().unwrap();
-		let p = data.playlists.iter_mut().find(|p| p.id == id).ok_or(msg_not_found(l))?;
+		let index = data.playlists.iter().position(|p| p.id == id).ok_or(msg_not_found(l))?;
+		let p = &mut data.playlists[index];
 		let i = p.removed.iter().position(|r| r.key == key).ok_or(msg_not_removed(l))?;
 		let present = p.tracks.iter().any(|t| track_key(t) == key);
 		// Checked before taking it out of the removed list, so that it is not lost.
 		if !present && p.tracks.len() >= MAX_TRACKS {
 			return Err(msg_playlist_full(l));
 		}
+		let previous = p.clone();
 		let r = p.removed.remove(i);
 		let title = r.track.title.clone();
 		if !present {
@@ -752,7 +776,7 @@ impl Library {
 		}
 		p.updated_at = now();
 		let name = p.name.clone();
-		self.save(&data);
+		self.save_edit(&mut data, index, previous, l)?;
 		Ok((title, name))
 	}
 
@@ -777,7 +801,10 @@ impl Library {
 		let mut data = self.data.lock().unwrap();
 		let pos = data.playlists.iter().position(|p| p.id == id).ok_or(msg_not_found(l))?;
 		let p = data.playlists.remove(pos);
-		self.save(&data);
+		if let Err(e) = self.save(&data, l) {
+			data.playlists.insert(pos, p);
+			return Err(e);
+		}
 		Ok(p.name)
 	}
 }
@@ -894,6 +921,34 @@ mod tests {
 
 	fn resolved(titles: &[&str]) -> Resolved {
 		Resolved { tracks: titles.iter().map(|t| track(t)).collect(), collection: Some("Taverne".into()), truncated: false }
+	}
+
+	#[test]
+	fn failed_writes_leave_the_library_unchanged() {
+		let (dir, path) = temp_path();
+		let lib = Library::load(&path);
+		let owner = Editor::owner();
+		let url = "https://www.youtube.com/playlist?list=X";
+		let (s, _) = lib.import(url, None, resolved(&["a", "b"]), &owner, Lang::En).unwrap();
+		lib.remove_track(&s.id, &track("a"), "Arthur", Lang::En).unwrap();
+		let before = std::fs::read(&path).unwrap();
+		// A directory in place of the temporary file also fails when the test runs as root.
+		let tmp = path.with_extension("tmp");
+		std::fs::create_dir(&tmp).unwrap();
+		assert!(lib.import("", None, resolved(&["x"]), &owner, Lang::En).is_err());
+		assert!(lib.import(url, None, resolved(&["c"]), &owner, Lang::En).is_err());
+		assert!(lib.replace_tracks(&s.id, resolved(&["d"]), Lang::En).is_err());
+		assert_eq!(lib.rename(&s.id, "New", Lang::En).unwrap_err(), "could not save the playlist library.");
+		assert!(lib.remove_track(&s.id, &track("b"), "Arthur", Lang::En).is_err());
+		assert!(lib.restore_track(&s.id, &track_key(&track("a")), Lang::En).is_err());
+		assert!(lib.delete(&s.id, Lang::Fr).is_err());
+		assert_eq!(serde_json::to_vec(&*lib.data.lock().unwrap()).unwrap(), before);
+		assert_eq!(std::fs::read(&path).unwrap(), before);
+
+		std::fs::remove_dir(&tmp).unwrap();
+		lib.rename(&s.id, "Retry", Lang::En).unwrap();
+		assert_eq!(Library::load(&path).get(&s.id).unwrap().name, "Retry");
+		let _ = std::fs::remove_dir_all(&dir);
 	}
 
 	#[test]
