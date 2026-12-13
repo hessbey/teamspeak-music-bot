@@ -526,6 +526,7 @@ async fn state_includes_me() {
 #[tokio::test]
 async fn christmas_theme() {
 	let (st, mut rx) = test_state("noel");
+	std::fs::create_dir_all(st.initial_file.parent().unwrap()).unwrap();
 	// Fake bot: saves the theme and publishes it in the state, like the real one.
 	let shot = st.snapshot.clone();
 	let sent = Arc::new(Mutex::new(Vec::new()));
