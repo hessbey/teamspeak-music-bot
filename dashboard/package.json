@@ -17,7 +17,7 @@
   "dependencies": {
     "@react-three/fiber": "9.8.2",
     "@react-three/postprocessing": "3.2.2",
-    "framer-motion": "14.14.0",
+    "framer-motion": "15.0.2",
     "next": "16.5.1",
     "postprocessing": "6.39.6",
     "react": "19.3.1",
