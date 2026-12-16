@@ -45,6 +45,7 @@ mod dashboard;
 mod dislike;
 mod outbox;
 mod presence;
+mod video;
 
 use self::blindtest::*;
 use self::commands::*;
@@ -129,6 +130,7 @@ enum WaitEnd {
 }
 
 pub struct Bot {
+	video: Option<video::Live>,
 	cfg: Arc<Config>,
 	http: reqwest::Client,
 	player: Player,
@@ -257,6 +259,7 @@ impl Bot {
 			internal_rx,
 			identity,
 			pending: 0,
+			video: None,
 			pending_cmds: HashMap::new(),
 			warned_mute: false,
 			outbox: VecDeque::new(),
@@ -378,6 +381,7 @@ impl Bot {
 			warned_unconfigured = false;
 			let started = Instant::now();
 			let ended = self.session().await;
+			self.video = None;
 			// No reliable client list any more; codes awaiting confirmation will not be sent.
 			self.connected_at = None;
 			self.expire_private(true);
@@ -647,9 +651,9 @@ impl Bot {
 						check_channel_at = None;
 						self.log_channel(&con);
 					}
-					// A track or a blind test starts: leave the "away" status (otherwise the bot cannot
-					// speak).
-					if self.away && self.player.is_active() {
+					self.live_tick(&mut con);
+					// Leave "away" during playback, including video and blind tests.
+					if self.away && (self.player.is_active() || self.video.is_some()) {
 						self.set_away(&mut con, false);
 					}
 					tick_count = tick_count.wrapping_add(1);
@@ -659,7 +663,9 @@ impl Bot {
 					if tick_count.is_multiple_of(12) {
 						self.publish(Some(&con));
 					}
-					if let Some(packet) = self.player.tick() {
+					// Suspend playback without changing the user's pause state or consuming music frames.
+					let audio = if self.video.is_some() { self.player.end_transmission() } else { self.player.tick() };
+					if let Some(packet) = audio {
 						if con.can_send_audio() {
 							self.warned_mute = false;
 							match con.send_audio(packet) {
@@ -713,6 +719,7 @@ impl Bot {
 						}
 					}
 					StreamItem::DisconnectedTemporarily(reason) => {
+						self.video = None;
 						tracing::warn!("Connection lost ({:?}), reconnecting automatically…", reason)
 					}
 					StreamItem::IdentityLevelIncreased => self.save_identity(&con),
@@ -728,6 +735,7 @@ impl Bot {
 				Ev::Notice(n) => self.player.on_notice(n),
 				Ev::Internal(Internal::Shutdown) => {
 					tracing::info!("Shutting down…");
+					self.stop_live(&mut con);
 					self.end_blind_for_shutdown(Some(&mut con));
 					self.flush_outbox(&mut con);
 					self.player.stop();
@@ -746,6 +754,7 @@ impl Bot {
 					let _ = tx.send(r);
 					self.publish(Some(&con));
 					if std::mem::take(&mut self.reconnect_requested) {
+						self.stop_live(&mut con);
 						let bye = DisconnectOptions::new()
 							.reason(Reason::Clientdisconnect)
 							.message(tr!(self.lang(), en: "Settings changed", fr: "Changement de réglages"));

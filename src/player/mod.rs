@@ -907,7 +907,7 @@ impl Player {
 	}
 
 	/// Empty packet = end of transmission for TeamSpeak clients.
-	fn end_transmission(&mut self) -> Option<OutPacket> {
+	pub(crate) fn end_transmission(&mut self) -> Option<OutPacket> {
 		if self.sending {
 			self.sending = false;
 			Some(OutAudio::new(&AudioData::C2S { id: 0, codec: CodecType::OpusMusic, data: &[] }))

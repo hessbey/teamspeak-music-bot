@@ -128,6 +128,7 @@ le canal du bot.
 | Commande | Effet |
 |---|---|
 | `!play <lien ou recherche>` | Joue, ou ajoute à la file |
+| `!live <lien>` · `!livestop` | Lance ou arrête une [vidéo YouTube ou Twitch dans TS6](docs/video.md) (expérimental, à activer) |
 | `!skip` | Passe au titre suivant |
 | `!dislike` · `!jaimepas` | Retire le titre en cours de la playlist enregistrée d'où il vient, et le passe |
 | `!pause` · `!resume` | Met en pause · reprend |
@@ -139,6 +140,62 @@ le canal du bot.
 
 Toutes les commandes, leurs alias français (`!joue`, `!suivant`, `!aide`…) et les règles d'accès :
 [docs/commands.md](docs/commands.md) (en anglais).
+
+### Activer les lives vidéo sur TeamSpeak 6
+
+**Pour un essai à côté du bot habituel**, utilise le fichier Compose de test. Il crée
+une identité séparée nommée `WEJDENE-Test`, sans tableau de bord, avec le préfixe `?`.
+Le dossier `deploy/video-test` est réservé à cette instance. Si l'archive contient déjà
+`deploy/video-test/config.toml`, modifie-le directement. Sinon, copie
+`deploy/video-test.example.toml` à cet emplacement en créant le dossier si nécessaire.
+
+Renseigne l'adresse du serveur TeamSpeak, le nom du canal, ton UID TeamSpeak et l'IPv4
+du bot joignable par les spectateurs. Les ports UDP 50000 à 50031 doivent être disponibles
+sur la machine du bot. Lance ces commandes depuis la racine du projet.
+
+```sh
+docker compose -f compose.video-test.yml up -d --build
+docker compose -f compose.video-test.yml logs -f
+```
+
+Rejoins le canal dans TS6. Si tu dois récupérer ton UID, écris `?uid`, reporte la valeur
+dans `admins` puis lance `docker compose -f compose.video-test.yml restart`. Tape
+`?live` suivi d'un lien YouTube ou Twitch et ouvre le partage de WEJDENE-Test.
+Utilise `?livestop` pour arrêter le live, puis `docker compose -f compose.video-test.yml down`
+pour retirer le conteneur de test. Le dossier de test reste sur la machine.
+
+**Pour activer la vidéo sur le bot habituel**
+
+Cette fonction expérimentale utilise le même pseudo et la même connexion que la musique.
+Ajoute cette section à `data/config.toml`. Remplace l'adresse d'exemple par l'IPv4 de la machine
+qui héberge le **bot**, joignable par les spectateurs.
+
+```toml
+[video]
+enabled = true
+advertised_ip = "192.168.1.20"
+```
+
+Avec Docker, ajoute les ports du live dans `docker-compose.override.yml` en conservant
+tes éventuelles autres options.
+
+```yaml
+services:
+  teamspeak-music-bot:
+    ports:
+      - "50000-50031:50000-50031/udp"
+```
+
+Lance `docker compose up -d --build` pour utiliser le code local. Sur Internet, les spectateurs
+doivent pouvoir joindre ces ports UDP sur l'adresse annoncée. Le partage est direct (P2P).
+Les spectateurs voient cette adresse et chacun consomme environ 2,5 Mbit/s de débit montant.
+
+Dans le canal du bot, tape `!live` suivi d'un lien YouTube ou Twitch. Ouvre le partage du bot
+pour démarrer la lecture. La musique reste en pause pendant le live. Tape `!livestop` pour
+arrêter. Le live s'arrête aussi après 90 secondes sans spectateur. Seuls les membres du canal
+peuvent regarder, dans la limite de huit personnes. Si la liste des administrateurs est vide,
+tout le canal peut lancer et arrêter un live. Utilise uniquement des contenus dont la diffusion
+est autorisée. [Détails et dépannage](docs/video.md) (en anglais).
 
 ## Langue
 

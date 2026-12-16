@@ -49,6 +49,8 @@ fn code(r: std::result::Result<(), WebError>) -> Option<&'static str> {
 #[test]
 fn channel_rule_for_every_alias() {
 	for list in [
+		CMD_LIVE,
+		CMD_LIVESTOP,
 		CMD_PLAY,
 		CMD_PLAYNEXT,
 		CMD_SKIP,
@@ -86,6 +88,8 @@ fn channel_rule_for_every_alias() {
 #[test]
 fn aliases_are_unique() {
 	let lists = [
+		CMD_LIVE,
+		CMD_LIVESTOP,
 		CMD_PLAY,
 		CMD_PLAYNEXT,
 		CMD_SKIP,
@@ -122,7 +126,7 @@ fn aliases_are_unique() {
 
 #[test]
 fn admin_and_heavy_lists() {
-	for c in ["stop", "arrêt", "vider", "vol", "summon"] {
+	for c in ["stop", "arrêt", "vider", "vol", "summon", "live", "livestop"] {
 		assert!(is_cmd(ADMIN_CMDS, c), "{}", c);
 	}
 	// Importing a playlist: open to everyone (updating it stays with its author and administrators).
@@ -133,6 +137,8 @@ fn admin_and_heavy_lists() {
 		assert!(is_cmd(HEAVY_CMDS, c), "{}", c);
 	}
 	assert!(!is_cmd(HEAVY_CMDS, "play"));
+	assert!(is_cmd(HEAVY_CMDS, "live"));
+	assert!(!is_cmd(HEAVY_CMDS, "livestop"));
 }
 
 #[test]

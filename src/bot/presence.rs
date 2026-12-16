@@ -144,7 +144,7 @@ impl Bot {
 		}
 
 		// Since when the bot has been playing nothing.
-		if self.player.is_active() {
+		if self.player.is_active() || self.video.is_some() {
 			self.idle_since = None;
 			self.returned_home = false;
 		} else if self.idle_since.is_none() {

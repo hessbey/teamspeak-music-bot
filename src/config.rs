@@ -11,6 +11,7 @@ pub struct Config {
 	pub server: ServerConfig,
 	pub bot: BotConfig,
 	pub audio: AudioConfig,
+	pub video: VideoConfig,
 	pub tools: ToolsConfig,
 	pub spotify: SpotifyConfig,
 	pub idle: IdleConfig,
@@ -22,6 +23,14 @@ pub struct Config {
 	/// Directory of the configuration file (relative paths are resolved from here).
 	#[serde(skip)]
 	pub dir: PathBuf,
+}
+
+/// Optional TeamSpeak 6 publisher. Leave the address unset on a directly reachable host.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VideoConfig {
+	pub enabled: bool,
+	pub advertised_ip: Option<std::net::Ipv4Addr>,
 }
 
 /// Automatic behaviour when nobody is listening or when the bot is not playing anything.

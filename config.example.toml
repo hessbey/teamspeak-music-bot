@@ -1,7 +1,7 @@
 # Optional TeamSpeak Music Bot configuration.
 #
-# All of these settings are normally made from the dashboard (http://<ip>:8080); this file is
-# only useful to set base values in advance. To use it, copy it to data/config.toml and keep only
+# Most settings are available from the dashboard. Experimental video uses this file.
+# To use it, copy it to data/config.toml and keep only
 # the lines you want to change: the others have a default value.
 # Environment variables, then settings saved from the dashboard (data/settings.json), take
 # precedence over this file.
@@ -57,6 +57,12 @@ bitrate_kbps = 96
 normalize = false
 # Seconds of audio prepared in advance (absorbs network slowdowns).
 buffer_seconds = 10
+
+# Experimental TS6 screen sharing. See docs/video.md for Docker networking.
+[video]
+enabled = false
+# Set to the bot host's IPv4 address reachable by viewers when using Docker or NAT.
+# advertised_ip = "192.168.1.20"
 
 [tools]
 # Tool paths (leave unchanged with the Docker image).

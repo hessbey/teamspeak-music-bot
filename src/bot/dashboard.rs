@@ -244,6 +244,9 @@ impl Bot {
 			// Bot connected: handled separately in `session()` (deferred reply); here, offline.
 			WebCmd::SendPrivate { .. } => Err(WebError::bot_offline(l)),
 			WebCmd::BlindStart { settings, pool, key, name } => {
+				if self.video.is_some() {
+					return Err(tr!(l, en: "Stop the video stream first.", fr: "Arrête d'abord le live vidéo.").into());
+				}
 				let Some(con) = con else { return Err(WebError::bot_offline(l)) };
 				if con.get_state().is_err() {
 					return Err(WebError::bot_offline(l));
@@ -297,7 +300,7 @@ impl Bot {
 			version: env!("CARGO_PKG_VERSION"),
 			current: self.player.current.as_ref().map(view),
 			position: self.player.position(),
-			paused: self.player.paused,
+			paused: self.player.paused || self.video.is_some(),
 			seeking: self.player.seeking(),
 			auto_paused: self.auto_paused,
 			away: self.away,
