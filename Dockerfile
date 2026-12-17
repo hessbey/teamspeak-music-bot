@@ -26,7 +26,7 @@ COPY --from=dashboard /dashboard/out ./dashboard/out
 RUN cargo build --release --locked && strip target/release/teamspeak-music-bot
 
 # ---------- Deno (JavaScript runtime required by yt-dlp for YouTube) ----------
-FROM denoland/deno:bin-2.9.8 AS deno
+FROM denoland/deno:bin-2.9.9 AS deno
 
 # ---------- Final image ----------
 FROM ubuntu:26.04
