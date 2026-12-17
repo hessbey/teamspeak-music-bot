@@ -9,6 +9,13 @@ import { fmtNumber, plural } from '../../lib/i18n/format.ts';
 export type Seg = string | { b: string } | { q: string };
 
 const en = {
+  video: {
+    category: 'Activity', music: 'Music', title: 'Video', people: 'Video by member', member: 'Member',
+    streams: 'Streams', viewers: 'Unique viewers', watched: 'Streams watched', watched_secs: 'Watch time',
+    started: 'Streams started', started_secs: 'Time streamed', total: 'Total watch time', breakdown: 'Watch time by platform',
+    note: 'Counted when a stream ends, from video sent to each viewer. A shared dashboard login has no named host.',
+    empty: 'No streams recorded in this period.', action: 'Open video', cut: 'Showing the top 200 members by watch time.',
+  },
   common: {
     retry: 'Retry',
     cancel: 'Cancel',
@@ -44,7 +51,7 @@ const en = {
   },
   page: {
     title: 'Statistics',
-    sub: "The tavern's ledger: what plays, when, and who runs the music.",
+    sub: "Music, video and member activity in the tavern.",
     since: (date: string) => `Since ${date}`,
     range: (from: string, to: string) => `From ${from} to ${to}`,
     statsUnavailable: 'Statistics unavailable.',
@@ -69,7 +76,7 @@ const en = {
     recentSub: (n: number) => `The last ${plural('en', n, 'track', 'tracks')}, across all periods.`,
     recentNone: 'No recent plays.',
     resetTitle: 'Reset',
-    resetText: 'Clears the whole listening history (a backup copy is kept on the server). Playlists and settings are not affected.',
+    resetText: 'Clears the entire music and video history (a backup copy is kept on the server). Playlists and settings are not affected.',
     resetConfirm: 'Confirm the reset',
     resetYes: 'Yes, clear everything',
     resetButton: 'Reset',
@@ -233,6 +240,13 @@ const en = {
 export type StatsMessages = typeof en;
 
 const fr: StatsMessages = {
+  video: {
+    category: 'Activité', music: 'Musique', title: 'Vidéo', people: 'Vidéo par membre', member: 'Membre',
+    streams: 'Lives', viewers: 'Spectateurs uniques', watched: 'Lives regardés', watched_secs: 'Temps de visionnage',
+    started: 'Lives lancés', started_secs: 'Temps de diffusion', total: 'Visionnage cumulé', breakdown: 'Visionnage par plateforme',
+    note: 'Le bot compte les images envoyées à chaque spectateur et enregistre les durées à la fin du live. Les lives lancés avec le mot de passe partagé restent sans auteur.',
+    empty: 'Aucun live enregistré sur cette période.', action: 'Ouvrir la vidéo', cut: 'Les 200 premiers membres par temps de visionnage sont affichés.',
+  },
   common: {
     retry: 'Réessayer',
     cancel: 'Annuler',
@@ -264,7 +278,7 @@ const fr: StatsMessages = {
   },
   page: {
     title: 'Statistiques',
-    sub: 'Le registre de la taverne : ce qui se joue, quand, et qui tient la musique.',
+    sub: 'Musique, vidéo et activité des membres de la taverne.',
     since: (date) => `Depuis le ${date}`,
     range: (from, to) => `Du ${from} au ${to}`,
     statsUnavailable: 'Statistiques indisponibles.',
@@ -291,7 +305,7 @@ const fr: StatsMessages = {
     recentNone: 'Aucune écoute récente.',
     resetTitle: 'Remise à zéro',
     resetText:
-      "Efface tout l'historique d'écoute (une copie de sauvegarde est gardée sur le serveur). Les playlists et les réglages ne sont pas touchés.",
+      "Efface tout l’historique de musique et de vidéo (une copie de sauvegarde est gardée sur le serveur). Les playlists et les réglages ne sont pas touchés.",
     resetConfirm: 'Confirmer la remise à zéro',
     resetYes: 'Oui, tout effacer',
     resetButton: 'Remettre à zéro',

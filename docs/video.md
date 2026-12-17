@@ -7,8 +7,9 @@ is undocumented and can change between releases. See the
 
 ## Enable the publisher
 
-Open **Video** in the top navigation and enable video. The dashboard password or a
-listed administrator account can edit these options. Changes are stored in `settings.json`
+Open **Video** in the top navigation and enable video once for both chat and the dashboard.
+The dashboard password or a listed administrator account can open **Advanced settings**.
+Restoring automatic quality keeps the network and viewer settings. Changes are stored in `settings.json`
 and apply to the next stream. Disabling video stops the current stream. For file-based
 defaults, see the `[video]` section in [config.example.toml](../config.example.toml).
 
@@ -37,6 +38,23 @@ a reachable public address and the same UDP ports forwarded. This version has no
 WebRTC peers can see the bot's advertised address. Each viewer consumes additional upload
 bandwidth. At 1080p plan for about 5 Mbit/s per viewer at 30 fps or 8 Mbit/s at 60 fps, plus 112 kbit/s of Opus
 audio, protocol overhead and bursts.
+
+WebRTC randomly chooses a starting UDP port inside this range and tries the next available
+port if it is busy. Keep the same port numbers on both sides of the Docker mapping.
+
+## Video statistics
+
+**Statistics → Video** shows streams hosted and watched per member, time spent streaming
+and watching, unique viewers and platform totals. An hour with three viewers counts as
+one hour streamed and three viewer hours. Watch time is estimated from outgoing frames.
+It cannot establish whether the viewer actually displayed them. Sessions without a viewer
+reaching one second are ignored. The stream counts in the period when its first frames
+were sent. A password login gives no member credit for hosting.
+
+After a stream ends, the bot stores one record in `history.jsonl` with platform, durations,
+nicknames and TeamSpeak identities. It leaves out source URLs and video titles. The dashboard
+uses the same opaque member IDs and merges as music statistics. Resetting history clears
+both categories together and keeps the usual backup.
 
 ## Quality and encoding
 

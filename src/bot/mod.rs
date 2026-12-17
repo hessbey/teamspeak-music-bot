@@ -383,7 +383,7 @@ impl Bot {
 			warned_unconfigured = false;
 			let started = Instant::now();
 			let ended = self.session().await;
-			self.video = None;
+			self.finish_video();
 			// No reliable client list any more; codes awaiting confirmation will not be sent.
 			self.connected_at = None;
 			self.expire_private(true);
@@ -721,7 +721,7 @@ impl Bot {
 						}
 					}
 					StreamItem::DisconnectedTemporarily(reason) => {
-						self.video = None;
+						self.finish_video();
 						tracing::warn!("Connection lost ({:?}), reconnecting automatically…", reason)
 					}
 					StreamItem::IdentityLevelIncreased => self.save_identity(&con),

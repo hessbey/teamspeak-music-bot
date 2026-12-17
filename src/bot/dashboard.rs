@@ -193,7 +193,7 @@ impl Bot {
 				Ok(Answer::SettingsSaved.text(l).into())
 			}
 			WebCmd::VideoStart(url) => {
-				self.start_video(con.ok_or_else(|| WebError::bot_offline(l))?, url.trim(), notify, l)?;
+				self.start_video(con.ok_or_else(|| WebError::bot_offline(l))?, url.trim(), notify, who, l)?;
 				Ok(tr!(l, en: "Preparing the video…", fr: "Préparation de la vidéo…").into())
 			}
 			WebCmd::VideoStop => {

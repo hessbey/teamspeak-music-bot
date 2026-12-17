@@ -17,7 +17,9 @@ use tokio::{
 use webrtc::{
 	api::media_engine::MIME_TYPE_H264,
 	rtcp::receiver_report::ReceiverReport,
+	rtp::packet::Packet,
 	track::track_local::{TrackLocal, TrackLocalContext},
+	util::Unmarshal,
 };
 use webrtc::{
 	api::{
@@ -57,6 +59,7 @@ pub(super) enum Signal {
 
 #[derive(Default)]
 struct Feedback {
+	frame_sent: AtomicBool,
 	codec: AtomicUsize,
 	loss: AtomicU16,
 }
@@ -153,6 +156,9 @@ impl Peer {
 	}
 	pub fn connected(&self) -> bool {
 		self.connected.load(Ordering::Relaxed)
+	}
+	pub fn take_frame_sent(&self) -> bool {
+		self.feedback.frame_sent.swap(false, Ordering::Relaxed)
 	}
 }
 
@@ -283,7 +289,12 @@ async fn serve(
 					   Ok(frame) if pc.connection_state() == State::Connected => {
 						   if frame.audio {audio.write(&frame.bytes).await?;}
 		else if frame.bytes[1]&127 == [96,102][video.feedback.codec.load(Ordering::Relaxed)]{
-		video.selected().write(&frame.bytes).await?;
+		// write() reports the bytes remaining after parsing. write_rtp() reports bytes sent.
+		let packet = Packet::unmarshal(&mut frame.bytes.as_ref())?;
+		let sent = video.selected().write_rtp(&packet).await?;
+		if sent > 0 && packet.header.marker {
+			video.feedback.frame_sent.store(true, Ordering::Relaxed);
+		}
 		}
 					   }
 					   Err(broadcast::error::RecvError::Closed) => return Ok(()),

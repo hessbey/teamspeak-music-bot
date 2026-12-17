@@ -1,12 +1,17 @@
 import type { Catalog } from '@/lib/i18n';
 
 const en = {
+  advanced: 'Advanced settings', defaultHint: 'The defaults work for most streams.',
+  restore: 'Restore automatic quality', allow: 'Allow video streaming', stats: 'Video statistics',
+  enableHint: 'Allows administrators to start streams here and in TeamSpeak chat. Turning this off stops any active stream.',
+  supported: 'YouTube videos, Shorts and live streams · Twitch channels and replays',
+  pending: 'Unsaved changes', applied: 'Saved for the next stream. The current stream keeps its settings.',
   title: 'Video', subtitle: 'Share a YouTube video or a Twitch stream in your TeamSpeak 6 channel.',
   offline: 'Offline', idle: 'Ready', disabled: 'Video off', preparing: 'Preparing', waiting: 'Waiting for viewers', live: 'Live',
   url: 'YouTube or Twitch link', start: 'Start stream', stop: 'Stop stream', enable: 'Enable video',
   failed: 'Stream interrupted. Check the link, the network and the bot logs.',
   join: 'Open the screen share in TeamSpeak. Playback begins when the first viewer joins.',
-  access: 'A channel administrator can start a stream here.', off: 'Enable video and save before starting a stream.',
+  access: 'A channel administrator can start a stream here.', off: 'An administrator must enable video before starting a stream.',
   viewers: 'Viewers', output: 'Video output', fps: 'fps', max: 'Viewer limit', timeout: 'Stop when empty (seconds)',
   resolution: 'Resolution', frameRate: 'Frame rate limit', bitrate: 'Target bitrate (kbit/s)', codec: 'Video codec',
   auto: 'Automatic', adaptive: 'Adaptive bitrate', adaptiveHint: 'Reduce the bitrate when viewers report packet loss. Viewers using the same codec share the bitrate.',
@@ -23,12 +28,17 @@ const en = {
 };
 export type VideoMessages = typeof en;
 const fr: VideoMessages = {
+  advanced: 'Réglages avancés', defaultHint: 'Les réglages par défaut conviennent à la plupart des lives.',
+  restore: 'Rétablir la qualité automatique', allow: 'Autoriser les lives vidéo', stats: 'Statistiques vidéo',
+  enableHint: 'Permet aux administrateurs de lancer un live ici ou dans le chat TeamSpeak. Désactiver cette option arrête le live en cours.',
+  supported: 'Vidéos, Shorts et directs YouTube · Chaînes et rediffusions Twitch',
+  pending: 'Modifications non enregistrées', applied: 'Enregistré pour le prochain live. Le live en cours conserve ses réglages.',
   title: 'Vidéo', subtitle: 'Partage une vidéo YouTube ou un live Twitch dans ton salon TeamSpeak 6.',
   offline: 'Hors ligne', idle: 'Prêt', disabled: 'Vidéo désactivée', preparing: 'Préparation', waiting: 'En attente de spectateurs', live: 'En direct',
   url: 'Lien YouTube ou Twitch', start: 'Lancer le live', stop: 'Arrêter le live', enable: 'Activer la vidéo',
   failed: 'Live interrompu. Vérifie le lien, le réseau et les journaux du bot.',
   join: 'Ouvre le partage d’écran dans TeamSpeak. La lecture démarre dès que le premier spectateur rejoint le live.',
-  access: 'Un administrateur présent dans le salon peut lancer un live ici.', off: 'Active la vidéo et enregistre avant de lancer un live.',
+  access: 'Un administrateur présent dans le salon peut lancer un live ici.', off: 'Un administrateur doit activer la vidéo avant le premier live.',
   viewers: 'Spectateurs', output: 'Qualité vidéo', fps: 'i/s', max: 'Nombre maximal de spectateurs', timeout: 'Arrêt sans spectateur (secondes)',
   resolution: 'Résolution', frameRate: 'Limite d’images par seconde', bitrate: 'Débit cible (kbit/s)', codec: 'Codec vidéo',
   auto: 'Automatique', adaptive: 'Débit adaptatif', adaptiveHint: 'Le débit baisse en cas de pertes de paquets. Les spectateurs qui utilisent le même codec partagent ce débit.',

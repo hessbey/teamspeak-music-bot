@@ -1,5 +1,7 @@
 import Head from 'next/head';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
+import VideoStats from '@/components/stats/VideoStats';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import BlindLeaderboard from '@/components/stats/BlindLeaderboard';
@@ -205,6 +207,8 @@ export default function StatsPage() {
       onReset={resetBoard}
     />
   );
+  const router = useRouter();
+  const video = router.query.media === 'video';
   const total = view?.period.plays ?? 0;
   // Displayed data is stale: reload in progress, or a failure after the period changed.
   const stale = loading || (!!error && !!view && days !== null && view.days !== days);
@@ -253,8 +257,18 @@ export default function StatsPage() {
       </div>
 
       <div className={styles.filters}>
-        {days !== null && (!nothingYet || boardShown) && <PeriodPicker value={days} onChange={choose} />}
-        {view && !nothingYet && <span className={styles.since}>{rangeText(lang, view)}</span>}
+        <fieldset className={styles.period}>
+          <legend>{t.video.category}</legend>
+          {(['music', 'video'] as const).map((media) => (
+            <label className={styles.periodOpt} key={media}>
+              <input type="radio" name="stats-media" checked={video === (media === 'video')}
+                onChange={() => void router.replace(media === 'video' ? '/stats?media=video' : '/stats', undefined, { shallow: true, scroll: false })} />
+              <span className={styles.periodText}>{media === 'video' ? t.video.title : t.video.music}</span>
+            </label>
+          ))}
+        </fieldset>
+        {days !== null && (video || !nothingYet || boardShown) && <PeriodPicker value={days} onChange={choose} />}
+        {view && !video && !nothingYet && <span className={styles.since}>{rangeText(lang, view)}</span>}
         {loading && view && (
           <span className={styles.refreshing} role="status">
             {tp.updating}
@@ -286,6 +300,10 @@ export default function StatsPage() {
             </span>
           </div>
         )
+      ) : video ? (
+        <div className={`${styles.body} ${stale ? styles.stale : ''}`} aria-busy={loading}>
+          <VideoStats video={view.video} />
+        </div>
       ) : nothingYet ? (
         <section className={`card ${styles.emptyCard} ${styles.rise}`} aria-labelledby="stats-empty-t">
           <span className={`px-icon px-icon--note px-icon--xl ${styles.emptyArt}`} aria-hidden="true" />
@@ -356,58 +374,59 @@ export default function StatsPage() {
               {view.recent.length ? <RecentTable view={view} /> : <p className="empty">{tp.recentNone}</p>}
             </section>
 
-            <section className={`card ${styles.span12}`} aria-labelledby="reset-t">
-              <h2 className="card-title" id="reset-t" tabIndex={-1}>
-                {tp.resetTitle}
-              </h2>
-              <div className={styles.danger}>
-                <p className={styles.dangerText}>
-                  {tp.resetText}
-                  {resetDenied && <> {resetDenied}</>}
-                </p>
-                {confirmReset ? (
-                  <div
-                    className="row"
-                    role="group"
-                    aria-label={tp.resetConfirm}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape' && !resetting) setConfirmReset(false);
-                    }}
-                  >
-                    {/* aria-disabled rather than disabled: a disabled button would lose keyboard focus. */}
-                    <button type="button" className="btn btn--danger" onClick={() => !resetting && reset()} aria-disabled={resetting}>
-                      {resetting ? t.common.clearing : tp.resetYes}
-                    </button>
-                    <button
-                      ref={cancelBtn}
-                      type="button"
-                      className="btn btn--ghost"
-                      onClick={() => !resetting && setConfirmReset(false)}
-                      aria-disabled={resetting}
-                    >
-                      {t.common.cancel}
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    ref={resetBtn}
-                    type="button"
-                    className="btn btn--danger"
-                    onClick={() => setConfirmReset(true)}
-                    disabled={!!resetDenied}
-                    title={resetDenied ?? undefined}
-                  >
-                    {tp.resetButton}
-                  </button>
-                )}
-              </div>
-            </section>
           </div>
         </div>
       )}
 
-      {/* Empty history: the hall of fame stays visible if there have already been games. */}
-      {nothingYet && boardShown && leaderboard}
+      {!video && nothingYet && boardShown && leaderboard}
+      {view && (!nothingYet || view.video.all_streams > 0) && (
+        <section className="card" aria-labelledby="reset-t">
+          <h2 className="card-title" id="reset-t" tabIndex={-1}>
+            {tp.resetTitle}
+          </h2>
+          <div className={styles.danger}>
+            <p className={styles.dangerText}>
+              {tp.resetText}
+              {resetDenied && <> {resetDenied}</>}
+            </p>
+            {confirmReset ? (
+              <div
+                className="row"
+                role="group"
+                aria-label={tp.resetConfirm}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && !resetting) setConfirmReset(false);
+                }}
+              >
+                {/* aria-disabled rather than disabled: a disabled button would lose keyboard focus. */}
+                <button type="button" className="btn btn--danger" onClick={() => !resetting && reset()} aria-disabled={resetting}>
+                  {resetting ? t.common.clearing : tp.resetYes}
+                </button>
+                <button
+                  ref={cancelBtn}
+                  type="button"
+                  className="btn btn--ghost"
+                  onClick={() => !resetting && setConfirmReset(false)}
+                  aria-disabled={resetting}
+                >
+                  {t.common.cancel}
+                </button>
+              </div>
+            ) : (
+              <button
+                ref={resetBtn}
+                type="button"
+                className="btn btn--danger"
+                onClick={() => setConfirmReset(true)}
+                disabled={!!resetDenied}
+                title={resetDenied ?? undefined}
+              >
+                {tp.resetButton}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

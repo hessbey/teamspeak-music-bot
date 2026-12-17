@@ -1,5 +1,6 @@
 import Head from 'next/head';
-import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { messages } from '@/components/Video.messages';
 import st from '@/components/Video.module.css';
 import { api } from '@/lib/api';
@@ -66,13 +67,13 @@ function Studio({ state }: { state: Snapshot }) {
     finally { setBusy(false); }
   }
 
-  function save(e: FormEvent) {
-    e.preventDefault();
-    if (!config || (live && !config.enabled && !window.confirm(t.confirm))) return;
+  function save(next: VideoConfig) {
+    if (live && !next.enabled && !window.confirm(t.confirm)) return;
     void run(async () => {
-      await api.saveVideo(config);
-      setSaved(config);
-      setNotice(t.saved);
+      await api.saveVideo(next);
+      setConfig(next);
+      setSaved(next);
+      setNotice(live && next.enabled ? t.applied : t.saved);
     });
   }
 
@@ -117,74 +118,93 @@ function Studio({ state }: { state: Snapshot }) {
                 </button>
               </div>
               <p className="muted">{!controller ? t.access : dirty ? t.dirty : !state.video_enabled ? t.off : t.help}</p>
+              {!state.video_enabled && admin && config && !dirty && (
+                <button type="button" className="btn" disabled={busy} onClick={() => save({ ...config, enabled: true })}>{t.enable}</button>
+              )}
               {state.video_failed && <p role="alert">{t.failed}</p>}
             </form>
           )}
         </div>
+        <div className={st.info}>
+          <span>{t.supported}</span>
+          <Link href="/stats?media=video">{t.stats}</Link>
+        </div>
       </section>
       {admin && !config && (error ? <button type="button" className="btn" onClick={() => {setError(''); setAttempt(attempt + 1);}}>{t.retry}</button> : <p>{t.loading}</p>)}
       {admin && config && (
-        <form onSubmit={save} className="stack">
-          <fieldset disabled={busy} className={st.grid}>
-            <section className={`card ${st.fields}`}>
-              <h2 className="card-title">{t.output}</h2>
-              <label className={st.check}><input type="checkbox" checked={config.enabled} onChange={(e) => change({ enabled: e.target.checked })} />{t.enable}</label>
-              <div className={st.pair}>
-                <label>{t.resolution}
-                  <select className="select" value={config.height} onChange={(e) => change({ height: +e.target.value })}>
-                    {[480, 720, 1080].map(n => <option key={n} value={n}>{n}p</option>)}
+        <details className={st.advanced}>
+          <summary className="card">
+            <span>{t.advanced}</span>
+            <small>{dirty ? t.pending : t.defaultHint}</small>
+          </summary>
+          <form onSubmit={(e) => { e.preventDefault(); save(config); }} className="stack">
+            <fieldset disabled={busy} className={st.grid}>
+              <section className={`card ${st.fields}`}>
+                <h2 className="card-title">{t.output}</h2>
+                <div className={st.pair}>
+                  <label>{t.resolution}
+                    <select className="select" value={config.height} onChange={(e) => change({ height: +e.target.value })}>
+                      {[480, 720, 1080].map(n => <option key={n} value={n}>{n}p</option>)}
+                    </select>
+                  </label>
+                  <label>{t.frameRate}
+                    <select className="select" value={config.fps} onChange={(e) => change({ fps: +e.target.value })}>
+                      <option value={0}>{t.auto}</option>
+                      {[24, 25, 30, 50, 60].map(n => <option key={n} value={n}>{n} {t.fps}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <small>{t.nativeRate}</small>
+                <div className={st.pair}>
+                  <label>{t.codec}
+                    <select className="select" value={config.codec} onChange={(e) => change({ codec: e.target.value as VideoConfig['codec'] })}>
+                      <option value="auto">{t.auto}</option><option value="h264">H.264</option><option value="vp8">VP8</option>
+                    </select>
+                  </label>
+                  <label>{t.bitrate}
+                    <input type="number" className="input" min={config.bitrate_kbps === 0 ? 0 : 500} max={12000} value={config.bitrate_kbps || ''}
+                      placeholder={`${t.auto} · ${automatic}`} onChange={(e) => change({ bitrate_kbps: +e.target.value })} />
+                  </label>
+                </div>
+                {config.codec !== 'auto' && <small>{t.forced}</small>}
+                <div>
+                  <label className={st.check}><input type="checkbox" checked={config.adaptive} onChange={(e) => change({ adaptive: e.target.checked })} />{t.adaptive}</label>
+                  <small>{t.adaptiveHint}</small>
+                </div>
+                <div>
+                  <label className={st.check}><input type="checkbox" checked={config.hardware} onChange={(e) => change({ hardware: e.target.checked })} />{t.hardware}</label>
+                  <small>{t.hardwareHint}</small>
+                </div>
+                <button type="button" className="btn btn--ghost btn--small" onClick={() => change({
+                  height: 1080, fps: 0, codec: 'auto', bitrate_kbps: 0, adaptive: true, hardware: true,
+                })}>{t.restore}</button>
+              </section>
+              <section className={`card ${st.fields}`}>
+                <h2 className="card-title">{t.network}</h2>
+                <div>
+                  <label className={st.check}><input type="checkbox" checked={config.enabled} onChange={(e) => change({ enabled: e.target.checked })} />{t.allow}</label>
+                  <small>{t.enableHint}</small>
+                </div>
+                <div className={st.pair}>
+                  <label>{t.max}<input type="number" className="input" min="1" max="32" required value={config.max_viewers || ''} onChange={(e) => change({max_viewers: +e.target.value})} /></label>
+                  <label>{t.timeout}<input type="number" className="input" min="15" max="900" required value={config.idle_seconds || ''} onChange={(e) => change({idle_seconds: +e.target.value})} /></label>
+                </div>
+                <label>{t.address}
+                  <select className="select" value={mode} onChange={(e) => change({public_ip: e.target.value === 'public', advertised_ip: e.target.value === 'manual' ? saved?.advertised_ip ?? '' : null})}>
+                    <option value="local">{t.local}</option><option value="manual">{t.manual}</option><option value="public">{t.public}</option>
                   </select>
                 </label>
-                <label>{t.frameRate}
-                  <select className="select" value={config.fps} onChange={(e) => change({ fps: +e.target.value })}>
-                    <option value={0}>{t.auto}</option>
-                    {[24, 25, 30, 50, 60].map(n => <option key={n} value={n}>{n} {t.fps}</option>)}
-                  </select>
-                </label>
-              </div>
-              <small>{t.nativeRate}</small>
-              <div className={st.pair}>
-                <label>{t.codec}
-                  <select className="select" value={config.codec} onChange={(e) => change({ codec: e.target.value as VideoConfig['codec'] })}>
-                    <option value="auto">{t.auto}</option><option value="h264">H.264</option><option value="vp8">VP8</option>
-                  </select>
-                </label>
-                <label>{t.bitrate}
-                  <input type="number" className="input" min={config.bitrate_kbps === 0 ? 0 : 500} max={12000} value={config.bitrate_kbps || ''}
-                    placeholder={`${t.auto} · ${automatic}`} onChange={(e) => change({ bitrate_kbps: +e.target.value })} />
-                </label>
-              </div>
-              {config.codec !== 'auto' && <small>{t.forced}</small>}
-              <div>
-                <label className={st.check}><input type="checkbox" checked={config.adaptive} onChange={(e) => change({ adaptive: e.target.checked })} />{t.adaptive}</label>
-                <small>{t.adaptiveHint}</small>
-              </div>
-              <div>
-                <label className={st.check}><input type="checkbox" checked={config.hardware} onChange={(e) => change({ hardware: e.target.checked })} />{t.hardware}</label>
-                <small>{t.hardwareHint}</small>
-              </div>
-            </section>
-            <section className={`card ${st.fields}`}>
-              <h2 className="card-title">{t.network}</h2>
-              <div className={st.pair}>
-                <label>{t.max}<input type="number" className="input" min="1" max="32" required value={config.max_viewers || ''} onChange={(e) => change({max_viewers: +e.target.value})} /></label>
-                <label>{t.timeout}<input type="number" className="input" min="15" max="900" required value={config.idle_seconds || ''} onChange={(e) => change({idle_seconds: +e.target.value})} /></label>
-              </div>
-              <label>{t.address}
-                <select className="select" value={mode} onChange={(e) => change({public_ip: e.target.value === 'public', advertised_ip: e.target.value === 'manual' ? saved?.advertised_ip ?? '' : null})}>
-                  <option value="local">{t.local}</option><option value="manual">{t.manual}</option><option value="public">{t.public}</option>
-                </select>
-              </label>
-              {mode === 'manual' && <label>{t.ip}<input className="input" required maxLength={15} pattern="([0-9]{1,3}[.]){3}[0-9]{1,3}" value={config.advertised_ip ?? ''} onChange={(e) => change({advertised_ip: e.target.value})} /></label>}
-              {mode === 'public' && <p>{t.publicHint}</p>}
-              <small>{t.ports}</small>
-            </section>
-          </fieldset>
-          <div className={`card ${st.save}`}>
-            <span role="status">{notice || t.next}</span>
-            <button className="btn btn--primary" disabled={busy || !dirty}>{busy ? t.saving : t.save}</button>
-          </div>
-        </form>
+                {mode === 'manual' && <label>{t.ip}<input className="input" required maxLength={15} pattern="([0-9]{1,3}[.]){3}[0-9]{1,3}" value={config.advertised_ip ?? ''} onChange={(e) => change({advertised_ip: e.target.value})} /></label>}
+                {mode === 'public' && <p>{t.publicHint}</p>}
+                <small>{t.ports}</small>
+              </section>
+            </fieldset>
+            <div className={`card ${st.save}`}>
+              <span role="status">{notice || t.next}</span>
+              <button className="btn btn--primary" disabled={busy || !dirty}>{busy ? t.saving : t.save}</button>
+            </div>
+          </form>
+        </details>
       )}
       {error && <div className="banner" role="alert">{error}</div>}
     </div>

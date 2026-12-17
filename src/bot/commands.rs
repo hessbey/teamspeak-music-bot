@@ -463,7 +463,7 @@ impl Bot {
 		}
 
 		match cmd.as_str() {
-			c if CMD_LIVE.contains(&c) => self.cmd_live(con, reply, from, &args),
+			c if CMD_LIVE.contains(&c) => self.cmd_live(con, reply, from, &args, who),
 			c if CMD_LIVESTOP.contains(&c) => {
 				let msg = if self.stop_live(con) {
 					tr!(l, en: "Stream stopped.", fr: "Live arrêté.")

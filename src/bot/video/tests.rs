@@ -148,6 +148,7 @@ async fn two_viewers_receive_audio_and_video() -> Result<()> {
 		let (a, b) = tokio::try_join!(viewer(&packets, 1, tx.clone(), None), viewer(&packets, 2, tx, None))?;
 		assert_eq!(a.0.codec(), 0);
 		assert_eq!(b.0.codec(), 1);
+		assert!(!a.0.take_frame_sent() && !b.0.take_frame_sent());
 		let mut ffmpeg = tokio::process::Command::new("ffmpeg");
 		ffmpeg.args([
 			"-re",
@@ -176,6 +177,7 @@ async fn two_viewers_receive_audio_and_video() -> Result<()> {
 			assert!(got.contains(&(id, RTPCodecType::Audio)));
 			assert!(got.contains(&(id, RTPCodecType::Video)));
 		}
+		assert!(a.0.take_frame_sent() && b.0.take_frame_sent());
 		a.1.close().await?;
 		b.1.close().await?;
 		Ok(())

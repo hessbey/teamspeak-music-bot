@@ -166,9 +166,12 @@ pour retirer le conteneur de test. Le dossier de test reste sur la machine.
 
 **Pour activer la vidéo sur le bot habituel**
 
-Dans l'onglet **Vidéo** en haut du tableau de bord, coche **Activer la vidéo**, choisis
-l'adresse du bot et enregistre. Le mot de passe du tableau de bord ou un compte TeamSpeak
-explicitement désigné comme administrateur donne accès à ces réglages.
+Dans l'onglet **Vidéo**, clique sur **Activer la vidéo** une seule fois. Cette autorisation
+vaut pour le tableau de bord et le chat. Pour choisir l'adresse du bot, ouvre **Réglages
+avancés** avec le mot de passe du tableau de bord ou un compte TeamSpeak administrateur.
+Les changements enregistrés s'appliquent au prochain live. Désactiver la vidéo coupe le live
+en cours. **Rétablir la qualité automatique** conserve les réglages réseau et les limites
+d'accès. Clique sur **Enregistrer** pour confirmer.
 
 - Sur ton réseau local, sélectionne **IPv4 manuelle** et indique l'adresse locale de
   l'ordinateur qui héberge le bot.
@@ -194,6 +197,7 @@ lance `docker compose -f docker-compose.yml -f compose.video-intel.yml up -d --b
 Si tu as déjà un fichier de surcharge, intègre les options du fichier Intel à celui-ci
 en conservant tes autres réglages. Le pilote Intel est installé dans l'image Docker.
 
+WebRTC choisit un premier port au hasard dans cette plage, puis en essaie d'autres si nécessaire.
 Sur Internet, les spectateurs
 doivent pouvoir joindre ces ports UDP sur l'adresse annoncée. Le partage est direct (P2P).
 Les spectateurs voient cette adresse. Prévois environ 5 Mbit/s par spectateur en 1080p30
@@ -213,6 +217,14 @@ arrêter. Par défaut, le live s'arrête après 90 secondes sans spectateur et a
 spectateurs du canal. Ces deux valeurs sont réglables. Si la liste des administrateurs est vide,
 tout le canal peut lancer et arrêter un live. Utilise uniquement des contenus dont la diffusion
 est autorisée. [Détails et dépannage](docs/video.md) (en anglais).
+
+**Statistiques → Vidéo** indique les lives lancés et regardés, leur durée, le nombre de
+spectateurs distincts et la répartition par plateforme. Le bot estime le temps de visionnage
+à partir des images envoyées. Il enregistre le bilan à la fin du live, à partir d'une seconde
+de visionnage. Une reconnexion avec la même identité compte pour une seule vue du live.
+Le compte à mot de passe partagé ne donne aucun crédit individuel pour le lancement.
+L'historique local contient les pseudos et identités TeamSpeak, sans les liens vidéo.
+La remise à zéro des statistiques concerne la musique et la vidéo.
 
 ## Langue
 

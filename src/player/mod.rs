@@ -706,6 +706,7 @@ impl Player {
 		let (heard, heard_uid) = heard_by_name(heard_frames);
 		let skipped_by = skipped_by.filter(|_| end == "passe");
 		self.finished.push(crate::stats::Entry {
+			video: None,
 			t: self.current_started,
 			title: t.info.title.clone(),
 			link: t.info.link.clone(),

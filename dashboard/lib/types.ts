@@ -412,7 +412,27 @@ export interface UserStats {
   last_seen: number;
 }
 
+export interface VideoMember {
+  id: string;
+  name: string;
+  watched: number;
+  watched_secs: number;
+  started: number;
+  started_secs: number;
+  platform_secs: Record<string, number>;
+}
+
 export interface StatsView {
+  video: {
+    all_streams: number;
+    streams: number;
+    stream_secs: number;
+    watched_secs: number;
+    viewers: number;
+    platforms: Record<string, number>;
+    users: VideoMember[];
+    users_truncated: boolean;
+  };
   now: number;
   days: number;
   first_play: number | null;

@@ -1,4 +1,5 @@
 //! Native TS6 publisher. The bot loop owns signalling, worker tasks own media and WebRTC.
+mod audience;
 mod cadence;
 mod encoder;
 mod media;
@@ -36,6 +37,7 @@ use tokio::sync::{broadcast, oneshot};
 use wire::Kind;
 
 pub(super) struct Live {
+	audience: audience::Audience,
 	name: &'static str,
 	channel: ChannelId,
 	requester: Option<Notify>,
@@ -67,6 +69,7 @@ impl Live {
 		tools: crate::config::ToolsConfig,
 		channel: ChannelId,
 		requester: Option<Notify>,
+		by: Who,
 		cfg: VideoConfig,
 	) -> Self {
 		let name = source.name;
@@ -88,6 +91,7 @@ impl Live {
 			let _ = finish.send(r);
 		});
 		Self {
+			audience: audience::Audience::new(by),
 			name,
 			channel,
 			requester,
@@ -166,6 +170,12 @@ impl Live {
 		self.peers.retain(|&id, (uid, p)| {
 			in_bot_channel(state, id) && client_uid(con, id).as_ref() == Some(uid) && !p.input.is_closed()
 		});
+		let at = Instant::now();
+		for (&clid, (uid, p)) in &self.peers {
+			if p.take_frame_sent() {
+				self.audience.sent(at, uid, &state.clients[&clid].name);
+			}
+		}
 		if let Ok(ip) = self.ready.try_recv() {
 			self.ip = ip;
 			let target = self.control.target();
@@ -234,14 +244,14 @@ impl Live {
 }
 
 impl Bot {
-	pub(super) fn cmd_live(&mut self, con: &mut Connection, reply: ReplyTo, from: ClientId, args: &str) {
+	pub(super) fn cmd_live(&mut self, con: &mut Connection, reply: ReplyTo, from: ClientId, args: &str, by: Who) {
 		let Ok(state) = con.get_state() else { return };
 		if !in_bot_channel(state, from) {
 			return;
 		}
 		let requester = Notify { clid: from.0, uid: client_uid(con, from) };
 		let l = self.lang();
-		let msg = match self.start_video(con, args, Some(requester), l) {
+		let msg = match self.start_video(con, args, Some(requester), by, l) {
 			Ok(()) => tr!(l, en: "Preparing the video…", fr: "Préparation de la vidéo…"),
 			Err(msg) => msg,
 		};
@@ -253,6 +263,7 @@ impl Bot {
 		con: &mut Connection,
 		args: &str,
 		requester: Option<Notify>,
+		by: Who,
 		l: Lang,
 	) -> std::result::Result<(), &'static str> {
 		if !self.cfg.video.enabled {
@@ -278,17 +289,26 @@ impl Bot {
 			.map(|me| me.channel)
 			.ok_or(tr!(l, en: "No TeamSpeak channel.", fr: "Aucun salon TeamSpeak."))?;
 		self.video_failed = false;
-		self.video = Some(Live::new(source, self.cfg.resolved_tools(), channel, requester, self.cfg.video.clone()));
+		self.video = Some(Live::new(source, self.cfg.resolved_tools(), channel, requester, by, self.cfg.video.clone()));
 		Ok(())
 	}
 
+	pub(super) fn finish_video(&mut self) {
+		if let Some(v) = self.video.take() {
+			if let Some(entry) = v.audience.record(v.name) {
+				self.history.append(&[entry]);
+			}
+		}
+	}
+
 	pub(super) fn stop_live(&mut self, con: &mut Connection) -> bool {
-		let Some(v) = self.video.take() else { return false };
+		let Some(v) = &self.video else { return false };
 		if let Some(id) = &v.id {
 			if let Err(e) = wire::send(con, wire::stop(id)) {
 				tracing::warn!("Could not stop TS6 stream: {e}");
 			}
 		}
+		self.finish_video();
 		true
 	}
 
