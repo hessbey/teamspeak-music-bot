@@ -49,6 +49,8 @@ fn code(r: std::result::Result<(), WebError>) -> Option<&'static str> {
 #[test]
 fn channel_rule_for_every_alias() {
 	for list in [
+		CMD_LIVE,
+		CMD_LIVESTOP,
 		CMD_PLAY,
 		CMD_PLAYNEXT,
 		CMD_SKIP,
@@ -86,6 +88,8 @@ fn channel_rule_for_every_alias() {
 #[test]
 fn aliases_are_unique() {
 	let lists = [
+		CMD_LIVE,
+		CMD_LIVESTOP,
 		CMD_PLAY,
 		CMD_PLAYNEXT,
 		CMD_SKIP,
@@ -122,7 +126,7 @@ fn aliases_are_unique() {
 
 #[test]
 fn admin_and_heavy_lists() {
-	for c in ["stop", "arrêt", "vider", "vol", "summon"] {
+	for c in ["stop", "arrêt", "vider", "vol", "summon", "live", "livestop"] {
 		assert!(is_cmd(ADMIN_CMDS, c), "{}", c);
 	}
 	// Importing a playlist: open to everyone (updating it stays with its author and administrators).
@@ -133,6 +137,8 @@ fn admin_and_heavy_lists() {
 		assert!(is_cmd(HEAVY_CMDS, c), "{}", c);
 	}
 	assert!(!is_cmd(HEAVY_CMDS, "play"));
+	assert!(is_cmd(HEAVY_CMDS, "live"));
+	assert!(!is_cmd(HEAVY_CMDS, "livestop"));
 }
 
 #[test]
@@ -748,9 +754,48 @@ fn seek_refusals() {
 }
 
 #[test]
+fn video_settings_validate_before_saving_and_survive_reload() {
+	let dir = std::env::temp_dir().join(format!("video-test-{}", crate::auth::random_token()));
+	std::fs::create_dir_all(&dir).unwrap();
+	let path = dir.join("settings.json");
+	let base = Config::default();
+	let mut bot = Bot::new(base.clone(), Settings::default(), path.clone(), base.clone(), Identity::create(), None).unwrap();
+	let request = |max_viewers| WebRequest {
+		cmd: WebCmd::VideoSettings(crate::config::VideoConfig {
+			enabled: true,
+			sponsorblock: true,
+			skip_categories: vec![crate::config::SkipCategory::SelfPromo, crate::config::SkipCategory::Sponsor],
+			twitch_ad_filter: true,
+			height: 720,
+			max_viewers,
+			public_ip: true,
+			..Default::default()
+		}),
+		by: Requester::dashboard(),
+		lang: Lang::Fr,
+	};
+	bot.handle_web(request(12), None).unwrap();
+	assert!(bot.handle_web(request(33), None).is_err());
+	let cfg = Config::compose(&base, &crate::settings::load(&path)).unwrap();
+	assert!(cfg.video.public_ip && cfg.video.enabled);
+	assert!(cfg.video.sponsorblock && cfg.video.twitch_ad_filter);
+	assert_eq!(cfg.video.skip_categories, [crate::config::SkipCategory::SelfPromo, crate::config::SkipCategory::Sponsor]);
+	assert_eq!(cfg.video.height, 720);
+	assert_eq!(cfg.video.max_viewers, 12);
+	assert_eq!(bot.cfg.video, cfg.video);
+	let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn authorize_reads_current_admin_list() {
 	let by = member("u2");
 	let here = live(&[BOT_CHAN]);
+	for cmd in [WebCmd::VideoStart("link".into()), WebCmd::VideoStop] {
+		assert!(authorize(&cmd, &by, Some(&here), &admins(&["u1"]), Lang::Fr).is_err());
+		assert!(authorize(&cmd, &by, Some(&here), &admins(&["u2"]), Lang::Fr).is_ok());
+		assert!(authorize(&cmd, &by, None, &admins(&["u2"]), Lang::Fr).is_err());
+	}
+	assert!(authorize(&WebCmd::VideoSettings(Default::default()), &by, Some(&here), &admins(&[]), Lang::Fr).is_err());
 	// Empty list: everyone is an administrator.
 	assert_eq!(code(authorize(&WebCmd::Stop, &by, Some(&here), &admins(&[]), Lang::Fr)), None);
 	assert_eq!(code(authorize(&WebCmd::Stop, &by, Some(&here), &admins(&["u1"]), Lang::Fr)), Some("forbidden"));

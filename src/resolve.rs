@@ -210,7 +210,7 @@ fn is_youtube_video_in_list(url: &str) -> bool {
 	youtube && l.contains("list=") && !l.contains("/playlist")
 }
 
-fn base_args(tools: &ToolsConfig) -> Vec<String> {
+pub(crate) fn base_args(tools: &ToolsConfig) -> Vec<String> {
 	// No yt-dlp configuration file is read (neither ~/yt-dlp.conf nor the one in the current
 	// directory): only the options given here count. Otherwise a file written by yt-dlp itself
 	// (the cookies file) could be read back as configuration.

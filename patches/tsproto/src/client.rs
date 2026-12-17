@@ -74,6 +74,8 @@ pub enum Error {
 pub struct Client {
 	con: Connection,
 	pub private_key: EccKeyPrivP256,
+	pub stream_p2p: bool,
+	stream_events: std::collections::VecDeque<Vec<u8>>,
 }
 
 impl Client {
@@ -81,8 +83,16 @@ impl Client {
 		logger: Logger, address: SocketAddr, udp_socket: Box<dyn Socket + Send>,
 		private_key: EccKeyPrivP256,
 	) -> Self {
-		Self { con: Connection::new(true, logger, address, udp_socket), private_key }
+		Self {
+			con: Connection::new(true, logger, address, udp_socket),
+			private_key,
+			stream_p2p: false,
+			stream_events: Default::default(),
+		}
 	}
+
+	/// TS6 notifications are not in tsclientlib 0.2's generated message schema.
+	pub fn pop_stream_event(&mut self) -> Option<Vec<u8>> { self.stream_events.pop_front() }
 
 	async fn get_init(&mut self, init_steps: &[u8]) -> Result<InS2CInitBuf> {
 		self.filter_items(|con, i| {
@@ -562,6 +572,11 @@ impl Client {
 	fn handle_command(&mut self, command: InCommandBuf) -> Result<Option<InCommandBuf>> {
 		let (name, args) = CommandParser::new(command.data().packet().content());
 		if name == b"initserver" {
+			self.stream_p2p = CommandParser::new(command.data().packet().content()).1.any(|item| {
+				matches!(item, CommandItem::Argument(a)
+					if a.name() == b"virtualserver_capability_extensions"
+					&& a.value().get_raw().split(|b| *b == b',').any(|ext| ext == b"STREAM_P2P"))
+			});
 			// Handle an initserver
 			if let Some(params) = &mut self.params {
 				let mut c_id = None;
@@ -600,6 +615,14 @@ impl Client {
 			// Notify the resender that we are connected
 			let this = &mut **self;
 			this.resender.set_state(&this.logger, ResenderState::Connected);
+		} else if self.stream_p2p && matches!(name, b"notifystreamstarted" | b"notifystreamstopped"
+			| b"notifyjoinstreamrequest" | b"notifyrespondjoinstreamrequest"
+			| b"notifystreamsignaling" | b"notifystreamclientleft") {
+			let content = command.data().packet().content();
+			if content.len() <= 16384 && self.stream_events.len() < 128 {
+				self.stream_events.push_back(content.to_vec());
+			}
+			return Ok(None);
 		} else if name == b"notifyclientleftview" {
 			// Handle disconnect
 			if let Some(params) = &mut self.params {

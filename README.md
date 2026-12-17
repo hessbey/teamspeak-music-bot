@@ -27,6 +27,8 @@ configured from the dashboard. Its default nickname is WEJDENE; change it in the
 ## Features
 
 - **TeamSpeak 6 and TeamSpeak 3**: joins as a regular client, no server plugin needed.
+- **[Video in TeamSpeak 6](docs/video.md)** (experimental). Watch YouTube, Twitch, Kick or
+  TikTok together in the bot's screen share, up to 1080p at 60 fps.
 - **Sources**: YouTube, YouTube Music, Spotify, Apple Music, SoundCloud and anything
   [yt-dlp](https://github.com/yt-dlp/yt-dlp) can read; tracks, albums and playlists.
 - **Playback**: queue, gapless transitions, volume, shuffle, repeat, optional loudness normalisation.
@@ -123,6 +125,7 @@ channel.
 | Command | Effect |
 |---|---|
 | `!play <link or search>` | Plays, or adds to the queue |
+| `!live <link>` · `!livestop` | Starts or stops a [YouTube, Twitch, Kick or TikTok stream in TS6](docs/video.md) (experimental, opt-in) |
 | `!skip` | Skips to the next track |
 | `!dislike` | Removes the current track from the saved playlist it came from, and skips it |
 | `!pause` · `!resume` | Pauses · resumes |
@@ -134,6 +137,19 @@ channel.
 
 Every command, its French aliases (`!joue`, `!suivant`, `!aide`…) and the permission rules:
 [docs/commands.md](docs/commands.md).
+
+### Watching a video in TeamSpeak 6
+
+Video is off by default. Follow the [network setup](docs/video.md#enable-the-publisher)
+to publish UDP ports 50000–50031 with Docker and choose the address viewers can reach.
+In **Video**, select **Enable video**. If the administrator list is empty, anyone in
+the bot's channel can start or stop a stream.
+
+Paste a link and select **Start stream**, or type `!live <link>` in the channel. Open
+the bot's screen share in TeamSpeak to start playback. Music pauses and the queue is kept.
+Use `!livestop` to stop. **Statistics › Video** shows viewing time per member.
+The [optional filters](docs/video.md#optional-filters) for YouTube and Twitch are in
+**Video › Advanced settings**.
 
 ## Language
 
@@ -166,6 +182,7 @@ The detailed documentation is in [`docs/`](docs), also published as a
 [website](https://hessbey.github.io/teamspeak-music-bot/):
 
 - [Chat commands](docs/commands.md): every command and alias, and who may use them.
+- [Video in TeamSpeak 6](docs/video.md) covers setup, supported links, quality and filters.
 - [Dashboard](docs/dashboard.md): logging in, permissions, playlists, statistics, listening time, Christmas theme.
 - [Blind test](docs/blind-test.md): starting a game, answers, scoring and the hall of fame.
 - [Configuration](docs/configuration.md): data folder, administrators, TeamSpeak permissions, language, environment variables, configuration file.

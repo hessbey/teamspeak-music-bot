@@ -22,6 +22,8 @@ lyrics and a built-in blind test. Free and open source (MIT), in English and Fre
 - **Karaoke lyrics**: the line being sung follows the music; click a line to jump to it.
 - **Playlist library**: import YouTube, Spotify, Apple Music and SoundCloud playlists and replay
   them in one click, from the dashboard or with `!playlist`.
+- **[Video in TeamSpeak 6](video.md)** (experimental). Watch YouTube, Twitch, Kick or TikTok
+  together in the bot's screen share.
 - **Listening statistics**: top tracks, activity by day and hour, member leaderboard.
 - **Blind test**: music quiz games on library playlists, answers typed on the website, all-time
   hall of fame.
@@ -58,6 +60,7 @@ step, including ARM machines and choosing the administrators.
 ## Documentation
 
 - [Chat commands](commands.md): every command and alias, and who may use them.
+- [Video in TeamSpeak 6](video.md) covers setup, supported links, quality and filters.
 - [Dashboard](dashboard.md): logging in, permissions, playlists, statistics, listening time,
   Christmas theme.
 - [Blind test](blind-test.md): starting a game, answers, scoring and the hall of fame.

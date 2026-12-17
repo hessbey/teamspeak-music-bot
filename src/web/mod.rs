@@ -209,6 +209,8 @@ fn router(state: St) -> Router {
 		.route("/api/state", get(state_handler))
 		.route("/api/action", post(action))
 		.route("/api/lyrics", get(lyrics_handler))
+		.route("/api/video", get(video_get).post(video_post))
+		.route("/api/video/control", post(video_control))
 		.route("/api/config", get(config_get).post(config_post))
 		.route("/api/password", post(password_post))
 		.route("/api/playlists", get(playlists_list))

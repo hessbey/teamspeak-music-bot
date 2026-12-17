@@ -36,6 +36,9 @@ keep working: the older block types are handled as before.
 Modified files:
 
 - `tsproto/src/license.rs`: the two changes above;
+- `tsproto/src/client.rs` records the server's `STREAM_P2P` capability and queues the six
+  TS6 screen sharing notifications used by the bot before the older message parser drops them.
+  The queue is bounded and belongs to one connection.
 - `tsproto/src/lib.rs`: `#![allow(warnings)]` added on the first line, to silence warnings from
   the older upstream code with current compilers.
 

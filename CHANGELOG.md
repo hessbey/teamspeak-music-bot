@@ -7,8 +7,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-17
+
 ### Added
 
+- **Video in TeamSpeak 6** (experimental). Share a YouTube, Twitch, Kick or TikTok link
+  from the new **Video** page or with `!live <link>`. Open the bot's screen share in the
+  channel to start watching. Music pauses for the stream and the queue is kept. Use
+  `!livestop` to end the share. Video is off by default. With Docker, publish UDP ports
+  50000–50031 and choose an address the viewers can reach. See the [video guide](docs/video.md).
+- Automatic video quality up to 1080p at 60 fps. Viewers using the same codec share
+  an encoder. The bot adjusts the bitrate when packets are lost and can use Intel
+  graphics on Linux.
+- **Statistics › Video** shows how many streams each member started and watched,
+  time spent streaming and watching, and totals by platform. History omits video titles and links.
+- Two optional filters in **Video › Advanced settings**. SponsorBlock skips selected
+  parts of recorded YouTube videos for everyone and counts the time skipped. During
+  Twitch ad breaks, the experimental filter looks for matching footage from the same
+  channel. Ads can still play when no match is available.
 - The bot name and version in the dashboard footer now open the GitHub project in a new tab.
 
 ## [1.12.1] - 2026-12-13
@@ -207,7 +223,8 @@ First public release.
 - Docker image and Docker Compose file, systemd unit for installations without Docker, and an
   end-to-end test scenario against a TeamSpeak 6 server.
 
-[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.12.1...HEAD
+[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.10.0...v1.11.0

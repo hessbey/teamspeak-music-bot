@@ -150,8 +150,45 @@ export interface IdleConfig {
 
 export type LoopMode = 'off' | 'track' | 'queue';
 
+export type SkipCategory = 'sponsor' | 'selfpromo' | 'intro' | 'outro' | 'interaction';
+
+export interface VideoConfig {
+  sponsorblock: boolean;
+  skip_categories: SkipCategory[];
+  twitch_ad_filter: boolean;
+  enabled: boolean;
+  advertised_ip: string | null;
+  public_ip: boolean;
+  height: number;
+  fps: number;
+  bitrate_kbps: number;
+  adaptive: boolean;
+  codec: 'auto' | 'vp8' | 'h264';
+  hardware: boolean;
+  max_viewers: number;
+  idle_seconds: number;
+}
+
 /** Bot state, refreshed every second (GET /api/state). */
 export interface Snapshot {
+  video_enabled: boolean;
+  video_failed: boolean;
+  video: {
+    filters: {
+      sponsor: 'ready' | 'empty' | 'unavailable' | null;
+      twitch: 'watching' | 'backup' | 'fallback' | null;
+      skipped_ms: number;
+      skipped_segments: number;
+    };
+    platform: string;
+    phase: 'preparing' | 'waiting' | 'live';
+    viewers: number;
+    limit: number;
+    height: number;
+    fps: number;
+    source_fps: number | null;
+    encoders: [string, number][];
+  } | null;
   version: string;
   connected: boolean;
   server_name: string;
@@ -386,7 +423,29 @@ export interface UserStats {
   last_seen: number;
 }
 
+export interface VideoMember {
+  id: string;
+  name: string;
+  watched: number;
+  watched_secs: number;
+  started: number;
+  started_secs: number;
+  platform_secs: Record<string, number>;
+}
+
 export interface StatsView {
+  video: {
+    skipped_ms: number;
+    skipped_segments: number;
+    all_streams: number;
+    streams: number;
+    stream_secs: number;
+    watched_secs: number;
+    viewers: number;
+    platforms: Record<string, number>;
+    users: VideoMember[];
+    users_truncated: boolean;
+  };
   now: number;
   days: number;
   first_play: number | null;

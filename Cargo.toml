@@ -1,6 +1,6 @@
 [package]
 name = "teamspeak-music-bot"
-version = "1.12.1"
+version = "1.13.0"
 edition = "2021"
 rust-version = "1.95"
 authors = ["hessbey"]
@@ -15,8 +15,11 @@ categories = ["multimedia::audio"]
 publish = false
 
 [dependencies]
-tsclientlib = { version = "0.2", features = ["audio"] }
+tsclientlib = { version = "0.2", features = ["audio", "unstable"] }
 tsproto-packets = "0.1"
+async-trait = "0.1"
+socket2 = "0.6"
+webrtc = "0.14"
 audiopus = "0.2"
 tokio = { version = "1", features = ["full"] }
 futures = "0.3"
@@ -32,6 +35,7 @@ base64 = "0.23"
 slog = { version = "2", features = ["max_level_trace", "release_max_level_debug"] }
 tracing = "0.1"
 axum = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 argon2 = "0.6"
 ipnet = { version = "2", features = ["serde"] }
 parking_lot = "0.13"

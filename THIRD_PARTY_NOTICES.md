@@ -30,6 +30,10 @@ The bot is built from Rust crates listed in [`Cargo.toml`](Cargo.toml) and
 [audiopus](https://github.com/lakelezz/audiopus), which binds to the
 [Opus](https://opus-codec.org) codec (BSD-3-Clause).
 
+The optional TS6 video publisher uses [webrtc-rs](https://github.com/webrtc-rs/webrtc)
+(MIT or Apache-2.0). Its signalling is based on the protocol observations documented by
+[HoneyBBQ](https://github.com/HoneyBBQ/teamspeak-go/blob/main/docs/streams.md).
+
 The dashboard is built from npm packages listed in
 [`dashboard/package.json`](dashboard/package.json) and
 [`dashboard/package-lock.json`](dashboard/package-lock.json), among them

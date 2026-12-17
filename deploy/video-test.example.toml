@@ -1,0 +1,22 @@
+# Pour un test isolé, enregistrer sous deploy/video-test/config.toml.
+# Le dossier de test contient une nouvelle identité, indépendante du bot musical.
+[server]
+address = ""
+nickname = "WEJDENE-Test"
+channel = ""
+password = ''
+channel_password = ''
+
+[bot]
+language = "fr"
+command_prefix = "?"
+# Remplace la valeur ci-dessous par ton UID TeamSpeak. Tape ?uid pour le connaître.
+admins = ["REMPLACER_PAR_MON_UID"]
+
+[video]
+enabled = true
+# Remplace cette adresse par l'IPv4 de la machine du bot accessible aux spectateurs.
+advertised_ip = "192.168.1.20"
+
+[dashboard]
+enabled = false

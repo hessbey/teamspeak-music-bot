@@ -62,6 +62,7 @@ function ts(role: 'admin' | 'member', over: Partial<Me> = {}): Me {
 function snap(me: Me, blindtest: BlindBrief | null = null, connected = true): Snapshot {
   return {
     version: '1.8.0',
+    video: null, video_enabled: false, video_failed: false,
     connected,
     server_name: 'Royaume',
     bot_name: 'WEJDENE',

@@ -35,6 +35,7 @@ import {
   type MetricKey,
 } from './members';
 import { messages } from './members.messages';
+import { messages as statsMessages } from './messages';
 import ms from './Members.module.css';
 import { sourceDef } from './sources';
 import styles from './Stats.module.css';
@@ -112,6 +113,8 @@ interface FicheProps {
 function Fiche({ user, view, rank, count, metric, honors, hasListening, id, headingRef, onEscape, admin, namesake }: FicheProps) {
   const { lang } = useLang();
   const t = useT(messages);
+  const tv = useT(statsMessages).video;
+  const video = view.video.users.find((v) => v.id === user.id);
   const won = honorsOf(honors, user.id);
   const fav = user.favorite;
   const favHref = fav ? safeHref(fav.link) : undefined;
@@ -192,6 +195,18 @@ function Fiche({ user, view, rank, count, metric, honors, hasListening, id, head
           </dd>
         </div>
       </dl>
+      {video && (
+        <dl className={ms.facts}>
+          <div className={ms.fact}>
+            <dt>{tv.watched_secs}</dt>
+            <dd>{listen(video.watched_secs)}<span className={ms.factSub}>{tv.watched} · {video.watched}</span></dd>
+          </div>
+          <div className={ms.fact}>
+            <dt>{tv.started_secs}</dt>
+            <dd>{listen(video.started_secs)}<span className={ms.factSub}>{tv.started} · {video.started}</span></dd>
+          </div>
+        </dl>
+      )}
       <dl className={ms.details}>
         <div className={ms.detail}>
           <dt>

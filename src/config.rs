@@ -11,6 +11,7 @@ pub struct Config {
 	pub server: ServerConfig,
 	pub bot: BotConfig,
 	pub audio: AudioConfig,
+	pub video: VideoConfig,
 	pub tools: ToolsConfig,
 	pub spotify: SpotifyConfig,
 	pub idle: IdleConfig,
@@ -22,6 +23,81 @@ pub struct Config {
 	/// Directory of the configuration file (relative paths are resolved from here).
 	#[serde(skip)]
 	pub dir: PathBuf,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoCodec {
+	#[default]
+	Auto,
+	Vp8,
+	H264,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SkipCategory {
+	Sponsor,
+	SelfPromo,
+	Intro,
+	Outro,
+	Interaction,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct VideoConfig {
+	pub enabled: bool,
+	pub sponsorblock: bool,
+	pub skip_categories: Vec<SkipCategory>,
+	pub twitch_ad_filter: bool,
+	pub advertised_ip: Option<std::net::Ipv4Addr>,
+	pub public_ip: bool,
+	pub height: u16,
+	pub fps: u16,
+	pub bitrate_kbps: u32,
+	pub adaptive: bool,
+	pub codec: VideoCodec,
+	pub hardware: bool,
+	pub max_viewers: usize,
+	pub idle_seconds: u64,
+}
+
+impl Default for VideoConfig {
+	fn default() -> Self {
+		Self {
+			enabled: false,
+			sponsorblock: false,
+			skip_categories: vec![SkipCategory::Sponsor],
+			twitch_ad_filter: false,
+			advertised_ip: None,
+			public_ip: false,
+			height: 1080,
+			fps: 0,
+			bitrate_kbps: 0,
+			adaptive: true,
+			codec: VideoCodec::Auto,
+			hardware: true,
+			max_viewers: 8,
+			idle_seconds: 90,
+		}
+	}
+}
+
+impl VideoConfig {
+	pub fn valid(&self) -> bool {
+		matches!(self.height, 480 | 720 | 1080)
+			&& (!self.sponsorblock || !self.skip_categories.is_empty())
+			&& self.skip_categories.len() <= 5
+			&& self.skip_categories.iter().enumerate().all(|(i, c)| !self.skip_categories[..i].contains(c))
+			&& matches!(self.fps, 0 | 24 | 25 | 30 | 50 | 60)
+			&& (self.bitrate_kbps == 0 || (500..=12000).contains(&self.bitrate_kbps))
+			&& (1..=32).contains(&self.max_viewers)
+			&& (15..=900).contains(&self.idle_seconds)
+			&& self.advertised_ip.is_none_or(|ip| {
+				!self.public_ip && !ip.is_unspecified() && !ip.is_broadcast() && !ip.is_multicast() && !ip.is_loopback()
+			})
+	}
 }
 
 /// Automatic behaviour when nobody is listening or when the bot is not playing anything.
@@ -257,6 +333,7 @@ pub struct SpotifyConfig {
 /// (see [`error_text`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
+	Video,
 	Nickname,
 	AddressSpace,
 	Prefix,
@@ -268,6 +345,7 @@ pub enum ConfigError {
 impl ConfigError {
 	pub fn message(&self, l: Lang) -> String {
 		match self {
+			ConfigError::Video => tr!(l, en: "Invalid video settings.", fr: "Réglages vidéo invalides.").into(),
 			ConfigError::Nickname => tr!(l,
 				en: "The bot's nickname must be 3 to 30 characters long (TeamSpeak limit)",
 				fr: "Le pseudo du bot doit faire entre 3 et 30 caractères (limite TeamSpeak)",
@@ -388,6 +466,9 @@ impl Config {
 			cfg.dashboard.session_hours = d.session_hours;
 			cfg.dashboard.trusted_proxies = d.trusted_proxies.clone();
 		}
+		if let Some(v) = &layer.video {
+			cfg.video = v.clone();
+		}
 		if let Some(u) = &layer.ui {
 			cfg.ui = u.clone();
 		}
@@ -450,6 +531,9 @@ impl Config {
 
 	/// Checks and normalizes the values. A refusal is a [`ConfigError`] (see [`error_text`]).
 	pub fn validate(&mut self) -> Result<()> {
+		if !self.video.valid() {
+			return Err(ConfigError::Video.into());
+		}
 		let nick = self.server.nickname.trim().chars().count();
 		if !(3..=30).contains(&nick) {
 			return Err(ConfigError::Nickname.into());

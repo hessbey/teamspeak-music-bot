@@ -706,6 +706,9 @@ impl Player {
 		let (heard, heard_uid) = heard_by_name(heard_frames);
 		let skipped_by = skipped_by.filter(|_| end == "passe");
 		self.finished.push(crate::stats::Entry {
+			skipped_ms: 0,
+			skipped_segments: 0,
+			video: None,
 			t: self.current_started,
 			title: t.info.title.clone(),
 			link: t.info.link.clone(),
@@ -907,7 +910,7 @@ impl Player {
 	}
 
 	/// Empty packet = end of transmission for TeamSpeak clients.
-	fn end_transmission(&mut self) -> Option<OutPacket> {
+	pub(crate) fn end_transmission(&mut self) -> Option<OutPacket> {
 		if self.sending {
 			self.sending = false;
 			Some(OutAudio::new(&AudioData::C2S { id: 0, codec: CodecType::OpusMusic, data: &[] }))

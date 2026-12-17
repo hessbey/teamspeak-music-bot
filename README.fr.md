@@ -29,6 +29,8 @@ change dans les réglages.
 ## Fonctionnalités
 
 - **TeamSpeak 6 et TeamSpeak 3** : il se connecte comme un client normal, sans plugin sur le serveur.
+- **[Vidéo dans TeamSpeak 6](docs/video.md)** (expérimental). Regarde YouTube, Twitch, Kick
+  ou TikTok avec ton salon sur le partage d'écran du bot, jusqu'en 1080p à 60 images/s.
 - **Sources** : YouTube, YouTube Music, Spotify, Apple Music, SoundCloud et tout ce que lit
   [yt-dlp](https://github.com/yt-dlp/yt-dlp) ; titres, albums et playlists.
 - **Lecture** : file d'attente, enchaînement sans blanc, volume, mélange, répétition, égalisation du volume en option.
@@ -128,6 +130,7 @@ le canal du bot.
 | Commande | Effet |
 |---|---|
 | `!play <lien ou recherche>` | Joue, ou ajoute à la file |
+| `!live <lien>` · `!livestop` | Lance ou arrête une [vidéo YouTube, Twitch, Kick ou TikTok dans TS6](docs/video.md) (expérimental, à activer) |
 | `!skip` | Passe au titre suivant |
 | `!dislike` · `!jaimepas` | Retire le titre en cours de la playlist enregistrée d'où il vient, et le passe |
 | `!pause` · `!resume` | Met en pause · reprend |
@@ -139,6 +142,20 @@ le canal du bot.
 
 Toutes les commandes, leurs alias français (`!joue`, `!suivant`, `!aide`…) et les règles d'accès :
 [docs/commands.md](docs/commands.md) (en anglais).
+
+### Regarder une vidéo dans TeamSpeak 6
+
+La vidéo est désactivée par défaut. Suis le [guide réseau](docs/video.md#enable-the-publisher)
+pour publier les ports UDP 50000 à 50031 avec Docker et choisir une adresse accessible aux
+spectateurs. Dans **Vidéo**, clique sur **Activer la vidéo**. Si la liste des administrateurs
+est vide, tout le salon peut lancer ou arrêter un live.
+
+Colle un lien et clique sur **Lancer le live**, ou tape `!live <lien>` dans le salon.
+Ouvre le partage d'écran du bot dans TeamSpeak pour démarrer la lecture. La musique
+se met en pause et la file est conservée. Tape `!livestop` pour arrêter le live.
+**Statistiques › Vidéo** affiche le temps de visionnage par membre. Les
+[filtres facultatifs](docs/video.md#optional-filters) pour YouTube et Twitch se trouvent
+dans **Vidéo › Réglages avancés**.
 
 ## Langue
 
@@ -174,6 +191,7 @@ La documentation détaillée est en anglais, dans [`docs/`](docs), et aussi en l
 [site du projet](https://hessbey.github.io/teamspeak-music-bot/) :
 
 - [Chat commands](docs/commands.md) : toutes les commandes et leurs alias, et qui peut les utiliser.
+- [Video in TeamSpeak 6](docs/video.md) explique la configuration, les liens acceptés, la qualité et les filtres.
 - [Dashboard](docs/dashboard.md) : connexion, droits, playlists, statistiques, temps d'écoute, thème de Noël.
 - [Blind test](docs/blind-test.md) : lancer une partie, réponses, points et tableau d'honneur.
 - [Configuration](docs/configuration.md) : dossier de données, administrateurs, permissions TeamSpeak, langue, variables d'environnement, fichier de configuration.

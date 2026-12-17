@@ -1,0 +1,10 @@
+name: wejdene-video-test
+services:
+  video-test:
+    build:
+      context: .
+      network: host
+    ports:
+      - "50000-50031:50000-50031/udp"
+    volumes:
+      - ./deploy/video-test:/data

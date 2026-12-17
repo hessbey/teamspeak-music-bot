@@ -118,7 +118,7 @@
 .refreshing { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--muted); font-size: var(--fs-small); }
 
 /* While reloading, the charts keep their previous rendering. */
-.body { display: grid; gap: var(--s-6); }
+.body { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
 .stale { opacity: 0.6; }
 
 /* Read error: red poster. */
@@ -199,6 +199,12 @@ html[data-motion="reduced"] .dots { animation: none; }
 .emptyText { max-width: 34rem; margin: 0 0 var(--s-3); color: var(--muted); }
 
 /* ---------- Key figure tiles ---------- */
+.videoTiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-5); }
+.videoTiles .tileValue { font-size: clamp(28px, 3vw, 42px); white-space: normal; line-height: 1.1; }
+.sortVideo { background: none; border: 0; color: inherit; padding: 0; cursor: pointer; font: inherit; text-align: inherit; }
+.sortVideo:hover, [aria-sort] .sortVideo { color: var(--accent-ink); text-decoration: underline; }
+@media (max-width: 940px) { .videoTiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); } }
+@media (max-width: 420px) { .videoTiles .tile { padding: 12px; } }
 .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s-5); }
 .tile { display: flex; flex-direction: column; gap: var(--s-1); padding: 16px 20px 20px; }
 .tileTop { display: flex; align-items: center; gap: var(--s-2); color: var(--accent-ink); }

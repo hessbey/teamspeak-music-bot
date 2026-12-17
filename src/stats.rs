@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::i18n::Lang;
 pub use crate::people::{Directory, PersonKey};
+mod video;
+pub use video::{VideoStats, Viewer};
 
 /// Name recorded for what is started from the dashboard (excluded from the people rankings).
 pub const DASHBOARD_REQUESTER: &str = "Tableau de bord";
@@ -24,6 +26,13 @@ const MAX_MEMBERS: usize = 5000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Entry {
+	#[serde(default, skip_serializing_if = "zero")]
+	pub skipped_ms: u64,
+	#[serde(default, skip_serializing_if = "zero")]
+	pub skipped_segments: u64,
+	/// Present only for video. Distinct viewers can share a nickname.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub video: Option<Vec<Viewer>>,
 	/// Start of the play (Unix seconds).
 	pub t: u64,
 	pub title: String,
@@ -60,10 +69,17 @@ pub struct Entry {
 	pub skipped_uid: Option<String>,
 }
 
+fn zero(value: &u64) -> bool {
+	*value == 0
+}
+
 impl Entry {
 	/// Listeners: name, identity if known, seconds heard.
 	fn listeners(&self) -> impl Iterator<Item = (&str, Option<&str>, u64)> {
-		self.heard.iter().map(|(n, s)| (n.as_str(), self.heard_uid.get(n).map(String::as_str), *s))
+		self.heard
+			.iter()
+			.map(|(n, s)| (n.as_str(), self.heard_uid.get(n).map(String::as_str), *s))
+			.chain(self.video.iter().flatten().map(|v| (v.name.as_str(), Some(v.uid.as_str()), v.secs)))
 	}
 
 	fn skipper(&self) -> Option<(&str, Option<&str>)> {
@@ -198,6 +214,7 @@ pub struct UserStats {
 
 #[derive(Debug, Serialize)]
 pub struct StatsView {
+	pub video: VideoStats,
 	pub now: u64,
 	pub days: u64,
 	pub first_play: Option<u64>,
@@ -921,6 +938,15 @@ impl UserAcc<'_> {
 fn users(played: &[&&Entry], r: &Resolver) -> Vec<UserStats> {
 	let mut acc: HashMap<usize, UserAcc> = HashMap::new();
 	for e in played {
+		// Include video-only members in merge tools without crediting them with songs.
+		if e.video.is_some() {
+			for (name, uid) in e.recorded() {
+				if let Some(p) = r.of(name, uid) {
+					acc.entry(p).or_default().seen(e.t);
+				}
+			}
+			continue;
+		}
 		if let Some(p) = r.of(&e.by, e.by_uid.as_deref()) {
 			let u = acc.entry(p).or_default();
 			u.requested += 1;
@@ -994,8 +1020,8 @@ pub fn compute(entries: &[Entry], dir: &Directory, now: u64, days: u64) -> Stats
 pub fn compute_with(entries: &[Entry], dir: &Directory, now: u64, days: u64, suggestions: bool) -> StatsView {
 	let r = Resolver::new(entries, dir);
 	let since = now.saturating_sub(days * 86_400);
-	let all: Vec<&Entry> = entries.iter().collect();
-	let period: Vec<&Entry> = entries.iter().filter(|e| e.t >= since).collect();
+	let all: Vec<&Entry> = entries.iter().filter(|e| e.video.is_none()).collect();
+	let period: Vec<&Entry> = all.iter().copied().filter(|e| e.t >= since).collect();
 	let played: Vec<&&Entry> = period.iter().filter(|e| e.end != "echec").collect();
 
 	let mut by_track: HashMap<String, TopTrack> = HashMap::new();
@@ -1030,7 +1056,7 @@ pub fn compute_with(entries: &[Entry], dir: &Directory, now: u64, days: u64, sug
 	top_requesters.truncate(15);
 
 	// The names recorded at the time: this is a log.
-	let mut recent: Vec<Recent> = entries
+	let mut recent: Vec<Recent> = all
 		.iter()
 		.rev()
 		.take(25)
@@ -1053,7 +1079,8 @@ pub fn compute_with(entries: &[Entry], dir: &Directory, now: u64, days: u64, sug
 	StatsView {
 		now,
 		days,
-		first_play: entries.iter().map(|e| e.t).min(),
+		video: video::compute(entries, &r, since),
+		first_play: all.iter().map(|e| e.t).min(),
 		all_time: totals(&all, &r),
 		period: totals(&period, &r),
 		top_tracks,
@@ -1143,6 +1170,9 @@ mod tests {
 
 	fn e(t: u64, title: &str, by: &str, secs: u64, end: &str) -> Entry {
 		Entry {
+			skipped_ms: 0,
+			skipped_segments: 0,
+			video: None,
 			t,
 			title: title.into(),
 			link: None,

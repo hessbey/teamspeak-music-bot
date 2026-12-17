@@ -3,6 +3,7 @@
 
 # Bot data and local configuration (may contain passwords and identities)
 /data
+/deploy/video-test/
 config.toml
 settings.json
 identity.json

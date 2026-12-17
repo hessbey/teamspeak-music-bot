@@ -104,17 +104,17 @@
 .meText { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .meName { min-width: 0; max-width: 160px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* Header on a single line but cramped (five tabs): the server name moves into the lantern's
+/* Header on a single line but cramped (six tabs): the server name moves into the lantern's
    tooltip, then the badge shrinks to its icon, then the tabs tighten and the bot name gives way
    to its shield (the link keeps its accessible name). */
 @media (max-width: 1500px) and (min-width: 900.02px) {
   .statusText { display: none; }
   .meName { max-width: 120px; }
 }
-@media (max-width: 1320px) and (min-width: 900.02px) {
+@media (max-width: 1490px) and (min-width: 900.02px) {
   .meText { display: none; }
 }
-@media (max-width: 1160px) and (min-width: 900.02px) {
+@media (max-width: 1280px) and (min-width: 900.02px) {
   .nav { gap: var(--s-1); }
   .navLink { padding-left: 8px; padding-right: 8px; }
   .brandName { display: none; }
@@ -150,7 +150,10 @@
   .navLink { flex: 1; justify-content: center; padding: 6px 4px 8px; }
   .statusText { display: none; }
 }
-@media (max-width: 560px) {
+@media (max-width: 1050px) and (min-width: 900.02px) {
+  .navLink > :global(.px-icon) { display: none; }
+}
+@media (max-width: 650px) {
   .navLink { flex-direction: column; gap: var(--s-1); font-size: 16px; }
   .tools { gap: var(--s-2); }
   /* "Sortir" button reduced to its icon: the label is still read by screen readers. */
@@ -160,8 +163,15 @@
 }
 /* Phone: short labels ("Stats") so that the five tabs fit across the width. The full label is
    still read by screen readers. */
+@media (max-width: 470px) {
+  .brandName { display: none; }
+  .header { gap: 6px; padding-inline: 10px; }
+  .tools { gap: 4px; }
+  .tools :global(.lang-switch__option) { min-width: 32px; padding-inline: 4px; }
+}
 @media (max-width: 440px) {
-  .nav { gap: 0; }
+  .nav { gap: 0; display: grid; grid-template-columns: repeat(3, 1fr); }
+  .navLink { flex-direction: row; font-size: 16px; }
   .navLink { padding-left: 2px; padding-right: 2px; }
   .navFull { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .navShort { display: inline; }
