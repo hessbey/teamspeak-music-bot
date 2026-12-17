@@ -60,7 +60,7 @@ async fn two_viewers_receive_audio_and_video() -> Result<()> {
 			"-i",
 			"sine=frequency=440:duration=2",
 		]);
-		media::stream(ffmpeg, true, packets).await?;
+		media::stream(ffmpeg, media::Input::Split, packets).await?;
 		let mut got = Vec::new();
 		for _ in 0..4 {
 			got.push(rx.recv().await.unwrap());
@@ -74,6 +74,33 @@ async fn two_viewers_receive_audio_and_video() -> Result<()> {
 		Ok(())
 	})
 	.await?
+}
+
+#[tokio::test]
+#[ignore = "requires FFmpeg with libvpx and libopus"]
+async fn twitch_timestamp_jump_does_not_freeze_media() -> Result<()> {
+	let (tx, mut rx) = broadcast::channel(512);
+	let mut ffmpeg = tokio::process::Command::new("ffmpeg");
+	ffmpeg.args([
+		"-f",
+		"lavfi",
+		"-i",
+		"testsrc=size=320x180:rate=30:duration=3,setpts='PTS+gte(T,1)*4600/TB'[out0];sine=duration=3,asetpts='PTS+gte(T,1)*4600/TB'[out1]",
+	]);
+	let start = Instant::now();
+	let mut stream = std::pin::pin!(media::stream(ffmpeg, media::Input::TwitchLive, tx));
+	let mut last = [Duration::ZERO; 2];
+	time::timeout(Duration::from_secs(10), async {
+		loop {
+			tokio::select! {
+				result = &mut stream => break result,
+				Ok(frame) = rx.recv() => last[frame.audio as usize] = start.elapsed(),
+			}
+		}
+	})
+	.await??;
+	assert!(last.iter().all(|t| *t > Duration::from_secs(2)), "{last:?}");
+	Ok(())
 }
 
 // Run against an isolated test server with one bot, default channel, prefix and open admin list.

@@ -12,6 +12,7 @@ use crate::config::ToolsConfig;
 pub(super) struct Source {
 	pub name: &'static str,
 	url: String,
+	twitch_live: bool,
 }
 
 pub(super) fn source(input: &str) -> Option<Source> {
@@ -40,16 +41,31 @@ pub(super) fn source(input: &str) -> Option<Source> {
 				.strip_prefix("videos/")
 				.is_some_and(|v| !v.is_empty() && v.len() <= 20 && v.bytes().all(|b| b.is_ascii_digit()));
 			let channel = path.len() <= 25 && valid(path) && !path.contains('-');
-			return (video || channel).then(|| Source { name: "Twitch", url: format!("https://www.twitch.tv/{path}") });
+			return (video || channel).then(|| Source {
+				name: "Twitch",
+				url: format!("https://www.twitch.tv/{path}"),
+				twitch_live: channel,
+			});
 		}
 		_ => return None,
 	};
-	(id.len() == 11 && valid(&id)).then(|| Source { name: "YouTube", url: format!("https://www.youtube.com/watch?v={id}") })
+	(id.len() == 11 && valid(&id)).then(|| Source {
+		name: "YouTube",
+		url: format!("https://www.youtube.com/watch?v={id}"),
+		twitch_live: false,
+	})
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Input {
+	Muxed,
+	Split,
+	TwitchLive,
 }
 
 // A single muxed HLS/HTTP input for broadcasts, or separate video and audio for YouTube VOD.
 // Do not log the resolved URLs: these can contain signed access tokens.
-pub(super) async fn resolve(tools: &ToolsConfig, source: Source) -> Result<Vec<String>> {
+pub(super) async fn resolve(tools: &ToolsConfig, source: Source) -> Result<(Command, Input)> {
 	let format = "b[height<=720]/bv[height<=720][protocol=https]+ba[protocol=https]/b/bv[protocol=https]+ba[protocol=https]";
 	let out = timeout(
 		Duration::from_secs(40),
@@ -68,62 +84,85 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source) -> Result<Vec<S
 		(1..=2).contains(&urls.len()) && urls.iter().all(|u| Url::parse(u).is_ok_and(|u| u.scheme() == "https")),
 		"unexpected media inputs"
 	);
-	Ok(urls)
+	let input = if urls.len() == 2 {
+		Input::Split
+	} else if source.twitch_live {
+		Input::TwitchLive
+	} else {
+		Input::Muxed
+	};
+	Ok((command(tools, &urls, input), input))
 }
 
-pub(super) fn input(tools: &ToolsConfig, urls: &[String]) -> Command {
+fn command(tools: &ToolsConfig, urls: &[String], input: Input) -> Command {
 	let mut cmd = Command::new(&tools.ffmpeg);
 	cmd.args(["-nostdin", "-loglevel", "error"]);
 	for url in urls {
 		if !tools.proxy.is_empty() && tools.proxy.starts_with("http://") {
 			cmd.args(["-http_proxy", &tools.proxy]);
 		}
-		cmd.args(["-re", "-rw_timeout", "15000000", "-protocol_whitelist", "https,tls,tcp,crypto,http", "-i", url]);
+		if input == Input::TwitchLive {
+			cmd.args(["-reinit_filter", "0"]);
+		} else {
+			cmd.arg("-re");
+		}
+		cmd.args(["-rw_timeout", "15000000", "-protocol_whitelist", "https,tls,tcp,crypto,http", "-i", url]);
 	}
 	cmd
 }
 
-pub(super) async fn stream(mut cmd: Command, split: bool, packets: broadcast::Sender<Frame>) -> Result<()> {
+pub(super) async fn stream(mut cmd: Command, input: Input, packets: broadcast::Sender<Frame>) -> Result<()> {
 	let video = UdpSocket::bind("127.0.0.1:0").await?;
 	let audio = UdpSocket::bind("127.0.0.1:0").await?;
 	let endpoint = |s: &UdpSocket| -> std::io::Result<String> { Ok(format!("rtp://{}?pkt_size=1150", s.local_addr()?)) };
+	// Twitch HLS transitions can jump by hours, or switch from 30 to 60 fps. Pace
+	// after decoding, keeping ordinary frame intervals and replacing only jumps.
+	let timing = if input == Input::TwitchLive {
+		"setpts='if(isnan(PREV_INPTS),0,PREV_OUTPTS+if(between(PTS-PREV_INPTS,1,0.2/TB),PTS-PREV_INPTS,1/30/TB))',realtime,"
+	} else {
+		""
+	};
+	let filter = format!("{timing}fps=30,scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1");
 	// One encode for the whole channel. Periodic keyframes let a viewer join mid-stream.
+	cmd.args([
+		"-map",
+		"0:v:0",
+		"-an",
+		"-vf",
+		&filter,
+		"-pix_fmt",
+		"yuv420p",
+		"-c:v",
+		"libvpx",
+		"-deadline",
+		"realtime",
+		"-cpu-used",
+		"6",
+		"-threads",
+		"4",
+		"-lag-in-frames",
+		"0",
+		"-g",
+		"30",
+		"-b:v",
+		"2200k",
+		"-maxrate",
+		"2500k",
+		"-bufsize",
+		"2500k",
+		"-f",
+		"rtp",
+		"-payload_type",
+		"96",
+		&endpoint(&video)?,
+	]);
+	if input == Input::TwitchLive {
+		cmd.args(["-af", "asetpts=N/SR/TB,arealtime"]);
+	}
 	let mut child = cmd
 		.args([
 			"-map",
-			"0:v:0",
-			"-an",
-			"-vf",
-			"fps=30,scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
-			"-pix_fmt",
-			"yuv420p",
-			"-c:v",
-			"libvpx",
-			"-deadline",
-			"realtime",
-			"-cpu-used",
-			"6",
-			"-threads",
-			"4",
-			"-lag-in-frames",
-			"0",
-			"-g",
-			"30",
-			"-b:v",
-			"2200k",
-			"-maxrate",
-			"2500k",
-			"-bufsize",
-			"2500k",
-			"-f",
-			"rtp",
-			"-payload_type",
-			"96",
-			&endpoint(&video)?,
-		])
-		.args([
-			"-map",
-			if split { "1:a:0" } else { "0:a:0" },
+			if input == Input::Split { "1:a:0" } else { "0:a:0" },
 			"-vn",
 			"-c:a",
 			"libopus",
@@ -163,7 +202,7 @@ pub(super) async fn stream(mut cmd: Command, split: bool, packets: broadcast::Se
 			continue;
 		}
 		last[index] = tokio::time::Instant::now();
-		ensure!(last[1 - index].elapsed() < Duration::from_secs(25), "audio or video stalled");
+		ensure!(last[1 - index].elapsed() < Duration::from_secs(25), "{} stalled for 25s", ["audio", "video"][index]);
 		seen[index] = true;
 		let _ = packets.send(Frame { audio: index == 1, bytes: data.into() });
 	}
@@ -175,6 +214,8 @@ mod tests {
 
 	#[test]
 	fn platform_links() {
+		assert!(source("https://www.twitch.tv/someone_tv/").unwrap().twitch_live);
+		assert!(!source("https://www.twitch.tv/videos/1234").unwrap().twitch_live);
 		for url in [
 			"https://youtu.be/abcdefgh123?t=45",
 			"https://www.youtube.com/watch?v=abcdefgh123&list=PL123",

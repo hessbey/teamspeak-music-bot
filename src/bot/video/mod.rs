@@ -40,10 +40,10 @@ impl Live {
 		let (finish, result) = oneshot::channel();
 		let worker = tokio::spawn(async move {
 			let r = async {
-				let urls = media::resolve(&tools, source).await?;
+				let (cmd, input) = media::resolve(&tools, source).await?;
 				let _ = ready_tx.send(());
 				wait.await?;
-				media::stream(media::input(&tools, &urls), urls.len() == 2, output).await
+				media::stream(cmd, input, output).await
 			}
 			.await;
 			let _ = finish.send(r);
