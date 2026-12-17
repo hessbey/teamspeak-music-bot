@@ -280,8 +280,9 @@ impl Bot {
 		if self.video.is_some() {
 			return Err(tr!(l, en: "A stream is already running.", fr: "Un live est déjà en cours."));
 		}
-		let source = media::source(args)
-			.ok_or(tr!(l, en: "Provide a YouTube or Twitch link.", fr: "Indique un lien YouTube ou Twitch."))?;
+		let source = media::source(args).ok_or(
+			tr!(l, en: "Provide a YouTube, Twitch, Kick or TikTok link.", fr: "Indique un lien YouTube, Twitch, Kick ou TikTok."),
+		)?;
 		let channel = con
 			.get_state()
 			.ok()

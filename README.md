@@ -123,7 +123,7 @@ channel.
 | Command | Effect |
 |---|---|
 | `!play <link or search>` | Plays, or adds to the queue |
-| `!live <link>` · `!livestop` | Starts or stops a [YouTube or Twitch stream in TS6](docs/video.md) (experimental, opt-in) |
+| `!live <link>` · `!livestop` | Starts or stops a [YouTube, Twitch, Kick or TikTok stream in TS6](docs/video.md) (experimental, opt-in) |
 | `!skip` | Skips to the next track |
 | `!dislike` | Removes the current track from the saved playlist it came from, and skips it |
 | `!pause` · `!resume` | Pauses · resumes |

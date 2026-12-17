@@ -199,7 +199,7 @@ async fn twitch_timestamp_jump_does_not_freeze_media() -> Result<()> {
 	let start = Instant::now();
 	let mut stream = std::pin::pin!(media::stream(
 		ffmpeg,
-		media::Input::TwitchLive,
+		media::Input::Live,
 		tx,
 		encoder::Control::new(VideoConfig { height: 480, ..Default::default() }, [1200, 0]),
 		"ffmpeg"

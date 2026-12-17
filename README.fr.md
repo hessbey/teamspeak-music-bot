@@ -128,7 +128,7 @@ le canal du bot.
 | Commande | Effet |
 |---|---|
 | `!play <lien ou recherche>` | Joue, ou ajoute à la file |
-| `!live <lien>` · `!livestop` | Lance ou arrête une [vidéo YouTube ou Twitch dans TS6](docs/video.md) (expérimental, à activer) |
+| `!live <lien>` · `!livestop` | Lance ou arrête une [vidéo YouTube, Twitch, Kick ou TikTok dans TS6](docs/video.md) (expérimental, à activer) |
 | `!skip` | Passe au titre suivant |
 | `!dislike` · `!jaimepas` | Retire le titre en cours de la playlist enregistrée d'où il vient, et le passe |
 | `!pause` · `!resume` | Met en pause · reprend |
@@ -160,7 +160,7 @@ docker compose -f compose.video-test.yml logs -f
 
 Rejoins le canal dans TS6. Si tu dois récupérer ton UID, écris `?uid`, reporte la valeur
 dans `admins` puis lance `docker compose -f compose.video-test.yml restart`. Tape
-`?live` suivi d'un lien YouTube ou Twitch et ouvre le partage de WEJDENE-Test.
+`?live` suivi d'un lien YouTube, Twitch, Kick ou TikTok et ouvre le partage de WEJDENE-Test.
 Utilise `?livestop` pour arrêter le live, puis `docker compose -f compose.video-test.yml down`
 pour retirer le conteneur de test. Le dossier de test reste sur la machine.
 
@@ -210,7 +210,10 @@ selon sa connexion et la mémoire tampon de son lecteur. Le mode automatique des
 choisit H.264 ou VP8 selon le lecteur. L'onglet affiche le nombre de spectateurs, l'encodeur
 et le débit cible. La mention VAAPI indique que le GPU est utilisé pour l'encodage.
 
-Colle un lien YouTube ou Twitch dans l'onglet **Vidéo** et clique sur **Lancer le live**.
+Colle un lien YouTube, Twitch, Kick ou TikTok dans l'onglet **Vidéo** et clique sur **Lancer le live**.
+Kick accepte les directs, rediffusions et clips. Pour TikTok, utilise le lien d'une vidéo
+ou d'un direct (`@compte/live`). Si un lien court expire ou redirige vers l'accueil,
+copie l'adresse complète de la vidéo. Les profils, albums photo et playlists sont exclus.
 Tu peux aussi taper `!live` suivi du lien dans le canal du bot. Ouvre le partage du bot
 pour démarrer la lecture. La musique reste en pause pendant le live. Tape `!livestop` pour
 arrêter. Par défaut, le live s'arrête après 90 secondes sans spectateur et accepte huit

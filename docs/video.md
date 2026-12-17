@@ -1,9 +1,25 @@
-# YouTube and Twitch in TeamSpeak 6
+# YouTube, Twitch, Kick and TikTok in TeamSpeak 6
 
 **Experimental.** One bot identity publishes one screen share at a time. The server must
 advertise `STREAM_P2P`. TeamSpeak 3 continues to support music only. The signalling protocol
 is undocumented and can change between releases. See the
 [interoperability notes](https://github.com/HoneyBBQ/teamspeak-go/blob/main/docs/streams.md).
+
+## Supported links
+
+Paste a single public video link into **Video** or use `!live <link>` in the channel.
+
+| Source | Examples of accepted links |
+| --- | --- |
+| YouTube | `youtu.be/VIDEO_ID`, watch links, Shorts and live video links |
+| Twitch | `twitch.tv/CHANNEL`, `twitch.tv/videos/NUMBER` |
+| Kick | `kick.com/CHANNEL`, `/CHANNEL/videos/UUID`, `/CHANNEL/clips/clip_ID`, `/CHANNEL?clip=clip_ID` |
+| TikTok | `www.tiktok.com/@USER/video/NUMBER`, `www.tiktok.com/@USER/live`, short links on `vm.tiktok.com`, `vt.tiktok.com` and `www.tiktok.com/t/` |
+
+Use complete HTTPS links. For TikTok posts, yt-dlp reads the media in its own session and
+passes it to FFmpeg through a pipe. A small prefix is buffered in memory for format detection.
+If a short link redirects to the home page, try the full video URL. Access can vary by server
+IP and region. Profiles, photo posts and collections are unsupported.
 
 ## Enable the publisher
 

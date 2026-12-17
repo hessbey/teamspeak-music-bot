@@ -31,7 +31,7 @@ bot answers in English or French (**Settings › Chat and commands › Bot langu
 |---|---|
 | `!play <link or search>` | Plays, or adds to the queue. Without an argument: resumes playback if paused |
 | `!playnext <link or search>` | Adds to the front of the queue |
-| `!live <link>` | Starts a [TS6 video stream](video.md) from YouTube or Twitch ¹ |
+| `!live <link>` | Starts a [TS6 video stream](video.md) from YouTube, Twitch, Kick or TikTok ¹ |
 | `!livestop` | Ends the video stream and releases the music player ¹ |
 | `!skip [n]` | Skips to the next track; with *n*, skips *n* tracks at once ¹ |
 | `!dislike` | Removes the current track from the saved playlist it was played from, for good, and skips it ³ |

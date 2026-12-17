@@ -952,7 +952,7 @@ pub(super) fn help_text(p: &str, l: Lang) -> String {
 			"[b]Music bot commands[/b]\n\
 			 {p}play <link or search> — play / add to the queue (YouTube, Spotify, SoundCloud…)\n\
 			 {p}playnext <link or search> — add to the front of the queue\n\
-			 {p}live <YouTube or Twitch link> / {p}livestop — TS6 video (optional)\n\
+			 {p}live <YouTube, Twitch, Kick or TikTok link> / {p}livestop — TS6 video (optional)\n\
 			 {p}skip [n] — skip to the next track (or skip n tracks)\n\
 			 {p}dislike — remove the current track from its saved playlist and skip it\n\
 			 {p}pause / {p}resume — pause / resume\n\
@@ -985,7 +985,7 @@ fn help_text_fr(p: &str) -> String {
 		"[b]Commandes du bot musique[/b]\n\
 		 {p}play <lien ou recherche> — joue / ajoute à la file (YouTube, Spotify, SoundCloud…)\n\
 		 {p}playnext <lien ou recherche> — ajoute en tête de file\n\
-		 {p}live <lien YouTube ou Twitch> / {p}livestop — vidéo TS6 (option)\n\
+		 {p}live <lien YouTube, Twitch, Kick ou TikTok> / {p}livestop — vidéo TS6 (option)\n\
 		 {p}skip [n] — passe au titre suivant (ou saute n titres)\n\
 		 {p}jaimepas — retire le titre en cours de sa playlist enregistrée et le passe\n\
 		 {p}pause / {p}resume — met en pause / reprend\n\

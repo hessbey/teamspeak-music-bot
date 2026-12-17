@@ -4,7 +4,13 @@ use std::time::Duration;
 
 use anyhow::{ensure, Context, Result};
 use reqwest::Url;
-use tokio::{net::UdpSocket, process::Command, sync::broadcast, time::timeout};
+use tokio::{
+	io::{AsyncReadExt, AsyncWriteExt},
+	net::UdpSocket,
+	process::{Child, Command},
+	sync::broadcast,
+	time::timeout,
+};
 
 use super::{
 	cadence::Fps,
@@ -17,7 +23,89 @@ use crate::config::VideoCodec;
 pub(super) struct Source {
 	pub name: &'static str,
 	url: String,
-	twitch_live: bool,
+	live: bool,
+}
+
+fn slug(text: &str) -> bool {
+	!text.is_empty() && text.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+}
+
+fn kick(url: &Url, path: &str) -> Option<Source> {
+	let (user, suffix) = path.split_once('/').unwrap_or((path, ""));
+	if !slug(user) || user.len() > 64 || matches!(user.to_ascii_lowercase().as_str(), "video" | "categories" | "search" | "auth")
+	{
+		return None;
+	}
+	let mut canonical = format!("https://kick.com/{user}");
+	let mut live = false;
+	if let Some(id) = suffix.strip_prefix("videos/") {
+		let mut groups = id.split('-');
+		for len in [8, 4, 4, 4, 12] {
+			let part = groups.next()?;
+			if part.len() != len || !part.bytes().all(|c| c.is_ascii_hexdigit()) {
+				return None;
+			}
+		}
+		if groups.next().is_some() {
+			return None;
+		}
+		canonical.push_str(&format!("/videos/{}", id.to_ascii_lowercase()));
+	} else {
+		let clip = if suffix.is_empty() {
+			url.query_pairs().find(|(k, _)| k == "clip").map(|(_, v)| v.into_owned())
+		} else {
+			Some(suffix.strip_prefix("clips/")?.to_string())
+		};
+		if let Some(id) = clip {
+			if id.len() > 128 || !slug(id.strip_prefix("clip_")?) {
+				return None;
+			}
+			canonical.push_str(&format!("/clips/{id}"));
+		} else {
+			live = true;
+		}
+	}
+	Some(Source { name: "Kick", url: canonical, live })
+}
+
+fn tiktok(host: &str, path: &str) -> Option<Source> {
+	let short = |s: &str| slug(s) && s.len() <= 64 && !s.contains('-');
+	let numeric = |s: &str| (1..=20).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+	let mut live = false;
+	let url = if matches!(host, "vm.tiktok.com" | "vt.tiktok.com") {
+		if !short(path) {
+			return None;
+		}
+		format!("https://{host}/{path}/")
+	} else if let Some(code) = path.strip_prefix("t/") {
+		if !short(code) {
+			return None;
+		}
+		format!("https://www.tiktok.com/t/{code}/")
+	} else if let Some(id) = path.strip_prefix("share/live/") {
+		if !numeric(id) {
+			return None;
+		}
+		live = true;
+		format!("https://m.tiktok.com/share/live/{id}")
+	} else {
+		if let Some(id) = path.strip_prefix("share/video/").or_else(|| path.strip_prefix("embed/")) {
+			if !numeric(id) {
+				return None;
+			}
+		} else {
+			let (user, rest) = path.strip_prefix('@')?.split_once('/')?;
+			if user.is_empty() || user.len() > 128 || !user.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+				return None;
+			}
+			live = rest == "live";
+			if !live && !numeric(rest.strip_prefix("video/")?) {
+				return None;
+			}
+		}
+		format!("https://www.tiktok.com/{path}")
+	};
+	Some(Source { name: "TikTok", url, live })
 }
 
 pub(super) fn source(input: &str) -> Option<Source> {
@@ -27,8 +115,11 @@ pub(super) fn source(input: &str) -> Option<Source> {
 		return None;
 	}
 	let path = url.path().trim_matches('/');
-	let valid = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-');
 	let id = match url.host_str()? {
+		"kick.com" | "www.kick.com" => return kick(&url, path),
+		host @ ("www.tiktok.com" | "tiktok.com" | "m.tiktok.com" | "vm.tiktok.com" | "vt.tiktok.com") => {
+			return tiktok(host, path)
+		}
 		"youtu.be" => path.to_owned(),
 		"youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com" => {
 			if path == "watch" {
@@ -45,28 +136,33 @@ pub(super) fn source(input: &str) -> Option<Source> {
 			let video = path
 				.strip_prefix("videos/")
 				.is_some_and(|v| !v.is_empty() && v.len() <= 20 && v.bytes().all(|b| b.is_ascii_digit()));
-			let channel = path.len() <= 25 && valid(path) && !path.contains('-');
+			let channel = path.len() <= 25 && slug(path) && !path.contains('-');
 			return (video || channel).then(|| Source {
 				name: "Twitch",
 				url: format!("https://www.twitch.tv/{path}"),
-				twitch_live: channel,
+				live: channel,
 			});
 		}
 		_ => return None,
 	};
-	(id.len() == 11 && valid(&id)).then(|| Source {
+	(id.len() == 11 && slug(&id)).then(|| Source {
 		name: "YouTube",
 		url: format!("https://www.youtube.com/watch?v={id}"),
-		twitch_live: false,
+		live: false,
 	})
 }
 
-#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Input {
 	Muxed,
 	Split,
-	TwitchLive,
+	Live,
+	TikTok(Box<VideoPipe>),
 	Copy(bool),
+}
+
+pub(super) struct VideoPipe {
+	download: Child,
+	prefix: Vec<u8>,
 }
 
 // Only copy bounded on-demand constrained-baseline AVC. Live playlists need
@@ -99,7 +195,7 @@ fn can_copy(meta: &str, control: &Control) -> bool {
 
 // Platforms sometimes round 60000/1001 to 60. Probe the selected video only,
 // using the same input policy and proxy as playback, without logging signed URLs.
-async fn probe_rate(tools: &ToolsConfig, url: &str) -> Option<Fps> {
+async fn probe(tools: &ToolsConfig, url: Option<&str>, prefix: &[u8]) -> Option<(String, Option<Fps>)> {
 	let exe = std::path::Path::new(&tools.ffmpeg).with_file_name(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" });
 	let mut cmd = Command::new(exe);
 	cmd.args([
@@ -108,7 +204,7 @@ async fn probe_rate(tools: &ToolsConfig, url: &str) -> Option<Fps> {
 		"-select_streams",
 		"v:0",
 		"-show_entries",
-		"stream=avg_frame_rate,r_frame_rate",
+		"stream=width,height,avg_frame_rate,r_frame_rate",
 		"-of",
 		"json",
 		"-analyzeduration",
@@ -116,20 +212,29 @@ async fn probe_rate(tools: &ToolsConfig, url: &str) -> Option<Fps> {
 		"-probesize",
 		"1500000",
 	]);
-	input_options(&mut cmd, tools);
-	let out = timeout(
-		Duration::from_secs(4),
-		cmd.args(["-i", url]).stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true).output(),
-	)
+	if let Some(url) = url {
+		input_options(&mut cmd, tools);
+		cmd.args(["-i", url]).stdin(Stdio::null());
+	} else {
+		cmd.args(["-protocol_whitelist", "pipe", "-i", "pipe:0"]).stdin(Stdio::piped());
+	}
+	let out = timeout(Duration::from_secs(4), async {
+		let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().ok()?;
+		if let Some(mut stdin) = child.stdin.take() {
+			// The probe can finish before consuming all the supplied bytes.
+			let _ = stdin.write_all(prefix).await;
+		}
+		child.wait_with_output().await.ok()
+	})
 	.await
-	.ok()?
-	.ok()?;
+	.ok()??;
 	if !out.status.success() {
 		return None;
 	}
 	let info: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
 	let video = &info["streams"][0];
-	["avg_frame_rate", "r_frame_rate"].into_iter().find_map(|key| Fps::parse(video[key].as_str()?))
+	let rate = ["avg_frame_rate", "r_frame_rate"].into_iter().find_map(|key| Fps::parse(video[key].as_str()?));
+	Some((format!("{} {}", video["width"], video["height"]), rate))
 }
 
 fn input_options(cmd: &mut Command, tools: &ToolsConfig) {
@@ -139,13 +244,57 @@ fn input_options(cmd: &mut Command, tools: &ToolsConfig) {
 	cmd.args(["-rw_timeout", "15000000", "-protocol_whitelist", "https,tls,tcp,crypto,http"]);
 }
 
+// TikTok posts can require the cookies and request headers created during extraction.
+// Let yt-dlp keep them private. Probe a bounded prefix, then replay it into the same pipe.
+async fn tiktok_post(tools: &ToolsConfig, url: &str, control: &Control) -> Result<(Command, Input)> {
+	let format = format!("b[height<={}][protocol=https]/b[protocol=https]", control.cfg.height);
+	let mut download = Command::new(&tools.ytdlp)
+		.args(crate::resolve::base_args(tools))
+		.args([
+			"--ignore-config",
+			"--no-playlist",
+			"--no-warnings",
+			"--quiet",
+			"--use-extractors",
+			"TikTok,vm.tiktok",
+			"--downloader",
+			"native",
+			"-f",
+			&format,
+			"-o",
+			"-",
+			"--",
+			url,
+		])
+		.stdin(Stdio::null())
+		.stderr(Stdio::null())
+		.stdout(Stdio::piped())
+		.kill_on_drop(true)
+		.spawn()?;
+	let mut prefix = Vec::new();
+	download.stdout.as_mut().context("missing TikTok pipe")?.take(256 * 1024).read_to_end(&mut prefix).await?;
+	ensure!(!prefix.is_empty(), "TikTok returned no video");
+	let (meta, rate) = probe(tools, None, &prefix).await.unwrap_or_default();
+	control.configure(&meta, rate);
+	let mut cmd = Command::new(&tools.ffmpeg);
+	cmd.args(["-nostdin", "-loglevel", "error", "-protocol_whitelist", "pipe", "-re", "-i", "pipe:0"]);
+	Ok((cmd, Input::TikTok(Box::new(VideoPipe { download, prefix }))))
+}
+
 // A single muxed HLS/HTTP input for broadcasts, or separate video and audio for YouTube VOD.
 // Do not log the resolved URLs: these can contain signed access tokens.
 pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Control) -> Result<(Command, Input)> {
+	if source.name == "TikTok" && !source.live {
+		return timeout(Duration::from_secs(40), tiktok_post(tools, &source.url, control)).await?;
+	}
 	let cfg = &control.cfg;
 	let h = cfg.height;
-	let format =
-		format!("bv[height<={h}][protocol=https]+ba[protocol=https]/b[height<={h}]/b/bv[protocol=https]+ba[protocol=https]");
+	let format = if source.name == "TikTok" {
+		// Some TikTok live playlists advertise stale HLS renditions. Prefer HTTPS FLV.
+		format!("b[format_id^=flv-][height<=?{h}][protocol=https]/b[protocol=https]/b[protocol=m3u8_native]")
+	} else {
+		format!("bv[height<={h}][protocol=https]+ba[protocol=https]/b[height<={h}]/b/bv[protocol=https]+ba[protocol=https]")
+	};
 	let out = timeout(
 		Duration::from_secs(40),
 		Command::new(&tools.ytdlp)
@@ -181,13 +330,15 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Contr
 	);
 	let advertised = meta.split_whitespace().nth(2).and_then(Fps::parse);
 	// A live preroll may have a different rate than the actual channel.
-	let live = source.twitch_live || meta.ends_with(" True");
-	let detected = if advertised.is_none() || (!live && advertised.is_some_and(|f| f.value().fract() == 0.0)) {
-		probe_rate(tools, &urls[0]).await.or(advertised)
+	let live = source.live || meta.ends_with(" True");
+	let probed = if advertised.is_none() || (!live && advertised.is_some_and(|f| f.value().fract() == 0.0)) {
+		probe(tools, Some(&urls[0]), &[]).await
 	} else {
-		advertised
+		None
 	};
-	control.configure(meta, detected);
+	let detected = probed.as_ref().and_then(|(_, r)| *r).or(advertised);
+	let dimensions = probed.as_ref().filter(|_| meta.starts_with("NA ")).map_or(meta, |(size, _)| size);
+	control.configure(dimensions, detected);
 	if detected.is_none() {
 		tracing::warn!("Unknown source frame rate, using a 30 fps fallback");
 	}
@@ -195,20 +346,20 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Contr
 		Input::Copy(urls.len() == 2)
 	} else if urls.len() == 2 {
 		Input::Split
-	} else if source.twitch_live {
-		Input::TwitchLive
+	} else if source.live {
+		Input::Live
 	} else {
 		Input::Muxed
 	};
-	Ok((command(tools, &urls, input), input))
+	Ok((command(tools, &urls, &input), input))
 }
 
-fn command(tools: &ToolsConfig, urls: &[String], input: Input) -> Command {
+fn command(tools: &ToolsConfig, urls: &[String], input: &Input) -> Command {
 	let mut cmd = Command::new(&tools.ffmpeg);
 	cmd.args(["-nostdin", "-loglevel", "error"]);
 	for url in urls {
 		input_options(&mut cmd, tools);
-		if input == Input::TwitchLive {
+		if matches!(input, Input::Live) {
 			cmd.args(["-reinit_filter", "0"]);
 		} else {
 			cmd.arg("-re");
@@ -236,7 +387,7 @@ pub(super) async fn stream(
 	// Twitch HLS transitions can jump by hours, or switch from 30 to 60 fps. Pace
 	// after decoding, keeping ordinary frame intervals and replacing only jumps.
 	let fps = control.fps();
-	let timing = if input == Input::TwitchLive {
+	let timing = if matches!(input, Input::Live) {
 		format!("setpts='if(isnan(PREV_INPTS),0,PREV_OUTPTS+if(between(PTS-PREV_INPTS,1,0.2/TB),PTS-PREV_INPTS,1/({fps})/TB))',realtime,")
 	} else {
 		String::new()
@@ -253,7 +404,7 @@ pub(super) async fn stream(
 		let filter=format!("{timing}fps={fps},scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1");
 		cmd.args(["-vf", &filter, "-pix_fmt", "yuv420p", "-threads", "2", "-f", "rawvideo", "pipe:1"]);
 	}
-	if input == Input::TwitchLive {
+	if matches!(input, Input::Live) {
 		cmd.args(["-af", "asetpts=N/SR/TB,arealtime"]);
 	}
 	let mut child = cmd
@@ -275,7 +426,7 @@ pub(super) async fn stream(
 			"111",
 			&endpoint(&audio)?,
 		])
-		.stdin(Stdio::null())
+		.stdin(if matches!(input, Input::TikTok(_)) { Stdio::piped() } else { Stdio::null() })
 		.stdout(if copy { Stdio::null() } else { Stdio::piped() })
 		.stderr(Stdio::null())
 		.kill_on_drop(true)
@@ -287,10 +438,26 @@ pub(super) async fn stream(
 	let mut last = [tokio::time::Instant::now(); 3];
 	let mut seen = [false; 3];
 	let stdout = child.stdout.take();
-	let pipeline = async {
-		if let Some(pipe) = stdout {
-			encoder::encode(pipe, &control, tool, &url).await?;
+	let sink = child.stdin.take();
+	let feed = async move {
+		if let Input::TikTok(pipe) = input {
+			let VideoPipe { mut download, prefix } = *pipe;
+			let mut sink = sink.context("missing FFmpeg input")?;
+			sink.write_all(&prefix).await?;
+			let mut rest = download.stdout.take().context("missing TikTok output")?;
+			tokio::io::copy(&mut rest, &mut sink).await?;
+			drop(sink);
+			ensure!(download.wait().await?.success(), "TikTok transfer interrupted");
 		}
+		Ok::<_, anyhow::Error>(())
+	};
+	let pipeline = async {
+		tokio::try_join!(feed, async {
+			if let Some(pipe) = stdout {
+				encoder::encode(pipe, &control, tool, &url).await?;
+			}
+			Ok::<_, anyhow::Error>(())
+		})?;
 		ensure!(child.wait().await?.success(), "FFmpeg stopped unexpectedly");
 		Ok::<_, anyhow::Error>(())
 	};
@@ -327,6 +494,52 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn kick_and_tiktok_single_video_links() {
+		for (url, name, live, canonical) in [
+			("https://www.kick.com/test-name?ref=1", "Kick", true, "https://kick.com/test-name"),
+			(
+				"https://kick.com/test/videos/01a0251f-ef48-702d-9289-d66922da0e84",
+				"Kick",
+				false,
+				"https://kick.com/test/videos/01a0251f-ef48-702d-9289-d66922da0e84",
+			),
+			("https://kick.com/test?clip=clip_1234&ref=1", "Kick", false, "https://kick.com/test/clips/clip_1234"),
+			("https://kick.com/test/clips/clip_1234", "Kick", false, "https://kick.com/test/clips/clip_1234"),
+			(
+				"https://www.tiktok.com/@a.b/video/1234567?is_from_webapp=1",
+				"TikTok",
+				false,
+				"https://www.tiktok.com/@a.b/video/1234567",
+			),
+			("https://tiktok.com/@a_b/live?ref=abc", "TikTok", true, "https://www.tiktok.com/@a_b/live"),
+			("https://m.tiktok.com/share/live/1234", "TikTok", true, "https://m.tiktok.com/share/live/1234"),
+			("https://vm.tiktok.com/ZTa1/", "TikTok", false, "https://vm.tiktok.com/ZTa1/"),
+			("https://vt.tiktok.com/ZTa1?x=42", "TikTok", false, "https://vt.tiktok.com/ZTa1/"),
+			("https://www.tiktok.com/t/ZTaaa", "TikTok", false, "https://www.tiktok.com/t/ZTaaa/"),
+		] {
+			let s = source(url).unwrap();
+			assert_eq!((s.name, s.live, s.url.as_str()), (name, live, canonical));
+		}
+		for invalid in [
+			"https://kick.com/test/videos",
+			"https://kick.com/test/videos/1234",
+			"https://kick.com/test/clips",
+			"https://kick.com/test?clip=bad",
+			"https://kick.com/test?clip=clip_a%2Fb",
+			"https://kick.com/categories",
+			"https://kick.com.example.org/me",
+			"https://tiktok.com/@user",
+			"https://tiktok.com/@user/video/no",
+			"https://vm.tiktok.com/a/b",
+			"https://tiktok.com/@user/photo/123",
+			"https://tiktok.com@localhost/@user/live",
+			"https://www.tiktok.com:8000/@user/live",
+		] {
+			assert!(source(invalid).is_none(), "{invalid}");
+		}
+	}
+
+	#[test]
 	fn passthrough_requires_matching_limits_and_codec() {
 		let mut c =
 			Control::new(crate::config::VideoConfig { codec: VideoCodec::H264, adaptive: false, ..Default::default() }, [0, 0]);
@@ -350,8 +563,8 @@ mod tests {
 	}
 	#[test]
 	fn platform_links() {
-		assert!(source("https://www.twitch.tv/someone_tv/").unwrap().twitch_live);
-		assert!(!source("https://www.twitch.tv/videos/1234").unwrap().twitch_live);
+		assert!(source("https://www.twitch.tv/someone_tv/").unwrap().live);
+		assert!(!source("https://www.twitch.tv/videos/1234").unwrap().live);
 		for url in [
 			"https://youtu.be/abcdefgh123?t=45",
 			"https://www.youtube.com/watch?v=abcdefgh123&list=PL123",
