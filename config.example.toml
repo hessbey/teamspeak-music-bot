@@ -63,7 +63,7 @@ buffer_seconds = 10
 enabled = false
 # The Video tab can save these options in settings.json.
 height = 1080
-fps = 30
+fps = 0             # Source frame rate up to 60 fps, or a cap of 24, 25, 30, 50 or 60
 bitrate_kbps = 0   # Automatic target for the selected resolution
 adaptive = true
 codec = "auto"     # auto, h264 or vp8

@@ -1,6 +1,6 @@
 //! One decoder feeds at most one encoder per negotiated codec. Replace only
 //! that encoder at a frame boundary so changing rate never seeks the source.
-use super::VideoConfig;
+use super::{cadence::Fps, VideoConfig};
 use anyhow::{ensure, Context, Result};
 use parking_lot::Mutex;
 use std::{process::Stdio, sync::Arc, time::Duration};
@@ -44,6 +44,7 @@ impl Rate {
 #[derive(Default)]
 struct State {
 	size: Option<(u16, u16)>,
+	source_fps: Option<Fps>,
 	target: [u32; 2],
 	running: [Option<(&'static str, u32)>; 2],
 }
@@ -70,7 +71,8 @@ impl Control {
 		self.state.lock().running[1] = Some(("H.264 copy", 0));
 	}
 	// Keep smaller sources at native resolution and avoid spending CPU on an upscale.
-	pub fn limit_size(&self, meta: &str) {
+	pub fn configure(&self, meta: &str, fps: Option<Fps>) {
+		self.state.lock().source_fps = fps;
 		let mut fields = meta.split_whitespace();
 		let mut dimension = || fields.next()?.parse::<u16>().ok().map(|v| v & !1);
 		if let (Some(w), Some(h)) = (dimension(), dimension()) {
@@ -79,6 +81,18 @@ impl Control {
 				self.state.lock().size = Some((w, h));
 			}
 		}
+	}
+	pub fn source_fps(&self) -> Option<Fps> {
+		self.state.lock().source_fps
+	}
+	pub fn fps(&self) -> Fps {
+		self.source_fps().unwrap_or_default().capped(self.cfg.fps)
+	}
+	pub fn target(&self) -> u32 {
+		self.fps().bitrate(self.size().1, &self.cfg)
+	}
+	pub fn level(&self) -> u32 {
+		self.fps().level(self.size())
 	}
 	pub fn size(&self) -> (u16, u16) {
 		self.state.lock().size.unwrap_or((
@@ -104,7 +118,7 @@ impl Encoder {
 		if hw {
 			cmd.args(["-vaapi_device", "/dev/dri/renderD128"]);
 		}
-		let fps = c.cfg.fps.to_string();
+		let fps = c.fps();
 		cmd.args([
 			"-f",
 			"rawvideo",
@@ -113,7 +127,7 @@ impl Encoder {
 			"-video_size",
 			&format!("{w}x{h}"),
 			"-framerate",
-			&fps,
+			&fps.to_string(),
 			"-i",
 			"pipe:0",
 			"-an",
@@ -164,7 +178,7 @@ impl Encoder {
 		let child = cmd
 			.args([
 				"-g",
-				&fps,
+				&fps.key_interval().to_string(),
 				"-b:v",
 				&rate,
 				"-maxrate",
@@ -247,11 +261,11 @@ pub(super) struct Timeline {
 	offset: u32,
 }
 impl Timeline {
-	pub fn map(&mut self, packet: &mut [u8], fps: u16) {
+	pub fn map(&mut self, packet: &mut [u8], fps: Fps) {
 		let source = packet[8..12].try_into().unwrap();
 		let ts = u32::from_be_bytes(packet[4..8].try_into().unwrap());
 		if self.source.is_some_and(|s| s != source) {
-			self.offset = self.timestamp.wrapping_add(90000 / u32::from(fps)).wrapping_sub(ts);
+			self.offset = self.timestamp.wrapping_add(fps.ticks()).wrapping_sub(ts);
 		}
 		self.source = Some(source);
 		self.timestamp = ts.wrapping_add(self.offset);
@@ -287,13 +301,13 @@ mod tests {
 		let mut t = Timeline::default();
 		let mut p = [0; 12];
 		p[4..8].copy_from_slice(&200_u32.to_be_bytes());
-		t.map(&mut p, 30);
+		t.map(&mut p, Fps::default());
 		p[11] = 1;
 		p[4] = 128;
-		t.map(&mut p, 30);
+		t.map(&mut p, Fps::default());
 		assert_eq!(t.timestamp, 3200);
 		assert_eq!(t.seq, 2);
-		t.map(&mut [0, 0, 0, 0, 128, 0, 0, 200, 0, 0, 0, 1], 30);
+		t.map(&mut [0, 0, 0, 0, 128, 0, 0, 200, 0, 0, 0, 1], Fps::default());
 		assert_eq!(t.timestamp, 3200);
 	}
 }

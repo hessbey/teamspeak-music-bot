@@ -175,6 +175,7 @@ export interface Snapshot {
     limit: number;
     height: number;
     fps: number;
+    source_fps: number | null;
     encoders: [string, number][];
   } | null;
   version: string;

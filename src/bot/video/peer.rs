@@ -62,9 +62,8 @@ struct Feedback {
 }
 
 // Select the sender from codecs actually negotiated in the remote answer.
-// H.264 packetization mode 1 uses constrained baseline. Level 4.0 is needed
-// for 1080p30, level 3.1 for 720p30.
-pub(super) fn compatible_h264(fmtp: &str, height: u16) -> bool {
+// Packetization mode 1 and a sufficient constrained-baseline level are required.
+pub(super) fn compatible_h264(fmtp: &str, level: u32) -> bool {
 	let mut packetized = false;
 	let mut profile = None;
 	for field in fmtp.split(';').map(str::trim) {
@@ -75,11 +74,11 @@ pub(super) fn compatible_h264(fmtp: &str, height: u16) -> bool {
 			profile = u32::from_str_radix(id, 16).ok();
 		}
 	}
-	packetized && profile.is_some_and(|id| id >> 16 == 0x42 && id & 0x4000 != 0 && id & 255 >= if height > 720 { 40 } else { 31 })
+	packetized && profile.is_some_and(|id| id >> 16 == 0x42 && id & 0x4000 != 0 && id & 255 >= level)
 }
 
 struct VideoTrack {
-	height: u16,
+	level: u32,
 	tracks: [TrackLocalStaticRTP; 2],
 	feedback: Arc<Feedback>,
 }
@@ -95,7 +94,7 @@ impl TrackLocal for VideoTrack {
 		let codecs = ctx.codec_parameters();
 		let h264 = codecs.iter().any(|c| {
 			c.capability.mime_type.eq_ignore_ascii_case(MIME_TYPE_H264)
-				&& compatible_h264(&c.capability.sdp_fmtp_line, self.height)
+				&& compatible_h264(&c.capability.sdp_fmtp_line, self.level)
 		});
 		if !h264 && !codecs.iter().any(|c| c.capability.mime_type.eq_ignore_ascii_case(MIME_TYPE_VP8)) {
 			return Err(webrtc::Error::ErrUnsupportedCodec);
@@ -131,7 +130,7 @@ pub(super) struct Peer {
 }
 
 impl Peer {
-	pub fn start(ip: Option<Ipv4Addr>, packets: broadcast::Receiver<Frame>, codec: VideoCodec, height: u16) -> Self {
+	pub fn start(ip: Option<Ipv4Addr>, packets: broadcast::Receiver<Frame>, codec: VideoCodec, level: u32) -> Self {
 		let (input, rx) = mpsc::channel(32);
 		let (tx, offer) = oneshot::channel();
 		let connected = Arc::new(AtomicBool::new(false));
@@ -139,7 +138,7 @@ impl Peer {
 		let feedback = Arc::new(Feedback::default());
 		let stats = feedback.clone();
 		tokio::spawn(async move {
-			if let Err(e) = run((ip, codec, height), packets, rx, tx, flag, stats).await {
+			if let Err(e) = run((ip, codec, level), packets, rx, tx, flag, stats).await {
 				tracing::warn!("Video viewer disconnected: {e}");
 			}
 		});
@@ -158,7 +157,7 @@ impl Peer {
 }
 
 async fn run(
-	(ip, codec, height): (Option<Ipv4Addr>, VideoCodec, u16),
+	(ip, codec, level): (Option<Ipv4Addr>, VideoCodec, u32),
 	packets: broadcast::Receiver<Frame>,
 	rx: mpsc::Receiver<Signal>,
 	offer: oneshot::Sender<String>,
@@ -174,11 +173,11 @@ async fn run(
 	let mut media = MediaEngine::default();
 	let opus = RTCRtpCodecCapability { mime_type: MIME_TYPE_OPUS.into(), clock_rate: 48000, channels: 2, ..Default::default() };
 	let vp8 = RTCRtpCodecCapability { mime_type: MIME_TYPE_VP8.into(), clock_rate: 90000, ..Default::default() };
-	let level = if height > 720 { "28" } else { "1f" };
+
 	let h264 = RTCRtpCodecCapability {
 		mime_type: MIME_TYPE_H264.into(),
 		clock_rate: 90000,
-		sdp_fmtp_line: format!("level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e0{level}"),
+		sdp_fmtp_line: format!("level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e0{level:02x}"),
 		..Default::default()
 	};
 	for (kind, capability, pt) in
@@ -194,7 +193,7 @@ async fn run(
 	}
 	let audio = Arc::new(TrackLocalStaticRTP::new(opus, "audio".into(), "live".into()));
 	let video = Arc::new(VideoTrack {
-		height,
+		level,
 		tracks: [vp8, h264].map(|c| TrackLocalStaticRTP::new(c, "video".into(), "live".into())),
 		feedback,
 	});

@@ -1,4 +1,5 @@
 //! Native TS6 publisher. The bot loop owns signalling, worker tasks own media and WebRTC.
+mod cadence;
 mod encoder;
 mod media;
 use crate::config::VideoConfig;
@@ -90,7 +91,7 @@ impl Live {
 			name,
 			channel,
 			requester,
-			rates: [encoder::Rate::new(cfg.target()); 2],
+			rates: [encoder::Rate::new(control.target()); 2],
 			last_feedback: Instant::now(),
 			control,
 			cfg,
@@ -114,7 +115,8 @@ impl Live {
 			viewers,
 			limit: self.cfg.max_viewers,
 			height: self.control.size().1,
-			fps: self.cfg.fps,
+			fps: self.control.fps().value(),
+			source_fps: self.control.source_fps().map(|fps| fps.value()),
 			phase: if self.id.is_none() {
 				"preparing"
 			} else if viewers == 0 {
@@ -166,7 +168,9 @@ impl Live {
 		});
 		if let Ok(ip) = self.ready.try_recv() {
 			self.ip = ip;
-			wire::send(con, wire::setup(self.name, &self.cfg))?;
+			let target = self.control.target();
+			self.rates = [encoder::Rate::new(target); 2];
+			wire::send(con, wire::setup(self.name, target, self.cfg.max_viewers))?;
 			self.announced = Some(Instant::now());
 		}
 		if let Some(id) = &self.id {
@@ -211,7 +215,7 @@ impl Live {
 					wire::send(con, wire::respond(&n.id, id, None))?;
 				} else if let Some(uid) = uid {
 					self.peers.entry(id).or_insert_with(|| {
-						(uid, peer::Peer::start(self.ip, self.packets.subscribe(), self.cfg.codec, self.cfg.height))
+						(uid, peer::Peer::start(self.ip, self.packets.subscribe(), self.cfg.codec, self.control.level()))
 					});
 				}
 			}

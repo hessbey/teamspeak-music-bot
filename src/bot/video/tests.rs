@@ -9,24 +9,28 @@ use webrtc::{
 #[test]
 fn check_codec_and_network_modes() {
 	let fmt = "packetization-mode=1;profile-level-id=42e028";
-	assert!(peer::compatible_h264(fmt, 1080));
-	assert!(!peer::compatible_h264(&fmt.replace("28", "1f"), 1080));
-	assert!(!peer::compatible_h264(&fmt.replace("mode=1", "mode=0"), 720));
+	assert!(peer::compatible_h264(fmt, 40));
+	assert!(!peer::compatible_h264(&fmt.replace("28", "1f"), 40));
+	assert!(!peer::compatible_h264(&fmt.replace("mode=1", "mode=0"), 31));
+	assert!(!peer::compatible_h264(fmt, 42));
+	assert!(peer::compatible_h264(&fmt.replace("28", "2a"), 42));
 	assert!(!public_v4([192, 168, 0, 1].into()));
 	assert!(!public_v4([100, 64, 0, 1].into()));
 	assert!(public_v4([1, 1, 1, 1].into()));
 }
 
+type Arrival = (u16, u32, Instant);
 async fn viewer(
 	packets: &broadcast::Sender<peer::Frame>,
 	id: u16,
 	tracks: mpsc::Sender<(u16, RTPCodecType)>,
+	arrivals: Option<mpsc::Sender<Arrival>>,
 ) -> Result<(peer::Peer, RTCPeerConnection)> {
-	let codec = if id == 1 { crate::config::VideoCodec::Vp8 } else { crate::config::VideoCodec::Auto };
-	let mut p = peer::Peer::start(None, packets.subscribe(), codec, 1080);
+	let codec = if id == 1 && arrivals.is_none() { crate::config::VideoCodec::Vp8 } else { crate::config::VideoCodec::Auto };
+	let mut p = peer::Peer::start(None, packets.subscribe(), codec, if arrivals.is_some() { 42 } else { 40 });
 	let sdp = (&mut p.offer).await?;
 	assert!(sdp.contains("m=audio") && sdp.contains("m=video"));
-	assert_eq!(sdp.contains("H264/90000"), id == 2);
+	assert_eq!(sdp.contains("H264/90000"), id == 2 || arrivals.is_some());
 	assert!(sdp.contains("VP8/90000") && sdp.contains("opus/48000/2"));
 	assert!(wire::respond("stream-id", ClientId(id), Some(&sdp)).content().len() < 9150);
 	let mut media = MediaEngine::default();
@@ -35,12 +39,25 @@ async fn viewer(
 	let pc = api.new_peer_connection(Default::default()).await?;
 	pc.on_track(Box::new(move |track, _, _| {
 		let tx = tracks.clone();
-		Box::pin(async move {
-			if let Ok((packet, _)) = track.read_rtp().await {
-				assert!(!packet.payload.is_empty());
-				let _ = tx.send((id, track.kind())).await;
+		let times = arrivals.clone();
+		tokio::spawn(async move {
+			let mut first = true;
+			while let Ok((packet, _)) = track.read_rtp().await {
+				if first {
+					assert!(!packet.payload.is_empty());
+					let _ = tx.send((id, track.kind())).await;
+					first = false;
+				}
+				if let Some(ref times) = times {
+					if track.kind() == RTPCodecType::Video && packet.header.marker {
+						let _ = times.send((id, packet.header.timestamp, Instant::now())).await;
+					}
+				} else {
+					break;
+				}
 			}
-		})
+		});
+		Box::pin(async {})
 	}));
 	pc.set_remote_description(RTCSessionDescription::offer(sdp)?).await?;
 	let mut gathered = pc.gathering_complete_promise().await;
@@ -54,13 +71,81 @@ async fn viewer(
 	Ok((p, pc))
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+#[ignore = "requires FFmpeg and a non-loopback network interface"]
+async fn five_viewers_share_1080p60_timestamps() -> Result<()> {
+	time::timeout(Duration::from_secs(40), async {
+		let (packets, _) = broadcast::channel(512);
+		let (tx, mut tracks) = mpsc::channel(10);
+		let (times, mut rx) = mpsc::channel(2048);
+		let mut viewers = Vec::new();
+		for id in 0..5 {
+			let v = viewer(&packets, id, tx.clone(), Some(times.clone())).await?;
+			assert_eq!(v.0.codec(), 1);
+			viewers.push(v);
+		}
+		let control = encoder::Control::new(VideoConfig::default(), [0, 8000]);
+		control.configure("1920 1080", cadence::Fps::parse("60"));
+		let mut ffmpeg = tokio::process::Command::new("ffmpeg");
+		ffmpeg.args([
+			"-re",
+			"-f",
+			"lavfi",
+			"-i",
+			"testsrc2=size=1920x1080:rate=60:duration=4",
+			"-f",
+			"lavfi",
+			"-i",
+			"sine=duration=4",
+		]);
+		media::stream(ffmpeg, media::Input::Split, packets, control.clone(), "ffmpeg").await?;
+		assert_eq!(control.status().len(), 1);
+		for _ in 0..10 {
+			tracks.recv().await.unwrap();
+		}
+		time::sleep(Duration::from_millis(200)).await;
+		let mut frames: HashMap<u32, [Option<Instant>; 5]> = HashMap::new();
+		let mut first = None;
+		while let Ok((id, ts, arrival)) = rx.try_recv() {
+			let base = *first.get_or_insert(ts);
+			assert_eq!(ts.wrapping_sub(base) % 1500, 0);
+			frames.entry(ts).or_default()[usize::from(id)] = Some(arrival);
+		}
+		let arrivals = frames.values().filter_map(|times| times[0]);
+		let elapsed = arrivals.clone().max().unwrap().duration_since(arrivals.min().unwrap());
+		eprintln!("Frame arrival span for the first viewer {elapsed:?}");
+		let mut spreads: Vec<_> = frames
+			.values()
+			.filter(|v| v.iter().all(Option::is_some))
+			.map(|v| {
+				let times = v.iter().flatten();
+				times.clone().max().unwrap().duration_since(*times.min().unwrap())
+			})
+			.collect();
+		assert!(spreads.len() >= 225, "{} shared frames", spreads.len());
+		spreads.sort_unstable();
+		eprintln!(
+			"{} common RTP frame timestamps, p50 {:?}, p95 {:?}, max {:?}",
+			spreads.len(),
+			spreads[spreads.len() / 2],
+			spreads[spreads.len() * 95 / 100],
+			spreads.last().unwrap()
+		);
+		for (_, pc) in viewers {
+			pc.close().await?;
+		}
+		Ok(())
+	})
+	.await?
+}
+
 #[tokio::test]
 #[ignore = "requires FFmpeg with libvpx and libopus, and a non-loopback network interface"]
 async fn two_viewers_receive_audio_and_video() -> Result<()> {
 	time::timeout(Duration::from_secs(20), async {
 		let (packets, _) = broadcast::channel(512);
 		let (tx, mut rx) = mpsc::channel(4);
-		let (a, b) = tokio::try_join!(viewer(&packets, 1, tx.clone()), viewer(&packets, 2, tx))?;
+		let (a, b) = tokio::try_join!(viewer(&packets, 1, tx.clone(), None), viewer(&packets, 2, tx, None))?;
 		assert_eq!(a.0.codec(), 0);
 		assert_eq!(b.0.codec(), 1);
 		let mut ffmpeg = tokio::process::Command::new("ffmpeg");
@@ -128,6 +213,43 @@ async fn twitch_timestamp_jump_does_not_freeze_media() -> Result<()> {
 	})
 	.await??;
 	assert!(last.iter().all(|t| *t > Duration::from_secs(2)), "{last:?}");
+	Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires FFmpeg with libx264"]
+async fn fractional_source_preserves_rtp_cadence() -> Result<()> {
+	let (tx, mut rx) = broadcast::channel(512);
+	let control = encoder::Control::new(VideoConfig::default(), [0, 1500]);
+	control.configure("640 360", cadence::Fps::parse("59.94"));
+	let mut ffmpeg = tokio::process::Command::new("ffmpeg");
+	ffmpeg.args([
+		"-f",
+		"lavfi",
+		"-i",
+		"testsrc2=size=640x360:rate=60000/1001:duration=2",
+		"-f",
+		"lavfi",
+		"-i",
+		"sine=duration=2",
+	]);
+	let mut pipeline = std::pin::pin!(media::stream(ffmpeg, media::Input::Split, tx, control, "ffmpeg"));
+	let mut previous = None;
+	let mut frames = 0;
+	loop {
+		tokio::select! {
+		result=&mut pipeline=>{result?; break;},
+		Ok(frame)=rx.recv()=>{
+		if !frame.audio && frame.bytes[1]&128!=0{
+		let ts=u32::from_be_bytes(frame.bytes[4..8].try_into()?);
+		if let Some(prev)=previous{assert!(matches!(ts.wrapping_sub(prev),1501|1502));}
+		previous=Some(ts);
+		frames+=1;
+		}
+		}
+		}
+	}
+	assert!((118..=120).contains(&frames), "{frames} frames");
 	Ok(())
 }
 

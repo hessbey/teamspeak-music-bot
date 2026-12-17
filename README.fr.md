@@ -196,8 +196,13 @@ en conservant tes autres réglages. Le pilote Intel est installé dans l'image D
 
 Sur Internet, les spectateurs
 doivent pouvoir joindre ces ports UDP sur l'adresse annoncée. Le partage est direct (P2P).
-Les spectateurs voient cette adresse. Prévois environ 5 Mbit/s par spectateur en 1080p
-à 30 images/s, auxquels s'ajoutent le son et les données de transport. Le mode automatique
+Les spectateurs voient cette adresse. Prévois environ 5 Mbit/s par spectateur en 1080p30
+ou 8 Mbit/s en 1080p60, auxquels s'ajoutent le son et les données de transport.
+La cadence automatique reprend celle de la source au démarrage, jusqu'à 60 images/s.
+Si elle est inconnue, le bot utilise 30 images/s. Une valeur manuelle fixe un plafond.
+Pour enlever une ancienne limite à 30 images/s, choisis **Automatique** dans l'onglet
+**Vidéo** et enregistre. Chaque spectateur suit le même direct, avec un décalage possible
+selon sa connexion et la mémoire tampon de son lecteur. Le mode automatique des codecs
 choisit H.264 ou VP8 selon le lecteur. L'onglet affiche le nombre de spectateurs, l'encodeur
 et le débit cible. La mention VAAPI indique que le GPU est utilisé pour l'encodage.
 

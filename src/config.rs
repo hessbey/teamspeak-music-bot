@@ -57,7 +57,7 @@ impl Default for VideoConfig {
 			advertised_ip: None,
 			public_ip: false,
 			height: 1080,
-			fps: 30,
+			fps: 0,
 			bitrate_kbps: 0,
 			adaptive: true,
 			codec: VideoCodec::Auto,
@@ -69,20 +69,9 @@ impl Default for VideoConfig {
 }
 
 impl VideoConfig {
-	pub fn target(&self) -> u32 {
-		if self.bitrate_kbps != 0 {
-			return self.bitrate_kbps;
-		}
-		match self.height {
-			1080 => 5000,
-			720 => 2500,
-			_ => 1200,
-		}
-	}
-
 	pub fn valid(&self) -> bool {
 		matches!(self.height, 480 | 720 | 1080)
-			&& matches!(self.fps, 24 | 25 | 30)
+			&& matches!(self.fps, 0 | 24 | 25 | 30 | 50 | 60)
 			&& (self.bitrate_kbps == 0 || (500..=12000).contains(&self.bitrate_kbps))
 			&& (1..=32).contains(&self.max_viewers)
 			&& (15..=900).contains(&self.idle_seconds)

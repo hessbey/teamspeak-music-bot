@@ -40,7 +40,8 @@ pub struct VideoStatus {
 	pub viewers: usize,
 	pub limit: usize,
 	pub height: u16,
-	pub fps: u16,
+	pub fps: f64,
+	pub source_fps: Option<f64>,
 	pub encoders: Vec<(&'static str, u32)>,
 }
 

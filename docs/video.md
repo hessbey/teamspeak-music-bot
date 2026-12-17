@@ -35,14 +35,25 @@ Run `docker compose up -d --build` from the project directory to use local sourc
 On a LAN, use the host's LAN address. For Internet viewers behind a router, the host needs
 a reachable public address and the same UDP ports forwarded. This version has no TURN relay.
 WebRTC peers can see the bot's advertised address. Each viewer consumes additional upload
-bandwidth. At 1080p plan for about 5 Mbit/s of video per viewer plus 112 kbit/s of Opus
+bandwidth. At 1080p plan for about 5 Mbit/s per viewer at 30 fps or 8 Mbit/s at 60 fps, plus 112 kbit/s of Opus
 audio, protocol overhead and bursts.
 
 ## Quality and encoding
 
-The default is 1080p at 30 fps, capped by the available source resolution. The dashboard
-also supports 480p, 720p, 24 and 25 fps. An empty bitrate field selects 1200, 2500 or
-5000 kbit/s according to the resolution. A custom target can be 500–12000 kbit/s.
+The default is up to 1080p with **Automatic** frame rate (`fps = 0`). The bot chooses a
+rate at stream startup from yt-dlp metadata, using ffprobe for missing or rounded on-demand
+rates where available. It keeps fractional rates such as 60000/1001 and limits output
+to 60 fps. If detection fails, the fallback is 30 fps. A manual value of 24, 25, 30, 50 or
+60 is a ceiling. Existing explicit settings are preserved. To remove a previous 30 fps
+cap, select **Automatic** and save. Variable-rate sources use a constant output cadence.
+
+With the bitrate field empty the following video targets apply. A custom target can be 500–12000 kbit/s.
+
+| Resolution | Through 30 fps | Above 30 fps |
+|---|---:|---:|
+| 480p | 1200 kbit/s | 2000 kbit/s |
+| 720p | 2500 kbit/s | 4000 kbit/s |
+| 1080p | 5000 kbit/s | 8000 kbit/s |
 
 Automatic codec selection uses the viewer's WebRTC answer. The bot prefers compatible
 H.264 constrained baseline with packetization mode 1, falling back to VP8. A fixed codec
@@ -57,6 +68,9 @@ window. At about 5% loss it cuts the target by 25%. After three clean windows it
 10% of the initial target, up to the configured value. Without feedback the rate is
 unchanged. Changing rate restarts that encoder at a frame boundary and keeps the source,
 audio, WebRTC connections and RTP timeline running.
+
+Everyone follows the same source position, including late joiners. Each client buffers
+and renders the stream independently, so screen presentation times can differ.
 
 ## Intel graphics on Linux
 
@@ -110,6 +124,9 @@ Run `cargo test --locked two_viewers_receive_audio_and_video -- --ignored` with 
 to exercise two local WebRTC receivers with generated video and audio over H.264 and VP8. Also run
 `cargo test --locked -- --ignored twitch_timestamp adaptive_encoder` to test HLS timestamp
 discontinuities and RTP continuity after a bitrate change.
+Use `cargo test --locked five_viewers -- --ignored --nocapture` to compare frame timestamps
+and packet arrival times on five local WebRTC receivers. This does not measure screen delay.
+Run `cargo test --locked fractional_source -- --ignored` to check fractional-rate RTP timing.
 
 The separate `ts6_live_roundtrip` test sends actual chat commands. Use only a dedicated test
 server with a running bot in the default channel, default prefix and empty admin list.

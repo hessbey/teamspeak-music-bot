@@ -5,7 +5,7 @@ import st from '@/components/Video.module.css';
 import { api } from '@/lib/api';
 import { useBot } from '@/lib/bot';
 import { useBotName } from '@/lib/brand';
-import { useT } from '@/lib/i18n';
+import { useLang, useT } from '@/lib/i18n';
 import type { Snapshot, VideoConfig } from '@/lib/types';
 
 export default function Video() {
@@ -27,6 +27,8 @@ export default function Video() {
 function Studio({ state }: { state: Snapshot }) {
   const t = useT(messages);
   const { refresh } = useBot();
+  const { lang } = useLang();
+  const rate = (fps: number) => new Intl.NumberFormat(lang, { maximumFractionDigits: 3 }).format(fps);
   const [config, setConfig] = useState<VideoConfig | null>(null);
   const [saved, setSaved] = useState<VideoConfig | null>(null);
   const [url, setUrl] = useState('');
@@ -75,7 +77,9 @@ function Studio({ state }: { state: Snapshot }) {
   }
 
   const mode = config?.public_ip ? 'public' : config?.advertised_ip != null ? 'manual' : 'local';
-  const automatic = config?.height === 1080 ? 5000 : config?.height === 720 ? 2500 : 1200;
+  const highRate = config && (config.fps === 0 || config.fps > 30);
+  const automatic = config?.height === 1080 ? (highRate ? '5000–8000' : '5000')
+    : config?.height === 720 ? (highRate ? '2500–4000' : '2500') : (highRate ? '1200–2000' : '1200');
   return (
     <div className="stack">
       <section className={`card ${st.studio}`} aria-label={t.title}>
@@ -92,7 +96,9 @@ function Studio({ state }: { state: Snapshot }) {
         <div className={st.controls}>
           {live ? (
             <>
-              <h2 className="card-title">{live.platform} · {live.height}p · {live.fps} {t.fps}</h2>
+              <h2 className="card-title">{live.platform}{live.phase !== 'preparing' && ` · ${live.height}p · ${rate(live.fps)} ${t.fps}`}</h2>
+              {live.phase !== 'preparing' && (live.source_fps == null ? <small>{t.fallback}</small> :
+                live.source_fps !== live.fps && <small>{t.source} · {rate(live.source_fps)} {t.fps}</small>)}
               <div className="row">
                 <span className="px-chip">{t.viewers} {live.viewers} / {live.limit}</span>
                 {live.encoders.map(([name, rate]) => <span key={name} className="px-chip">{name}{rate ? ` · ${rate} kbit/s` : ''}</span>)}
@@ -131,10 +137,12 @@ function Studio({ state }: { state: Snapshot }) {
                 </label>
                 <label>{t.frameRate}
                   <select className="select" value={config.fps} onChange={(e) => change({ fps: +e.target.value })}>
-                    {[24, 25, 30].map(n => <option key={n} value={n}>{n} {t.fps}</option>)}
+                    <option value={0}>{t.auto}</option>
+                    {[24, 25, 30, 50, 60].map(n => <option key={n} value={n}>{n} {t.fps}</option>)}
                   </select>
                 </label>
               </div>
+              <small>{t.nativeRate}</small>
               <div className={st.pair}>
                 <label>{t.codec}
                   <select className="select" value={config.codec} onChange={(e) => change({ codec: e.target.value as VideoConfig['codec'] })}>
