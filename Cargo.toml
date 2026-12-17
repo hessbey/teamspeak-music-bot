@@ -1,6 +1,6 @@
 [package]
 name = "teamspeak-music-bot"
-version = "1.12.1"
+version = "1.13.0"
 edition = "2021"
 rust-version = "1.95"
 authors = ["hessbey"]
@@ -35,7 +35,7 @@ base64 = "0.23"
 slog = { version = "2", features = ["max_level_trace", "release_max_level_debug"] }
 tracing = "0.1"
 axum = "0.8"
-chrono = {version="0.4", default-features=false, features=["std"]}
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 argon2 = "0.6"
 ipnet = { version = "2", features = ["serde"] }
 parking_lot = "0.13"
