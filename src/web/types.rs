@@ -33,9 +33,23 @@ pub struct ClientInfo {
 	pub channel: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct VideoStatus {
+	pub platform: &'static str,
+	pub phase: &'static str,
+	pub viewers: usize,
+	pub limit: usize,
+	pub height: u16,
+	pub fps: u16,
+	pub encoders: Vec<(&'static str, u32)>,
+}
+
 /// Bot state shown by the dashboard (updated by the bot several times per second).
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Snapshot {
+	pub video: Option<VideoStatus>,
+	pub video_enabled: bool,
+	pub video_failed: bool,
 	pub version: &'static str,
 	pub connected: bool,
 	pub server_name: String,
@@ -119,6 +133,9 @@ pub enum WebCmd {
 	Settings(IdleConfig),
 	/// Shared dashboard appearance (Christmas theme).
 	Ui(crate::config::UiConfig),
+	VideoSettings(crate::config::VideoConfig),
+	VideoStart(String),
+	VideoStop,
 	ApplyConfig(Box<crate::panel_config::ConfigEdit>),
 	SetPasswordHash(String),
 	/// Plays saved playlist `id`.

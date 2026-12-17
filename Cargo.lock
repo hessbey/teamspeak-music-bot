@@ -3507,6 +3507,7 @@ version = "1.12.1"
 dependencies = [
  "anyhow",
  "argon2",
+ "async-trait",
  "audiopus",
  "axum",
  "base64 0.23.1",
@@ -3520,6 +3521,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "slog",
+ "socket2 0.6.5",
  "subtle",
  "tokio",
  "toml 1.2.3+spec-1.1.0",

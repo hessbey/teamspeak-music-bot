@@ -1,0 +1,299 @@
+//! One decoder feeds at most one encoder per negotiated codec. Replace only
+//! that encoder at a frame boundary so changing rate never seeks the source.
+use super::VideoConfig;
+use anyhow::{ensure, Context, Result};
+use parking_lot::Mutex;
+use std::{process::Stdio, sync::Arc, time::Duration};
+use tokio::{
+	io::{AsyncReadExt, AsyncWriteExt},
+	process::{Child, ChildStdout, Command},
+	time::timeout,
+};
+
+pub(super) const PAYLOADS: [u8; 2] = [96, 102];
+
+#[derive(Clone, Copy)]
+pub(super) struct Rate {
+	pub current: u32,
+	ceiling: u32,
+	clean: u8,
+}
+impl Rate {
+	pub fn new(ceiling: u32) -> Self {
+		Self { current: ceiling, ceiling, clean: 0 }
+	}
+	// RTCP fraction lost is measured in units of 1/256. Never increase on silence.
+	pub fn observe(&mut self, loss: Option<u16>) {
+		match loss {
+			Some(13..) => {
+				self.current = (self.current * 3 / 4).max(500);
+				self.clean = 0;
+			}
+			Some(0..=2) => {
+				self.clean += 1;
+				if self.clean == 3 {
+					self.current = (self.current + self.ceiling / 10).min(self.ceiling);
+					self.clean = 0;
+				}
+			}
+			_ => self.clean = 0,
+		}
+	}
+}
+
+#[derive(Default)]
+struct State {
+	size: Option<(u16, u16)>,
+	target: [u32; 2],
+	running: [Option<(&'static str, u32)>; 2],
+}
+
+#[derive(Clone)]
+pub(super) struct Control {
+	pub cfg: VideoConfig,
+	state: Arc<Mutex<State>>,
+}
+impl Control {
+	pub fn new(cfg: VideoConfig, target: [u32; 2]) -> Self {
+		Self { cfg, state: Arc::new(Mutex::new(State { target, ..Default::default() })) }
+	}
+	pub fn status(&self) -> Vec<(&'static str, u32)> {
+		self.state.lock().running.iter().flatten().copied().collect()
+	}
+	pub fn set(&self, target: [u32; 2]) {
+		self.state.lock().target = target;
+	}
+	pub fn targets(&self) -> [u32; 2] {
+		self.state.lock().target
+	}
+	pub fn copied(&self) {
+		self.state.lock().running[1] = Some(("H.264 copy", 0));
+	}
+	// Keep smaller sources at native resolution and avoid spending CPU on an upscale.
+	pub fn limit_size(&self, meta: &str) {
+		let mut fields = meta.split_whitespace();
+		let mut dimension = || fields.next()?.parse::<u16>().ok().map(|v| v & !1);
+		if let (Some(w), Some(h)) = (dimension(), dimension()) {
+			let (max_w, max_h) = self.size();
+			if w >= 16 && h >= 16 && w <= max_w && h <= max_h {
+				self.state.lock().size = Some((w, h));
+			}
+		}
+	}
+	pub fn size(&self) -> (u16, u16) {
+		self.state.lock().size.unwrap_or((
+			match self.cfg.height {
+				1080 => 1920,
+				720 => 1280,
+				_ => 854,
+			},
+			self.cfg.height,
+		))
+	}
+}
+
+struct Encoder {
+	child: Child,
+	kbps: u32,
+}
+impl Encoder {
+	fn open(tool: &str, c: &Control, i: usize, kbps: u32, hw: bool, url: &str) -> Result<Self> {
+		let mut cmd = Command::new(tool);
+		let (w, h) = c.size();
+		cmd.args(["-nostdin", "-loglevel", "error"]);
+		if hw {
+			cmd.args(["-vaapi_device", "/dev/dri/renderD128"]);
+		}
+		let fps = c.cfg.fps.to_string();
+		cmd.args([
+			"-f",
+			"rawvideo",
+			"-pixel_format",
+			"yuv420p",
+			"-video_size",
+			&format!("{w}x{h}"),
+			"-framerate",
+			&fps,
+			"-i",
+			"pipe:0",
+			"-an",
+		]);
+		let name = match (i, hw) {
+			(0, false) => {
+				cmd.args(["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "6", "-threads", "4", "-lag-in-frames", "0"]);
+				"VP8"
+			}
+			(0, true) => {
+				cmd.args(["-vf", "format=nv12,hwupload", "-c:v", "vp8_vaapi"]);
+				"VP8 VAAPI"
+			}
+			(_, false) => {
+				cmd.args([
+					"-c:v",
+					"libx264",
+					"-profile:v",
+					"baseline",
+					"-preset",
+					"veryfast",
+					"-tune",
+					"zerolatency",
+					"-threads",
+					"4",
+					"-x264-params",
+					"repeat-headers=1:scenecut=0",
+				]);
+				"H.264"
+			}
+			(_, true) => {
+				cmd.args([
+					"-vf",
+					"format=nv12,hwupload",
+					"-c:v",
+					"h264_vaapi",
+					"-profile:v",
+					"constrained_baseline",
+					"-bf",
+					"0",
+					"-bsf:v",
+					"dump_extra=freq=keyframe",
+				]);
+				"H.264 VAAPI"
+			}
+		};
+		let rate = format!("{kbps}k");
+		let child = cmd
+			.args([
+				"-g",
+				&fps,
+				"-b:v",
+				&rate,
+				"-maxrate",
+				&rate,
+				"-bufsize",
+				&rate,
+				"-f",
+				"rtp",
+				"-payload_type",
+				&PAYLOADS[i].to_string(),
+				url,
+			])
+			.stdin(Stdio::piped())
+			.stdout(Stdio::null())
+			.stderr(Stdio::null())
+			.kill_on_drop(true)
+			.spawn()
+			.context("video encoder")?;
+		c.state.lock().running[i] = Some((name, kbps));
+		Ok(Self { child, kbps })
+	}
+
+	async fn finish(mut self) -> Result<()> {
+		drop(self.child.stdin.take());
+		ensure!(timeout(Duration::from_secs(3), self.child.wait()).await??.success(), "encoder stopped unexpectedly");
+		Ok(())
+	}
+}
+
+pub(super) async fn encode(mut input: ChildStdout, c: &Control, tool: &str, url: &str) -> Result<()> {
+	let (w, h) = c.size();
+	let mut buffer = vec![0; usize::from(w) * usize::from(h) * 3 / 2];
+	let mut encoders: [Option<Encoder>; 2] = [None, None];
+	let mut hw = [c.cfg.hardware && std::path::Path::new("/dev/dri/renderD128").exists(); 2];
+	loop {
+		match input.read_exact(&mut buffer).await {
+			Ok(_) => {}
+			Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+			Err(e) => return Err(e.into()),
+		}
+		for (i, kbps) in c.targets().into_iter().enumerate() {
+			let slot = &mut encoders[i];
+			if slot.as_ref().is_some_and(|e| e.kbps != kbps) {
+				slot.take().unwrap().finish().await?;
+				c.state.lock().running[i] = None;
+			}
+			if kbps == 0 {
+				continue;
+			}
+			loop {
+				if slot.is_none() {
+					*slot = Some(Encoder::open(tool, c, i, kbps, hw[i], url)?);
+				}
+				let child = &mut slot.as_mut().unwrap().child;
+				let written = timeout(Duration::from_secs(3), child.stdin.as_mut().unwrap().write_all(&buffer)).await;
+				if matches!(written, Ok(Ok(()))) {
+					break;
+				}
+				ensure!(hw[i], "software video encoder stalled or stopped");
+				tracing::warn!("VAAPI unavailable for video payload {}, retrying in software", PAYLOADS[i]);
+				hw[i] = false;
+				let _ = child.kill().await;
+				*slot = None;
+			}
+		}
+	}
+	for encoder in encoders.into_iter().flatten() {
+		encoder.finish().await?;
+	}
+	Ok(())
+}
+
+// Every new FFmpeg process chooses random RTP sequence and timestamp bases.
+// Map these back onto the same timeline before WebRTC applies its own SSRC.
+#[derive(Default)]
+pub(super) struct Timeline {
+	source: Option<[u8; 4]>,
+	seq: u16,
+	timestamp: u32,
+	offset: u32,
+}
+impl Timeline {
+	pub fn map(&mut self, packet: &mut [u8], fps: u16) {
+		let source = packet[8..12].try_into().unwrap();
+		let ts = u32::from_be_bytes(packet[4..8].try_into().unwrap());
+		if self.source.is_some_and(|s| s != source) {
+			self.offset = self.timestamp.wrapping_add(90000 / u32::from(fps)).wrapping_sub(ts);
+		}
+		self.source = Some(source);
+		self.timestamp = ts.wrapping_add(self.offset);
+		self.seq = self.seq.wrapping_add(1);
+		packet[2..4].copy_from_slice(&self.seq.to_be_bytes());
+		packet[4..8].copy_from_slice(&self.timestamp.to_be_bytes());
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	#[test]
+	fn rtcp_reduces_then_recovers_without_exceeding_target() {
+		let mut rate = Rate::new(5000);
+		rate.observe(Some(20));
+		assert_eq!(rate.current, 3750);
+		for _ in 0..6 {
+			rate.observe(None);
+		}
+		assert_eq!(rate.current, 3750);
+		for _ in 0..12 {
+			rate.observe(Some(0));
+		}
+		assert_eq!(rate.current, 5000);
+		for _ in 0..20 {
+			rate.observe(Some(200));
+		}
+		assert_eq!(rate.current, 500);
+	}
+	#[test]
+	fn new_encoder_keeps_rtp_continuous() {
+		let mut t = Timeline::default();
+		let mut p = [0; 12];
+		p[4..8].copy_from_slice(&200_u32.to_be_bytes());
+		t.map(&mut p, 30);
+		p[11] = 1;
+		p[4] = 128;
+		t.map(&mut p, 30);
+		assert_eq!(t.timestamp, 3200);
+		assert_eq!(t.seq, 2);
+		t.map(&mut [0, 0, 0, 0, 128, 0, 0, 200, 0, 0, 0, 1], 30);
+		assert_eq!(t.timestamp, 3200);
+	}
+}

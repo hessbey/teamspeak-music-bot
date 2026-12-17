@@ -166,15 +166,16 @@ pour retirer le conteneur de test. Le dossier de test reste sur la machine.
 
 **Pour activer la vidéo sur le bot habituel**
 
-Cette fonction expérimentale utilise le même pseudo et la même connexion que la musique.
-Ajoute cette section à `data/config.toml`. Remplace l'adresse d'exemple par l'IPv4 de la machine
-qui héberge le **bot**, joignable par les spectateurs.
+Dans l'onglet **Vidéo** en haut du tableau de bord, coche **Activer la vidéo**, choisis
+l'adresse du bot et enregistre. Le mot de passe du tableau de bord ou un compte TeamSpeak
+explicitement désigné comme administrateur donne accès à ces réglages.
 
-```toml
-[video]
-enabled = true
-advertised_ip = "192.168.1.20"
-```
+- Sur ton réseau local, sélectionne **IPv4 manuelle** et indique l'adresse locale de
+  l'ordinateur qui héberge le bot.
+- Pour des spectateurs sur Internet, **Détecter mon IPv4 publique** interroge ipify au
+  début de chaque live. Si l'adresse d'entrée est différente, renseigne-la manuellement.
+  Vérifie les règles du pare-feu et la redirection des ports sur le routeur.
+- Le mode **Interfaces de la machine** convient à un hôte directement joignable.
 
 Avec Docker, ajoute les ports du live dans `docker-compose.override.yml` en conservant
 tes éventuelles autres options.
@@ -186,14 +187,25 @@ services:
       - "50000-50031:50000-50031/udp"
 ```
 
-Lance `docker compose up -d --build` pour utiliser le code local. Sur Internet, les spectateurs
-doivent pouvoir joindre ces ports UDP sur l'adresse annoncée. Le partage est direct (P2P).
-Les spectateurs voient cette adresse et chacun consomme environ 2,5 Mbit/s de débit montant.
+Lance `docker compose up -d --build` pour utiliser le code local.
+Sur Linux avec un GPU Intel, le fichier [compose.video-intel.yml](compose.video-intel.yml)
+publie déjà cette plage UDP et donne au bot accès au GPU. Pour une nouvelle installation,
+lance `docker compose -f docker-compose.yml -f compose.video-intel.yml up -d --build`.
+Si tu as déjà un fichier de surcharge, intègre les options du fichier Intel à celui-ci
+en conservant tes autres réglages. Le pilote Intel est installé dans l'image Docker.
 
-Dans le canal du bot, tape `!live` suivi d'un lien YouTube ou Twitch. Ouvre le partage du bot
+Sur Internet, les spectateurs
+doivent pouvoir joindre ces ports UDP sur l'adresse annoncée. Le partage est direct (P2P).
+Les spectateurs voient cette adresse. Prévois environ 5 Mbit/s par spectateur en 1080p
+à 30 images/s, auxquels s'ajoutent le son et les données de transport. Le mode automatique
+choisit H.264 ou VP8 selon le lecteur. L'onglet affiche le nombre de spectateurs, l'encodeur
+et le débit cible. La mention VAAPI indique que le GPU est utilisé pour l'encodage.
+
+Colle un lien YouTube ou Twitch dans l'onglet **Vidéo** et clique sur **Lancer le live**.
+Tu peux aussi taper `!live` suivi du lien dans le canal du bot. Ouvre le partage du bot
 pour démarrer la lecture. La musique reste en pause pendant le live. Tape `!livestop` pour
-arrêter. Le live s'arrête aussi après 90 secondes sans spectateur. Seuls les membres du canal
-peuvent regarder, dans la limite de huit personnes. Si la liste des administrateurs est vide,
+arrêter. Par défaut, le live s'arrête après 90 secondes sans spectateur et accepte huit
+spectateurs du canal. Ces deux valeurs sont réglables. Si la liste des administrateurs est vide,
 tout le canal peut lancer et arrêter un live. Utilise uniquement des contenus dont la diffusion
 est autorisée. [Détails et dépannage](docs/video.md) (en anglais).
 

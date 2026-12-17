@@ -61,7 +61,17 @@ buffer_seconds = 10
 # Experimental TS6 screen sharing. See docs/video.md for Docker networking.
 [video]
 enabled = false
-# Set to the bot host's IPv4 address reachable by viewers when using Docker or NAT.
+# The Video tab can save these options in settings.json.
+height = 1080
+fps = 30
+bitrate_kbps = 0   # Automatic target for the selected resolution
+adaptive = true
+codec = "auto"     # auto, h264 or vp8
+hardware = true    # Try VAAPI when the render node is available
+max_viewers = 8
+idle_seconds = 90
+public_ip = false  # Look up the public IPv4 with ipify at stream start if enabled
+# Use either public_ip or advertised_ip. Set advertised_ip to the bot host's IPv4 address reachable by viewers when using Docker or NAT.
 # advertised_ip = "192.168.1.20"
 
 [tools]

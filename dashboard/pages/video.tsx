@@ -1,0 +1,184 @@
+import Head from 'next/head';
+import { useEffect, useState, type FormEvent } from 'react';
+import { messages } from '@/components/Video.messages';
+import st from '@/components/Video.module.css';
+import { api } from '@/lib/api';
+import { useBot } from '@/lib/bot';
+import { useBotName } from '@/lib/brand';
+import { useT } from '@/lib/i18n';
+import type { Snapshot, VideoConfig } from '@/lib/types';
+
+export default function Video() {
+  const { state } = useBot();
+  const name = useBotName();
+  const t = useT(messages);
+  if (!state) return null;
+  return (
+    <>
+      <Head><title>{t.title} · {name}</title></Head>
+      <div className="page-head">
+        <div><h1 className="page-title">{t.title}</h1><p className="page-sub">{t.subtitle}</p></div>
+      </div>
+      <Studio key={String(state.me.can.settings)} state={state} />
+    </>
+  );
+}
+
+function Studio({ state }: { state: Snapshot }) {
+  const t = useT(messages);
+  const { refresh } = useBot();
+  const [config, setConfig] = useState<VideoConfig | null>(null);
+  const [saved, setSaved] = useState<VideoConfig | null>(null);
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const admin = state.me.can.settings;
+  const controller = state.me.can.admin && state.me.can.control;
+  const dirty = JSON.stringify(config) !== JSON.stringify(saved);
+  const live = state.video;
+  const status = !state.connected ? t.offline : live ? t[live.phase] : state.video_enabled ? t.idle : t.disabled;
+
+  useEffect(() => {
+    if (!admin) return;
+    let active = true;
+    api.video().then((v) => {
+      if (active) { setConfig(v); setSaved(v); }
+    }).catch((e: Error) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [admin, attempt]);
+
+  function change(patch: Partial<VideoConfig>) {
+    setConfig((c) => c && { ...c, ...patch });
+    setNotice('');
+    setError('');
+  }
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try { await action(); await refresh(); }
+    catch (e) { setError(e instanceof Error ? e.message : t.error); }
+    finally { setBusy(false); }
+  }
+
+  function save(e: FormEvent) {
+    e.preventDefault();
+    if (!config || (live && !config.enabled && !window.confirm(t.confirm))) return;
+    void run(async () => {
+      await api.saveVideo(config);
+      setSaved(config);
+      setNotice(t.saved);
+    });
+  }
+
+  const mode = config?.public_ip ? 'public' : config?.advertised_ip != null ? 'manual' : 'local';
+  const automatic = config?.height === 1080 ? 5000 : config?.height === 720 ? 2500 : 1200;
+  return (
+    <div className="stack">
+      <section className={`card ${st.studio}`} aria-label={t.title}>
+        <div className={st.screen} data-live={live?.phase === 'live'}>
+          <svg viewBox="0 0 42 28" width="126" height="84" aria-hidden="true" shapeRendering="crispEdges">
+            <path fill="#1b1324" d="M1 1h40v21H1zM17 22h8v3h5v2H12v-2h5z"/>
+            <path fill="#d48a43" d="M2 2h38v19H2z"/>
+            <path fill="#ffd77b" d="M2 2h38v1H2zM2 3h1v17H2zM13 25h16v1H13z"/>
+            <path fill="#201934" d="M4 4h34v15H4z"/>
+            <path fill="currentColor" d="M17 6h2v1h2v1h2v1h2v1h2v3h-2v1h-2v1h-2v1h-2v1h-2zM34 20h3v1h-3z"/>
+          </svg>
+          <strong aria-live="polite">{status}</strong>
+        </div>
+        <div className={st.controls}>
+          {live ? (
+            <>
+              <h2 className="card-title">{live.platform} · {live.height}p · {live.fps} {t.fps}</h2>
+              <div className="row">
+                <span className="px-chip">{t.viewers} {live.viewers} / {live.limit}</span>
+                {live.encoders.map(([name, rate]) => <span key={name} className="px-chip">{name}{rate ? ` · ${rate} kbit/s` : ''}</span>)}
+              </div>
+              <p>{t.join}</p>
+              {controller && <button type="button" className="btn btn--danger" disabled={busy} onClick={() => void run(async () => { await api.stream(null); })}>{t.stop}</button>}
+            </>
+          ) : (
+            <form onSubmit={(e) => { e.preventDefault(); void run(async () => { await api.stream(url.trim()); }); }}>
+              <label htmlFor="source" className="card-title">{t.url}</label>
+              <div className={st.source}>
+                <input id="source" className="input" type="url" required maxLength={2048} placeholder="https://www.youtube.com/…"
+                  value={url} onChange={(e) => setUrl(e.target.value)} disabled={!controller || busy} />
+                <button className="btn btn--primary" disabled={busy || dirty || !controller || !url.trim() || !state.connected || !state.video_enabled || !!state.blindtest}>
+                  <span className="px-icon px-icon--lecture" aria-hidden="true" />{t.start}
+                </button>
+              </div>
+              <p className="muted">{!controller ? t.access : dirty ? t.dirty : !state.video_enabled ? t.off : t.help}</p>
+              {state.video_failed && <p role="alert">{t.failed}</p>}
+            </form>
+          )}
+        </div>
+      </section>
+      {admin && !config && (error ? <button type="button" className="btn" onClick={() => {setError(''); setAttempt(attempt + 1);}}>{t.retry}</button> : <p>{t.loading}</p>)}
+      {admin && config && (
+        <form onSubmit={save} className="stack">
+          <fieldset disabled={busy} className={st.grid}>
+            <section className={`card ${st.fields}`}>
+              <h2 className="card-title">{t.output}</h2>
+              <label className={st.check}><input type="checkbox" checked={config.enabled} onChange={(e) => change({ enabled: e.target.checked })} />{t.enable}</label>
+              <div className={st.pair}>
+                <label>{t.resolution}
+                  <select className="select" value={config.height} onChange={(e) => change({ height: +e.target.value })}>
+                    {[480, 720, 1080].map(n => <option key={n} value={n}>{n}p</option>)}
+                  </select>
+                </label>
+                <label>{t.frameRate}
+                  <select className="select" value={config.fps} onChange={(e) => change({ fps: +e.target.value })}>
+                    {[24, 25, 30].map(n => <option key={n} value={n}>{n} {t.fps}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className={st.pair}>
+                <label>{t.codec}
+                  <select className="select" value={config.codec} onChange={(e) => change({ codec: e.target.value as VideoConfig['codec'] })}>
+                    <option value="auto">{t.auto}</option><option value="h264">H.264</option><option value="vp8">VP8</option>
+                  </select>
+                </label>
+                <label>{t.bitrate}
+                  <input type="number" className="input" min={config.bitrate_kbps === 0 ? 0 : 500} max={12000} value={config.bitrate_kbps || ''}
+                    placeholder={`${t.auto} · ${automatic}`} onChange={(e) => change({ bitrate_kbps: +e.target.value })} />
+                </label>
+              </div>
+              {config.codec !== 'auto' && <small>{t.forced}</small>}
+              <div>
+                <label className={st.check}><input type="checkbox" checked={config.adaptive} onChange={(e) => change({ adaptive: e.target.checked })} />{t.adaptive}</label>
+                <small>{t.adaptiveHint}</small>
+              </div>
+              <div>
+                <label className={st.check}><input type="checkbox" checked={config.hardware} onChange={(e) => change({ hardware: e.target.checked })} />{t.hardware}</label>
+                <small>{t.hardwareHint}</small>
+              </div>
+            </section>
+            <section className={`card ${st.fields}`}>
+              <h2 className="card-title">{t.network}</h2>
+              <div className={st.pair}>
+                <label>{t.max}<input type="number" className="input" min="1" max="32" required value={config.max_viewers || ''} onChange={(e) => change({max_viewers: +e.target.value})} /></label>
+                <label>{t.timeout}<input type="number" className="input" min="15" max="900" required value={config.idle_seconds || ''} onChange={(e) => change({idle_seconds: +e.target.value})} /></label>
+              </div>
+              <label>{t.address}
+                <select className="select" value={mode} onChange={(e) => change({public_ip: e.target.value === 'public', advertised_ip: e.target.value === 'manual' ? saved?.advertised_ip ?? '' : null})}>
+                  <option value="local">{t.local}</option><option value="manual">{t.manual}</option><option value="public">{t.public}</option>
+                </select>
+              </label>
+              {mode === 'manual' && <label>{t.ip}<input className="input" required maxLength={15} pattern="([0-9]{1,3}[.]){3}[0-9]{1,3}" value={config.advertised_ip ?? ''} onChange={(e) => change({advertised_ip: e.target.value})} /></label>}
+              {mode === 'public' && <p>{t.publicHint}</p>}
+              <small>{t.ports}</small>
+            </section>
+          </fieldset>
+          <div className={`card ${st.save}`}>
+            <span role="status">{notice || t.next}</span>
+            <button className="btn btn--primary" disabled={busy || !dirty}>{busy ? t.saving : t.save}</button>
+          </div>
+        </form>
+      )}
+      {error && <div className="banner" role="alert">{error}</div>}
+    </div>
+  );
+}

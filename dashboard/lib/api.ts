@@ -24,6 +24,7 @@ import type {
   Snapshot,
   StatsView,
   VerifyBody,
+  VideoConfig,
 } from './types';
 import { initialLang, type Catalog, type Lang } from './i18n/core.ts';
 
@@ -163,6 +164,10 @@ export const api = {
   action: (a: Action) => request<ApiMessage>('/api/action', a),
   lyrics: () => request<Lyrics>('/api/lyrics'),
 
+  video: () => request<VideoConfig>('/api/video', undefined, 8000),
+  saveVideo: (config: VideoConfig) => request<ApiMessage>('/api/video', config, 10000),
+  stream: (url: string | null) =>
+    request<ApiMessage>('/api/video/control', url === null ? { action: 'stop' } : { action: 'start', url }, 10000),
   config: () => request<ConfigView>('/api/config'),
   saveConfig: (edit: ConfigEdit) => request<ApiMessage>('/api/config', edit),
   changePassword: (current: string, next: string) => request<ApiMessage>('/api/password', { current, new: next }),

@@ -2,6 +2,54 @@
 
 use super::*;
 
+pub(super) async fn video_get(State(st): State<St>, headers: HeaderMap) -> Response {
+	if let Err(e) = require(&st, &headers, Op::ConfigGet) {
+		return web_err(e);
+	}
+	Json(st.cfg.read().unwrap().video.clone()).into_response()
+}
+
+pub(super) async fn video_post(
+	State(st): State<St>,
+	headers: HeaderMap,
+	JsonBody(cfg): JsonBody<crate::config::VideoConfig>,
+) -> Response {
+	let me = match require(&st, &headers, Op::ConfigPost) {
+		Ok(c) => c,
+		Err(e) => return web_err(e),
+	};
+	match send_to_bot(&st, WebCmd::VideoSettings(cfg), Requester::from(&me), me.lang).await {
+		Ok(msg) => json_ok(msg),
+		Err(e) => web_err(e),
+	}
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
+pub(super) enum VideoControl {
+	Start { url: String },
+	Stop,
+}
+
+pub(super) async fn video_control(
+	State(st): State<St>,
+	headers: HeaderMap,
+	JsonBody(action): JsonBody<VideoControl>,
+) -> Response {
+	let me = match require(&st, &headers, Op::Stop) {
+		Ok(c) => c,
+		Err(e) => return web_err(e),
+	};
+	let cmd = match action {
+		VideoControl::Start { url } => WebCmd::VideoStart(url),
+		VideoControl::Stop => WebCmd::VideoStop,
+	};
+	match send_to_bot(&st, cmd, Requester::from(&me), me.lang).await {
+		Ok(msg) => json_ok(msg),
+		Err(e) => web_err(e),
+	}
+}
+
 pub(super) async fn config_get(State(st): State<St>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
 	if let Err(e) = require(&st, &headers, Op::ConfigGet) {
 		return web_err(e);

@@ -6,6 +6,13 @@ set -e
 if [ "$(id -u)" = "0" ]; then
 	mkdir -p /data
 	chown -R bot:bot /data 2>/dev/null || echo "Warning: could not change the owner of /data."
+	# The render node's numeric GID varies by host. Preserve only that group.
+	if [ -c /dev/dri/renderD128 ]; then
+		render_gid=$(stat -c %g /dev/dri/renderD128)
+		if [ "$render_gid" -gt 0 ]; then
+			exec setpriv --reuid=bot --regid=bot --groups "$render_gid" "$0" "$@"
+		fi
+	fi
 	exec setpriv --reuid=bot --regid=bot --init-groups "$0" "$@"
 fi
 

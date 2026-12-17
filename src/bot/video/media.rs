@@ -6,8 +6,12 @@ use anyhow::{ensure, Context, Result};
 use reqwest::Url;
 use tokio::{net::UdpSocket, process::Command, sync::broadcast, time::timeout};
 
-use super::peer::Frame;
+use super::{
+	encoder::{self, Control, Timeline, PAYLOADS},
+	peer::Frame,
+};
 use crate::config::ToolsConfig;
+use crate::config::{VideoCodec, VideoConfig};
 
 pub(super) struct Source {
 	pub name: &'static str,
@@ -61,17 +65,60 @@ pub(super) enum Input {
 	Muxed,
 	Split,
 	TwitchLive,
+	Copy(bool),
+}
+
+// Only copy bounded on-demand constrained-baseline AVC. Live playlists need
+// timestamp repair, and a copy cannot honour dynamic bitrate changes.
+fn can_copy(meta: &str, cfg: &VideoConfig) -> bool {
+	if cfg.adaptive || cfg.codec != VideoCodec::H264 {
+		return false;
+	}
+	let fields = meta.split_whitespace().collect::<Vec<_>>();
+	let [width, height, fps, rate, codec, "False"] = fields.as_slice() else {
+		return false;
+	};
+	let Some(avc) = codec.strip_prefix("avc1.").and_then(|s| u32::from_str_radix(s, 16).ok()) else {
+		return false;
+	};
+	let max_width = match cfg.height {
+		1080 => 1920,
+		720 => 1280,
+		_ => 854,
+	};
+	avc >> 16 == 0x42
+		&& avc & 0x4000 != 0
+		&& avc & 255 <= if cfg.height > 720 { 40 } else { 31 }
+		&& width.parse::<u16>().is_ok_and(|w| w > 0 && w <= max_width)
+		&& height.parse::<u16>().is_ok_and(|h| h > 0 && h <= cfg.height)
+		&& fps.parse::<f32>().is_ok_and(|f| f > 0.0 && f <= f32::from(cfg.fps))
+		&& rate.parse::<f64>().is_ok_and(|r| r > 0.0 && r <= f64::from(cfg.target()))
 }
 
 // A single muxed HLS/HTTP input for broadcasts, or separate video and audio for YouTube VOD.
 // Do not log the resolved URLs: these can contain signed access tokens.
-pub(super) async fn resolve(tools: &ToolsConfig, source: Source) -> Result<(Command, Input)> {
-	let format = "b[height<=720]/bv[height<=720][protocol=https]+ba[protocol=https]/b/bv[protocol=https]+ba[protocol=https]";
+pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Control) -> Result<(Command, Input)> {
+	let cfg = &control.cfg;
+	let h = cfg.height;
+	let format =
+		format!("bv[height<={h}][protocol=https]+ba[protocol=https]/b[height<={h}]/b/bv[protocol=https]+ba[protocol=https]");
 	let out = timeout(
 		Duration::from_secs(40),
 		Command::new(&tools.ytdlp)
 			.args(crate::resolve::base_args(tools))
-			.args(["--no-playlist", "--no-warnings", "--quiet", "--get-url", "-f", format, "--", &source.url])
+			.args([
+				"--no-playlist",
+				"--no-warnings",
+				"--quiet",
+				"--print",
+				"%(width)s %(height)s %(fps)s %(tbr)s %(vcodec)s %(is_live)s",
+				"--print",
+				"%(urls)s",
+				"-f",
+				&format,
+				"--",
+				&source.url,
+			])
 			.stdin(Stdio::null())
 			.stderr(Stdio::null())
 			.kill_on_drop(true)
@@ -79,12 +126,19 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source) -> Result<(Comm
 	)
 	.await??;
 	ensure!(out.status.success(), "yt-dlp could not resolve {}", source.name);
-	let urls = String::from_utf8(out.stdout)?.lines().map(str::to_owned).collect::<Vec<_>>();
+	let output = String::from_utf8(out.stdout)?;
+	let mut lines = output.lines();
+	let meta = lines.next().unwrap_or_default();
+	control.limit_size(meta);
+	let copy = can_copy(meta, cfg) && !source.twitch_live;
+	let urls = lines.map(str::to_owned).collect::<Vec<_>>();
 	ensure!(
 		(1..=2).contains(&urls.len()) && urls.iter().all(|u| Url::parse(u).is_ok_and(|u| u.scheme() == "https")),
 		"unexpected media inputs"
 	);
-	let input = if urls.len() == 2 {
+	let input = if copy {
+		Input::Copy(urls.len() == 2)
+	} else if urls.len() == 2 {
 		Input::Split
 	} else if source.twitch_live {
 		Input::TwitchLive
@@ -111,8 +165,19 @@ fn command(tools: &ToolsConfig, urls: &[String], input: Input) -> Command {
 	cmd
 }
 
-pub(super) async fn stream(mut cmd: Command, input: Input, packets: broadcast::Sender<Frame>) -> Result<()> {
+pub(super) async fn stream(
+	mut cmd: Command,
+	input: Input,
+	packets: broadcast::Sender<Frame>,
+	control: Control,
+	tool: &str,
+) -> Result<()> {
 	let video = UdpSocket::bind("127.0.0.1:0").await?;
+	// A 1080p keyframe can arrive as hundreds of RTP fragments in one burst,
+	// especially when both encoders emit keyframes at the same time.
+	if let Err(e) = socket2::SockRef::from(&video).set_recv_buffer_size(4 * 1024 * 1024) {
+		tracing::warn!("Could not increase the local video receive buffer: {e}");
+	}
 	let audio = UdpSocket::bind("127.0.0.1:0").await?;
 	let endpoint = |s: &UdpSocket| -> std::io::Result<String> { Ok(format!("rtp://{}?pkt_size=1150", s.local_addr()?)) };
 	// Twitch HLS transitions can jump by hours, or switch from 30 to 60 fps. Pace
@@ -122,47 +187,25 @@ pub(super) async fn stream(mut cmd: Command, input: Input, packets: broadcast::S
 	} else {
 		""
 	};
-	let filter = format!("{timing}fps=30,scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1");
-	// One encode for the whole channel. Periodic keyframes let a viewer join mid-stream.
-	cmd.args([
-		"-map",
-		"0:v:0",
-		"-an",
-		"-vf",
-		&filter,
-		"-pix_fmt",
-		"yuv420p",
-		"-c:v",
-		"libvpx",
-		"-deadline",
-		"realtime",
-		"-cpu-used",
-		"6",
-		"-threads",
-		"4",
-		"-lag-in-frames",
-		"0",
-		"-g",
-		"30",
-		"-b:v",
-		"2200k",
-		"-maxrate",
-		"2500k",
-		"-bufsize",
-		"2500k",
-		"-f",
-		"rtp",
-		"-payload_type",
-		"96",
-		&endpoint(&video)?,
-	]);
+	let url = endpoint(&video)?;
+	let (w, h) = control.size();
+	let fps = control.cfg.fps;
+	let copy = matches!(input, Input::Copy(_));
+	cmd.args(["-map", "0:v:0", "-an"]);
+	if copy {
+		control.copied();
+		cmd.args(["-c:v", "copy", "-bsf:v", "h264_mp4toannexb", "-f", "rtp", "-payload_type", "102", &url]);
+	} else {
+		let filter=format!("{timing}fps={fps},scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1");
+		cmd.args(["-vf", &filter, "-pix_fmt", "yuv420p", "-threads", "2", "-f", "rawvideo", "pipe:1"]);
+	}
 	if input == Input::TwitchLive {
 		cmd.args(["-af", "asetpts=N/SR/TB,arealtime"]);
 	}
 	let mut child = cmd
 		.args([
 			"-map",
-			if input == Input::Split { "1:a:0" } else { "0:a:0" },
+			if matches!(input, Input::Split | Input::Copy(true)) { "1:a:0" } else { "0:a:0" },
 			"-vn",
 			"-c:a",
 			"libopus",
@@ -179,39 +222,69 @@ pub(super) async fn stream(mut cmd: Command, input: Input, packets: broadcast::S
 			&endpoint(&audio)?,
 		])
 		.stdin(Stdio::null())
-		.stdout(Stdio::null())
+		.stdout(if copy { Stdio::null() } else { Stdio::piped() })
 		.stderr(Stdio::null())
 		.kill_on_drop(true)
 		.spawn()
 		.context("starting FFmpeg")?;
 	let mut v = [0; 1500];
 	let mut a = [0; 1500];
-	let mut seen = [false; 2];
-	let mut last = [tokio::time::Instant::now(); 2];
-	loop {
-		let (index, data) = tokio::select! {
-			n = video.recv(&mut v) => (0, &v[..n?]),
-			n = audio.recv(&mut a) => (1, &a[..n?]),
-			status = child.wait() => {
-				ensure!(status?.success() && seen == [true, true], "FFmpeg ended without a complete stream");
-				return Ok(());
-			}
-			_ = tokio::time::sleep(Duration::from_secs(25)) => anyhow::bail!("media stalled"),
-		};
-		if data.len() < 12 || data[1] & 127 != [96, 111][index] {
-			continue;
+	let mut timelines = [Timeline::default(), Timeline::default()];
+	let mut last = [tokio::time::Instant::now(); 3];
+	let mut seen = [false; 3];
+	let stdout = child.stdout.take();
+	let pipeline = async {
+		if let Some(pipe) = stdout {
+			encoder::encode(pipe, &control, tool, &url).await?;
 		}
-		last[index] = tokio::time::Instant::now();
-		ensure!(last[1 - index].elapsed() < Duration::from_secs(25), "{} stalled for 25s", ["audio", "video"][index]);
-		seen[index] = true;
-		let _ = packets.send(Frame { audio: index == 1, bytes: data.into() });
+		ensure!(child.wait().await?.success(), "FFmpeg stopped unexpectedly");
+		Ok::<_, anyhow::Error>(())
+	};
+	tokio::pin!(pipeline);
+	let mut watchdog = tokio::time::interval(Duration::from_secs(1));
+	loop {
+		let (i, data) = tokio::select! {
+		n=audio.recv(&mut a)=>{let n=n?;if n<12||a[1]&127!=111{continue;} (2,&a[..n])}
+		n=video.recv(&mut v)=>{
+		let n=n?;
+		if n<12{continue;}
+		let Some(i)=PAYLOADS.iter().position(|pt|*pt==v[1]&127)else{continue;};
+		timelines[i].map(&mut v[..n],fps);
+		(i,&v[..n])
+		}
+		done=&mut pipeline=>{
+		done?;
+		ensure!(seen[2] && (seen[0]||seen[1]),"FFmpeg ended without a complete stream");
+		return Ok(());
+		}
+		_=watchdog.tick()=>{
+		for (i,kbps) in control.targets().into_iter().enumerate(){if kbps==0{last[i]=tokio::time::Instant::now();}}
+		for (i,t) in last.iter().enumerate(){ensure!(t.elapsed()<Duration::from_secs(25),"{} stalled for 25s",["VP8","H.264","audio"][i]);}
+		continue;
+		}
+		};
+		last[i] = tokio::time::Instant::now();
+		seen[i] = true;
+		let _ = packets.send(Frame { audio: i == 2, bytes: data.into() });
 	}
 }
-
 #[cfg(test)]
 mod tests {
 	use super::*;
 
+	#[test]
+	fn passthrough_requires_matching_limits_and_codec() {
+		let mut c = VideoConfig { codec: VideoCodec::H264, adaptive: false, ..Default::default() };
+		let ok = "1920 1080 30 4000 avc1.42E028 False";
+		assert!(can_copy(ok, &c));
+		for bad in ["avc1.640028", "avc1.4d4028", "avc1.420028", "avc1.42E033", "unknown"] {
+			assert!(!can_copy(&ok.replace("avc1.42E028", bad), &c));
+		}
+		assert!(!can_copy(&ok.replace("4000", "6000"), &c));
+		assert!(!can_copy(&ok.replace("False", "True"), &c));
+		c.adaptive = true;
+		assert!(!can_copy(ok, &c));
+	}
 	#[test]
 	fn platform_links() {
 		assert!(source("https://www.twitch.tv/someone_tv/").unwrap().twitch_live);

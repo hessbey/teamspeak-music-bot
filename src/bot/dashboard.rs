@@ -59,20 +59,21 @@ impl Bot {
 		Ok(reconnect)
 	}
 
-	/// Dashboard appearance (Christmas theme): saved and applied without going through
+	/// Appearance and video preferences are saved without going through
 	/// `apply_stored`, so nothing changes for playback (player, volume, manual resume while the
 	/// bot is alone in its channel). Errors are written in language `l`.
-	fn apply_ui(&mut self, ui: crate::config::UiConfig, l: Lang) -> std::result::Result<(), String> {
+	fn apply_preferences(&mut self, change: impl FnOnce(&mut Config), l: Lang) -> std::result::Result<(), String> {
 		let mut stored = Config::compose_without_env(&self.base, &self.layer);
-		stored.ui = ui;
+		change(&mut stored);
 		let mut layer = self.layer.clone();
 		layer.capture(&stored, &self.base);
 		// Environment variables included: they always take precedence.
-		let ui = Config::compose(&self.base, &layer).map_err(|e| crate::config::error_text(&e, l))?.ui;
+		let preferences = Config::compose(&self.base, &layer).map_err(|e| crate::config::error_text(&e, l))?;
 		crate::settings::save(&self.settings_path, &layer).map_err(|e| settings_not_saved(&e, l))?;
 		self.layer = layer;
 		let mut cfg = (*self.cfg).clone();
-		cfg.ui = ui;
+		cfg.ui = preferences.ui;
+		cfg.video = preferences.video;
 		self.cfg = Arc::new(cfg);
 		*self.cfg_handle.write().unwrap() = self.cfg.clone();
 		Ok(())
@@ -180,9 +181,28 @@ impl Bot {
 				self.apply_stored(|c| c.idle = idle, l)?;
 				Ok(Answer::SettingsSaved.text(l).into())
 			}
+			WebCmd::VideoSettings(cfg) => {
+				let disable = !cfg.enabled;
+				self.apply_preferences(|c| c.video = cfg, l)?;
+				if disable {
+					if let Some(c) = con {
+						self.stop_live(c);
+					}
+					self.video_failed = false;
+				}
+				Ok(Answer::SettingsSaved.text(l).into())
+			}
+			WebCmd::VideoStart(url) => {
+				self.start_video(con.ok_or_else(|| WebError::bot_offline(l))?, url.trim(), notify, l)?;
+				Ok(tr!(l, en: "Preparing the video…", fr: "Préparation de la vidéo…").into())
+			}
+			WebCmd::VideoStop => {
+				self.stop_live(con.ok_or_else(|| WebError::bot_offline(l))?);
+				Ok(tr!(l, en: "Stream ended.", fr: "Live terminé.").into())
+			}
 			WebCmd::Ui(ui) => {
 				let christmas = ui.christmas;
-				self.apply_ui(ui, l)?;
+				self.apply_preferences(|c| c.ui = ui, l)?;
 				Ok(if christmas { Answer::ChristmasOn } else { Answer::ChristmasOff }.text(l).into())
 			}
 			WebCmd::ApplyConfig(edit) => {
@@ -297,6 +317,9 @@ impl Bot {
 			playlist: t.playlist.clone(),
 		};
 		let mut s = Snapshot {
+			video: self.video.as_ref().map(|v| v.status()),
+			video_enabled: self.cfg.video.enabled,
+			video_failed: self.video_failed,
 			version: env!("CARGO_PKG_VERSION"),
 			current: self.player.current.as_ref().map(view),
 			position: self.player.position(),
@@ -395,7 +418,8 @@ pub(super) fn authorize(
 	if matches!(cmd, WebCmd::SetPasswordHash(_)) {
 		return Err(WebError::forbidden(crate::access::msg_owner_only(l)));
 	}
-	if matches!(cmd, WebCmd::Settings(_) | WebCmd::Ui(_) | WebCmd::ApplyConfig(_)) && !crate::access::uid_can_configure(bot, uid)
+	if matches!(cmd, WebCmd::Settings(_) | WebCmd::Ui(_) | WebCmd::VideoSettings(_) | WebCmd::ApplyConfig(_))
+		&& !crate::access::uid_can_configure(bot, uid)
 	{
 		return Err(crate::access::settings_refusal(bot, uid, l));
 	}
@@ -404,7 +428,9 @@ pub(super) fn authorize(
 	}
 	let admin_only = matches!(
 		cmd,
-		WebCmd::Stop
+		WebCmd::VideoStart(_)
+			| WebCmd::VideoStop
+			| WebCmd::Stop
 			| WebCmd::Clear
 			| WebCmd::Volume(_)
 			| WebCmd::JoinChannel(_)
@@ -415,7 +441,9 @@ pub(super) fn authorize(
 	}
 	let channel_rule = matches!(
 		cmd,
-		WebCmd::Add { .. }
+		WebCmd::VideoStart(_)
+			| WebCmd::VideoStop
+			| WebCmd::Add { .. }
 			| WebCmd::Pause
 			| WebCmd::Resume
 			| WebCmd::Skip

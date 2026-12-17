@@ -4,7 +4,7 @@ import type { Catalog } from '@/lib/i18n';
 import type { MotionLevel } from '@/lib/bot';
 
 const en = {
-  nav: { music: 'Music', playlists: 'Playlists', blindtest: 'Blind test', stats: 'Statistics', statsShort: 'Stats', settings: 'Settings' },
+  nav: { music: 'Music', video: 'Video', playlists: 'Playlists', blindtest: 'Blind test', stats: 'Statistics', statsShort: 'Stats', settings: 'Settings' },
   motion: { full: 'Animations: full', reduced: 'Animations: reduced', off: 'Animations: off' } satisfies Record<MotionLevel, string>,
   loading: 'Opening the gates',
   home: 'Dashboard home',
@@ -28,7 +28,7 @@ const en = {
 export type ShellMessages = typeof en;
 
 const fr: ShellMessages = {
-  nav: { music: 'Musique', playlists: 'Playlists', blindtest: 'Blind test', stats: 'Statistiques', statsShort: 'Stats', settings: 'Réglages' },
+  nav: { music: 'Musique', video: 'Vidéo', playlists: 'Playlists', blindtest: 'Blind test', stats: 'Statistiques', statsShort: 'Stats', settings: 'Réglages' },
   motion: { full: 'Animations : complètes', reduced: 'Animations : réduites', off: 'Animations : désactivées' },
   loading: 'Ouverture des portes',
   home: 'Accueil du tableau de bord',

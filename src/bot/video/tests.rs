@@ -6,14 +6,27 @@ use webrtc::{
 	rtp_transceiver::rtp_codec::RTPCodecType,
 };
 
+#[test]
+fn check_codec_and_network_modes() {
+	let fmt = "packetization-mode=1;profile-level-id=42e028";
+	assert!(peer::compatible_h264(fmt, 1080));
+	assert!(!peer::compatible_h264(&fmt.replace("28", "1f"), 1080));
+	assert!(!peer::compatible_h264(&fmt.replace("mode=1", "mode=0"), 720));
+	assert!(!public_v4([192, 168, 0, 1].into()));
+	assert!(!public_v4([100, 64, 0, 1].into()));
+	assert!(public_v4([1, 1, 1, 1].into()));
+}
+
 async fn viewer(
 	packets: &broadcast::Sender<peer::Frame>,
 	id: u16,
 	tracks: mpsc::Sender<(u16, RTPCodecType)>,
 ) -> Result<(peer::Peer, RTCPeerConnection)> {
-	let mut p = peer::Peer::start(None, packets.subscribe());
+	let codec = if id == 1 { crate::config::VideoCodec::Vp8 } else { crate::config::VideoCodec::Auto };
+	let mut p = peer::Peer::start(None, packets.subscribe(), codec, 1080);
 	let sdp = (&mut p.offer).await?;
 	assert!(sdp.contains("m=audio") && sdp.contains("m=video"));
+	assert_eq!(sdp.contains("H264/90000"), id == 2);
 	assert!(sdp.contains("VP8/90000") && sdp.contains("opus/48000/2"));
 	assert!(wire::respond("stream-id", ClientId(id), Some(&sdp)).content().len() < 9150);
 	let mut media = MediaEngine::default();
@@ -48,6 +61,8 @@ async fn two_viewers_receive_audio_and_video() -> Result<()> {
 		let (packets, _) = broadcast::channel(512);
 		let (tx, mut rx) = mpsc::channel(4);
 		let (a, b) = tokio::try_join!(viewer(&packets, 1, tx.clone()), viewer(&packets, 2, tx))?;
+		assert_eq!(a.0.codec(), 0);
+		assert_eq!(b.0.codec(), 1);
 		let mut ffmpeg = tokio::process::Command::new("ffmpeg");
 		ffmpeg.args([
 			"-re",
@@ -60,7 +75,14 @@ async fn two_viewers_receive_audio_and_video() -> Result<()> {
 			"-i",
 			"sine=frequency=440:duration=2",
 		]);
-		media::stream(ffmpeg, media::Input::Split, packets).await?;
+		media::stream(
+			ffmpeg,
+			media::Input::Split,
+			packets,
+			encoder::Control::new(VideoConfig::default(), [5000, 5000]),
+			"ffmpeg",
+		)
+		.await?;
 		let mut got = Vec::new();
 		for _ in 0..4 {
 			got.push(rx.recv().await.unwrap());
@@ -88,7 +110,13 @@ async fn twitch_timestamp_jump_does_not_freeze_media() -> Result<()> {
 		"testsrc=size=320x180:rate=30:duration=3,setpts='PTS+gte(T,1)*4600/TB'[out0];sine=duration=3,asetpts='PTS+gte(T,1)*4600/TB'[out1]",
 	]);
 	let start = Instant::now();
-	let mut stream = std::pin::pin!(media::stream(ffmpeg, media::Input::TwitchLive, tx));
+	let mut stream = std::pin::pin!(media::stream(
+		ffmpeg,
+		media::Input::TwitchLive,
+		tx,
+		encoder::Control::new(VideoConfig { height: 480, ..Default::default() }, [1200, 0]),
+		"ffmpeg"
+	));
 	let mut last = [Duration::ZERO; 2];
 	time::timeout(Duration::from_secs(10), async {
 		loop {
@@ -103,12 +131,57 @@ async fn twitch_timestamp_jump_does_not_freeze_media() -> Result<()> {
 	Ok(())
 }
 
+#[tokio::test]
+#[ignore = "requires FFmpeg, H.264 and VP8"]
+async fn adaptive_encoder_restarts_without_restarting_the_source() -> Result<()> {
+	let (tx, mut rx) = broadcast::channel(512);
+	let mut ffmpeg = tokio::process::Command::new("ffmpeg");
+	ffmpeg.args([
+		"-re",
+		"-f",
+		"lavfi",
+		"-i",
+		"testsrc2=size=1920x1080:rate=30:duration=5",
+		"-f",
+		"lavfi",
+		"-i",
+		"sine=duration=5",
+	]);
+	let control = encoder::Control::new(VideoConfig::default(), [0, 5000]);
+	let mut pipeline = std::pin::pin!(media::stream(ffmpeg, media::Input::Split, tx, control.clone(), "ffmpeg"));
+	let mut previous = None;
+	let mut frames = 0;
+	let mut switched = false;
+	time::timeout(Duration::from_secs(14), async {
+		loop {
+			tokio::select! {
+			result=&mut pipeline=>break result,
+			frame=rx.recv()=>{
+			let frame=frame?;
+			if !frame.audio && frame.bytes[1]&128!=0{
+			frames+=1;
+			let ts=u32::from_be_bytes(frame.bytes[4..8].try_into()?);
+			if let Some(prev)=previous{assert_eq!(ts.wrapping_sub(prev),3000);}
+			previous=Some(ts);
+			if frames==45{control.set([0,2400]);}
+			if control.status().iter().any(|(_,bps)|*bps==2400) {switched=true;}
+			}
+			}
+			}
+		}
+	})
+	.await??;
+	assert!(switched && frames >= 145, "frames {frames}");
+	Ok(())
+}
+
 // Run against an isolated test server with one bot, default channel, prefix and open admin list.
 #[tokio::test]
 #[ignore = "requires TS6_TEST_ADDRESS and TS6_TEST_URL, sends chat commands to a running test bot"]
 async fn ts6_live_roundtrip() -> Result<()> {
 	let addr = std::env::var("TS6_TEST_ADDRESS")?;
 	let url = std::env::var("TS6_TEST_URL")?;
+	let duration = Duration::from_secs(std::env::var("TS6_TEST_SECONDS").unwrap_or_else(|_| "0".into()).parse()?);
 	let source = media::source(&url).ok_or_else(|| anyhow!("expected a video URL"))?;
 	let mut identity = Identity::create();
 	identity.upgrade_level(8);
@@ -123,14 +196,20 @@ async fn ts6_live_roundtrip() -> Result<()> {
 	let pc = APIBuilder::new().with_media_engine(media).build().new_peer_connection(Default::default()).await?;
 	pc.on_track(Box::new(move |track, _, _| {
 		let tx = tx.clone();
-		Box::pin(async move {
-			for _ in 0..10 {
-				if track.read_rtp().await.is_err() {
+		// WebRTC serializes on_track callbacks. Read the two tracks concurrently.
+		tokio::spawn(async move {
+			let first = Instant::now();
+			for n in 1.. {
+				if !matches!(time::timeout(Duration::from_secs(8), track.read_rtp()).await, Ok(Ok(_))) {
 					return;
+				}
+				if n >= 10 && first.elapsed() >= duration {
+					break;
 				}
 			}
 			let _ = tx.send(track.kind()).await;
-		})
+		});
+		Box::pin(async {})
 	}));
 	let mut got = Vec::new();
 	let mut joined = None;
@@ -138,7 +217,7 @@ async fn ts6_live_roundtrip() -> Result<()> {
 	let start = Instant::now();
 	let mut tick = time::interval(Duration::from_millis(50));
 	loop {
-		anyhow::ensure!(start.elapsed() < Duration::from_secs(75), "TS6 timed out, received tracks {got:?}");
+		anyhow::ensure!(start.elapsed() < Duration::from_secs(75) + duration, "TS6 timed out, received tracks {got:?}");
 		let mut events = con.events();
 		tokio::select! {
 			item = events.next() => {

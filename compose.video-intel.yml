@@ -1,0 +1,11 @@
+# Linux only. Merge with docker-compose.yml on hosts with an Intel render node.
+services:
+  teamspeak-music-bot:
+    image: teamspeak-music-bot:video-intel
+    build:
+      args:
+        INTEL_VAAPI: "1"
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+    ports:
+      - "50000-50031:50000-50031/udp"

@@ -150,8 +150,33 @@ export interface IdleConfig {
 
 export type LoopMode = 'off' | 'track' | 'queue';
 
+export interface VideoConfig {
+  enabled: boolean;
+  advertised_ip: string | null;
+  public_ip: boolean;
+  height: number;
+  fps: number;
+  bitrate_kbps: number;
+  adaptive: boolean;
+  codec: 'auto' | 'vp8' | 'h264';
+  hardware: boolean;
+  max_viewers: number;
+  idle_seconds: number;
+}
+
 /** Bot state, refreshed every second (GET /api/state). */
 export interface Snapshot {
+  video_enabled: boolean;
+  video_failed: boolean;
+  video: {
+    platform: string;
+    phase: 'preparing' | 'waiting' | 'live';
+    viewers: number;
+    limit: number;
+    height: number;
+    fps: number;
+    encoders: [string, number][];
+  } | null;
   version: string;
   connected: boolean;
   server_name: string;

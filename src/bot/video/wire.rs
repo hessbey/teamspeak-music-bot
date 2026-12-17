@@ -67,16 +67,16 @@ pub(super) fn command(name: &str, fields: &[(&str, &str)]) -> OutPacket {
 	cmd.into_packet()
 }
 
-pub(super) fn setup(name: &str) -> OutPacket {
+pub(super) fn setup(name: &str, cfg: &crate::config::VideoConfig) -> OutPacket {
 	command(
 		"setupstream",
 		&[
 			("name", name),
 			("type", "2"),
-			("bitrate", "2500000"),
+			("bitrate", &(cfg.target() * 1000).to_string()),
 			("accessibility", "1"),
 			("mode", "1"),
-			("viewer_limit", "8"),
+			("viewer_limit", &cfg.max_viewers.to_string()),
 			("audio", "1"),
 		],
 	)

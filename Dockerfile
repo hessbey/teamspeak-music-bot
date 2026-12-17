@@ -44,6 +44,13 @@ RUN apt-get -o Acquire::Retries=3 update --error-on=any \
  && /opt/yt-dlp/bin/pip install --no-cache-dir -U "yt-dlp[default]" \
  && chown -R bot:bot /opt/yt-dlp \
  && mkdir -p /data && chown bot:bot /data
+# Optional Intel media driver for the video compose overlay.
+ARG INTEL_VAAPI=0
+RUN if [ "$INTEL_VAAPI" = 1 ]; then \
+      apt-get -o Acquire::Retries=3 update --error-on=any \
+      && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends intel-media-va-driver-non-free \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 COPY --from=deno /deno /usr/local/bin/deno
 COPY --from=build /src/target/release/teamspeak-music-bot /usr/local/bin/teamspeak-music-bot
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh

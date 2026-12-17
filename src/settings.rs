@@ -53,6 +53,7 @@ pub struct Settings {
 	pub dashboard: Option<DashboardSettings>,
 	/// Dashboard appearance (Christmas theme). Missing from older files.
 	pub ui: Option<UiConfig>,
+	pub video: Option<crate::config::VideoConfig>,
 	/// Bot language, kept apart from the `bot` section so that saving it does not freeze the other
 	/// `[bot]` values of config.toml. Missing from older files (see `initial_language`).
 	pub language: Option<Lang>,
@@ -91,7 +92,7 @@ fn dashboard_of(c: &Config) -> DashboardSettings {
 }
 
 /// Settings sections (used to drop an invalid section).
-pub const SECTIONS: &[&str] = &["server", "bot", "audio", "tools", "spotify", "idle", "dashboard", "ui"];
+pub const SECTIONS: &[&str] = &["server", "bot", "audio", "tools", "spotify", "idle", "dashboard", "ui", "video"];
 
 impl Settings {
 	/// Records the "stored" configuration (without environment variables), keeping only the
@@ -115,6 +116,7 @@ impl Settings {
 		self.spotify = keep(stored.spotify.clone(), base.spotify.clone());
 		self.idle = keep(stored.idle.clone(), base.idle.clone());
 		self.dashboard = keep(dashboard_of(stored), dashboard_of(base));
+		self.video = keep(stored.video.clone(), base.video.clone());
 		self.ui = keep(stored.ui.clone(), base.ui.clone());
 	}
 
@@ -130,6 +132,7 @@ impl Settings {
 			"idle" => s.idle = None,
 			"dashboard" => s.dashboard = None,
 			"ui" => s.ui = None,
+			"video" => s.video = None,
 			_ => {}
 		}
 		s

@@ -1,5 +1,30 @@
 //! Native TS6 publisher. The bot loop owns signalling, worker tasks own media and WebRTC.
+mod encoder;
 mod media;
+use crate::config::VideoConfig;
+use std::net::Ipv4Addr;
+
+async fn address(cfg: &VideoConfig) -> Result<Option<Ipv4Addr>> {
+	if !cfg.public_ip {
+		return Ok(cfg.advertised_ip);
+	}
+	let client = reqwest::Client::builder()
+		.no_proxy()
+		.redirect(reqwest::redirect::Policy::none())
+		.timeout(Duration::from_secs(5))
+		.build()?;
+	let ip: Ipv4Addr = client.get("https://api.ipify.org").send().await?.error_for_status()?.text().await?.trim().parse()?;
+	anyhow::ensure!(public_v4(ip), "public IP lookup returned a non-public address");
+	Ok(Some(ip))
+}
+
+fn public_v4(ip: Ipv4Addr) -> bool {
+	!ip.is_private()
+		&& !ip.is_documentation()
+		&& !ip.is_link_local()
+		&& !ip.is_loopback()
+		&& !matches!(ip.octets(), [0 | 224..=255, ..] | [100, 64..=127, ..] | [198, 18 | 19, ..] | [192, 0, 0, ..])
+}
 mod peer;
 #[cfg(test)]
 mod tests;
@@ -12,13 +37,18 @@ use wire::Kind;
 pub(super) struct Live {
 	name: &'static str,
 	channel: ChannelId,
-	requester: Notify,
+	requester: Option<Notify>,
+	cfg: VideoConfig,
+	ip: Option<Ipv4Addr>,
+	control: encoder::Control,
+	rates: [encoder::Rate; 2],
+	last_feedback: Instant,
 	id: Option<String>,
 	announced: Option<Instant>,
 	last_viewer: Instant,
 	peers: HashMap<ClientId, (String, peer::Peer)>,
 	packets: broadcast::Sender<peer::Frame>,
-	ready: oneshot::Receiver<()>,
+	ready: oneshot::Receiver<Option<Ipv4Addr>>,
 	start: Option<oneshot::Sender<()>>,
 	worker: tokio::task::JoinHandle<()>,
 	result: oneshot::Receiver<Result<()>>,
@@ -31,19 +61,27 @@ impl Drop for Live {
 }
 
 impl Live {
-	fn new(source: media::Source, tools: crate::config::ToolsConfig, channel: ChannelId, requester: Notify) -> Self {
+	fn new(
+		source: media::Source,
+		tools: crate::config::ToolsConfig,
+		channel: ChannelId,
+		requester: Option<Notify>,
+		cfg: VideoConfig,
+	) -> Self {
 		let name = source.name;
 		let (packets, _) = broadcast::channel(512);
 		let output = packets.clone();
 		let (ready_tx, ready) = oneshot::channel();
 		let (start, wait) = oneshot::channel();
 		let (finish, result) = oneshot::channel();
+		let control = encoder::Control::new(cfg.clone(), [0, 0]);
+		let live = control.clone();
 		let worker = tokio::spawn(async move {
 			let r = async {
-				let (cmd, input) = media::resolve(&tools, source).await?;
-				let _ = ready_tx.send(());
+				let (ip, (cmd, input)) = tokio::try_join!(address(&live.cfg), media::resolve(&tools, source, &live))?;
+				let _ = ready_tx.send(ip);
 				wait.await?;
-				media::stream(cmd, input, output).await
+				media::stream(cmd, input, output, live, &tools.ffmpeg).await
 			}
 			.await;
 			let _ = finish.send(r);
@@ -52,6 +90,11 @@ impl Live {
 			name,
 			channel,
 			requester,
+			rates: [encoder::Rate::new(cfg.target()); 2],
+			last_feedback: Instant::now(),
+			control,
+			cfg,
+			ip: None,
 			id: None,
 			announced: None,
 			last_viewer: Instant::now(),
@@ -62,6 +105,46 @@ impl Live {
 			worker,
 			result,
 		}
+	}
+
+	pub(super) fn status(&self) -> crate::web::VideoStatus {
+		let viewers = self.peers.values().filter(|(_, p)| p.connected()).count();
+		crate::web::VideoStatus {
+			platform: self.name,
+			viewers,
+			limit: self.cfg.max_viewers,
+			height: self.control.size().1,
+			fps: self.cfg.fps,
+			phase: if self.id.is_none() {
+				"preparing"
+			} else if viewers == 0 {
+				"waiting"
+			} else {
+				"live"
+			},
+			encoders: self.control.status(),
+		}
+	}
+
+	fn update_encoders(&mut self) {
+		let mut active = [false; 2];
+		let mut worst = [None; 2];
+		let update = self.cfg.adaptive && self.last_feedback.elapsed() >= Duration::from_secs(4);
+		for (_, peer) in self.peers.values().filter(|(_, p)| p.connected()) {
+			let i = peer.codec();
+			active[i] = true;
+			if update {
+				worst[i] = worst[i].max(peer.loss());
+			}
+		}
+		if update {
+			for (rate, loss) in self.rates.iter_mut().zip(worst) {
+				rate.observe(loss);
+			}
+			self.last_feedback = Instant::now();
+		}
+		let rates = std::array::from_fn(|i| if active[i] { self.rates[i].current } else { 0 });
+		self.control.set(rates);
 	}
 
 	fn tick(&mut self, con: &mut Connection) -> Result<bool> {
@@ -81,8 +164,9 @@ impl Live {
 		self.peers.retain(|&id, (uid, p)| {
 			in_bot_channel(state, id) && client_uid(con, id).as_ref() == Some(uid) && !p.input.is_closed()
 		});
-		if self.ready.try_recv().is_ok() {
-			wire::send(con, wire::setup(self.name))?;
+		if let Ok(ip) = self.ready.try_recv() {
+			self.ip = ip;
+			wire::send(con, wire::setup(self.name, &self.cfg))?;
 			self.announced = Some(Instant::now());
 		}
 		if let Some(id) = &self.id {
@@ -92,12 +176,13 @@ impl Live {
 				}
 			}
 			if self.peers.values().any(|(_, p)| p.connected()) {
+				self.update_encoders();
 				self.last_viewer = Instant::now();
 				if let Some(start) = self.start.take() {
 					let _ = start.send(());
 				}
 			}
-			if self.last_viewer.elapsed() > Duration::from_secs(90) {
+			if self.last_viewer.elapsed() > Duration::from_secs(self.cfg.idle_seconds) {
 				return Ok(false);
 			}
 		} else if self.announced.is_some_and(|t| t.elapsed() > Duration::from_secs(12)) {
@@ -106,7 +191,7 @@ impl Live {
 		Ok(true)
 	}
 
-	fn event(&mut self, con: &mut Connection, n: wire::Notice, ip: Option<std::net::Ipv4Addr>) -> Result<bool> {
+	fn event(&mut self, con: &mut Connection, n: wire::Notice) -> Result<bool> {
 		let state = con.get_state()?;
 		if self.id.as_ref() != Some(&n.id) {
 			return Ok(true);
@@ -118,10 +203,16 @@ impl Live {
 			}
 			Kind::Join(id) => {
 				let uid = client_uid(con, id);
-				if !in_bot_channel(state, id) || id == state.own_client || self.peers.len() >= 8 || uid.is_none() {
+				if !in_bot_channel(state, id)
+					|| id == state.own_client
+					|| self.peers.len() >= self.cfg.max_viewers
+					|| uid.is_none()
+				{
 					wire::send(con, wire::respond(&n.id, id, None))?;
 				} else if let Some(uid) = uid {
-					self.peers.entry(id).or_insert_with(|| (uid, peer::Peer::start(ip, self.packets.subscribe())));
+					self.peers.entry(id).or_insert_with(|| {
+						(uid, peer::Peer::start(self.ip, self.packets.subscribe(), self.cfg.codec, self.cfg.height))
+					});
 				}
 			}
 			Kind::Leave(id) => {
@@ -140,31 +231,51 @@ impl Live {
 
 impl Bot {
 	pub(super) fn cmd_live(&mut self, con: &mut Connection, reply: ReplyTo, from: ClientId, args: &str) {
+		let Ok(state) = con.get_state() else { return };
+		if !in_bot_channel(state, from) {
+			return;
+		}
+		let requester = Notify { clid: from.0, uid: client_uid(con, from) };
 		let l = self.lang();
-		let msg = if !self.cfg.video.enabled {
-			tr!(l, en: "Video is disabled in config.toml.", fr: "La vidéo est désactivée dans config.toml.")
-		} else if !con.get_tsproto_client().is_ok_and(|c| c.stream_p2p) {
-			tr!(l, en: "This server does not support TS6 screen sharing.", fr: "Ce serveur ne prend pas en charge le partage vidéo TS6.")
-		} else if self.player.is_blind() || self.blind_brief().is_some() {
-			tr!(l, en: "Wait for the blind test to finish.", fr: "Attends la fin du blind test.")
-		} else if self.video.is_some() {
-			tr!(l, en: "A stream is already running.", fr: "Un live est déjà en cours.")
-		} else if let Some(source) = media::source(args) {
-			let Ok(state) = con.get_state() else { return };
-			let Some(me) = state.clients.get(&state.own_client) else { return };
-			if !in_bot_channel(state, from) {
-				return;
-			}
-			let requester = Notify { clid: from.0, uid: client_uid(con, from) };
-			self.video = Some(Live::new(source, self.cfg.resolved_tools(), me.channel, requester));
-			tr!(l, en: "Preparing the video…", fr: "Préparation de la vidéo…")
-		} else {
-			tr!(l,
-				en: "Provide a YouTube video, Twitch channel or Twitch VOD link.",
-				fr: "Indique un lien vidéo YouTube, une chaîne Twitch ou une rediffusion Twitch.",
-			)
+		let msg = match self.start_video(con, args, Some(requester), l) {
+			Ok(()) => tr!(l, en: "Preparing the video…", fr: "Préparation de la vidéo…"),
+			Err(msg) => msg,
 		};
 		self.say(con, reply, msg);
+	}
+
+	pub(super) fn start_video(
+		&mut self,
+		con: &mut Connection,
+		args: &str,
+		requester: Option<Notify>,
+		l: Lang,
+	) -> std::result::Result<(), &'static str> {
+		if !self.cfg.video.enabled {
+			return Err(tr!(l, en: "Enable video in the Video tab.", fr: "Active la vidéo dans l’onglet Vidéo."));
+		}
+		if !con.get_tsproto_client().is_ok_and(|c| c.stream_p2p) {
+			return Err(
+				tr!(l, en: "This server does not support TS6 screen sharing.", fr: "Ce serveur ne prend pas en charge le partage vidéo TS6."),
+			);
+		}
+		if self.player.is_blind() || self.blind_brief().is_some() {
+			return Err(tr!(l, en: "Wait for the blind test to finish.", fr: "Attends la fin du blind test."));
+		}
+		if self.video.is_some() {
+			return Err(tr!(l, en: "A stream is already running.", fr: "Un live est déjà en cours."));
+		}
+		let source = media::source(args)
+			.ok_or(tr!(l, en: "Provide a YouTube or Twitch link.", fr: "Indique un lien YouTube ou Twitch."))?;
+		let channel = con
+			.get_state()
+			.ok()
+			.and_then(|s| s.clients.get(&s.own_client))
+			.map(|me| me.channel)
+			.ok_or(tr!(l, en: "No TeamSpeak channel.", fr: "Aucun salon TeamSpeak."))?;
+		self.video_failed = false;
+		self.video = Some(Live::new(source, self.cfg.resolved_tools(), channel, requester, self.cfg.video.clone()));
+		Ok(())
 	}
 
 	pub(super) fn stop_live(&mut self, con: &mut Connection) -> bool {
@@ -185,6 +296,7 @@ impl Bot {
 		let Some(v) = &self.video else { return };
 		let who = v.requester.clone();
 		self.stop_live(con);
+		self.video_failed = result.is_err();
 		let msg = if let Err(e) = result {
 			tracing::warn!("Video stopped: {e}");
 			tr!(self.lang(),
@@ -194,11 +306,12 @@ impl Bot {
 		} else {
 			tr!(self.lang(), en: "Stream ended.", fr: "Live terminé.")
 		};
-		self.say_private(con, who.clid, who.uid.as_deref(), msg);
+		if let Some(who) = who {
+			self.say_private(con, who.clid, who.uid.as_deref(), msg);
+		}
 	}
 
 	fn poll_live(&mut self, con: &mut Connection) -> Result<bool> {
-		let ip = self.cfg.video.advertised_ip;
 		while let Some(data) = con.get_tsproto_client_mut()?.pop_stream_event() {
 			let Some(n) = wire::parse(&data) else { continue };
 			if let Kind::Started(owner) = n.kind {
@@ -220,9 +333,11 @@ impl Bot {
 					en: "Stream ready. Click Join in TeamSpeak to start playback.",
 					fr: "Live prêt. Clique sur Rejoindre dans TeamSpeak pour démarrer la lecture.",
 				);
-				self.say_private(con, who.clid, who.uid.as_deref(), msg);
+				if let Some(who) = who {
+					self.say_private(con, who.clid, who.uid.as_deref(), msg);
+				}
 			} else if let Some(v) = &mut self.video {
-				if !v.event(con, n, ip)? {
+				if !v.event(con, n)? {
 					return Ok(false);
 				}
 			}

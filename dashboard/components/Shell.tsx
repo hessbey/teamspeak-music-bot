@@ -25,6 +25,7 @@ type NavKey = keyof (typeof messages)['en']['nav'];
 // Pixel icons: .px-icon--* classes from styles/globals.css. `short`: label on small screens.
 const NAV: { href: string; label: NavKey; icon: string; short?: NavKey }[] = [
   { href: '/', label: 'music', icon: 'note' },
+  { href: '/video', label: 'video', icon: 'video' },
   { href: '/playlists', label: 'playlists', icon: 'liste' },
   { href: '/blindtest', label: 'blindtest', icon: 'enigme' },
   { href: '/stats', label: 'stats', icon: 'trophee', short: 'statsShort' },
@@ -36,7 +37,7 @@ const MOTION_NEXT: Record<MotionLevel, MotionLevel> = { full: 'reduced', reduced
 const MOTION_ICON: Record<MotionLevel, string> = { full: 'etoile', reduced: 'etoile-creuse', off: 'rond' };
 
 /** Pages that act on the music: there the access banner reminds the person to join the bot's channel. */
-const CHANNEL_PAGES = ['/', '/playlists', '/blindtest'];
+const CHANNEL_PAGES = ['/', '/video', '/playlists', '/blindtest'];
 /** Game page: the "Blind test in progress" banner is pointless there. */
 const GAME_PAGE = '/blindtest';
 
