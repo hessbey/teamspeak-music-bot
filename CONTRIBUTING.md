@@ -41,6 +41,7 @@ work on the Rust side.
 src/                 the bot
   main.rs            entry point, command line, configuration loading
   bot/               TeamSpeak connection, main loop, chat commands, presence
+  bot/video/         TS6 signalling, WebRTC peers, video encoding, filters and watch time
   player/            queue, playback and decoding (yt-dlp → ffmpeg → Opus)
   resolve.rs         links and searches → tracks (YouTube, YouTube Music, SoundCloud…)
   spotify/           Spotify metadata (embed page, visitor route, optional API)

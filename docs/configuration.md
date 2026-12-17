@@ -149,6 +149,13 @@ changed from the dashboard.
 | | `bitrate_kbps` | `96` | Opus bitrate, 32 to 192 |
 | | `normalize` | `false` | Even out loudness between tracks (ffmpeg `loudnorm`) |
 | | `buffer_seconds` | `10` | Audio prepared in advance, 2 to 60 |
+| `[video]` | `enabled` | `false` | [TeamSpeak 6 screen sharing](video.md), also available under **Video** |
+| | `advertised_ip`, `public_ip` | unset, `false` | [Viewer access](video.md#enable-the-publisher) through host interfaces, a manual IPv4 address or a public IPv4 lookup |
+| | `height`, `fps`, `bitrate_kbps` | `1080`, `0`, `0` | Maximum height, frame rate and target bitrate. Zero selects automatic frame rate or bitrate |
+| | `codec`, `adaptive`, `hardware` | `"auto"`, `true`, `true` | [Codec selection, adaptive bitrate and hardware encoding](video.md#quality-and-encoding) |
+| | `max_viewers`, `idle_seconds` | `8`, `90` | Viewer limit (1–32) and time to wait without viewers (15–900 seconds) |
+| | `sponsorblock`, `skip_categories` | `false`, `["sponsor"]` | [YouTube skips](video.md#optional-filters) for `sponsor`, `selfpromo`, `intro`, `outro` and `interaction` |
+| | `twitch_ad_filter` | `false` | Look for an alternative stream during Twitch ad breaks (experimental) |
 | `[tools]` | `ytdlp`, `ffmpeg` | `"yt-dlp"`, `"ffmpeg"` | File only; paths of the tools |
 | | `cookies_file` | `""` | YouTube cookies file, see [YouTube blocks the bot](troubleshooting.md#youtube-blocks-the-bot) |
 | | `ytdlp_args` | `[]` | Extra yt-dlp options (the dashboard only accepts a safe list) |

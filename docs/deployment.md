@@ -33,6 +33,10 @@ network where that is acceptable.
 
 ## Restricting the published port
 
+The dashboard uses TCP port 8080. The optional [TeamSpeak 6 video stream](video.md#enable-the-publisher)
+uses separate UDP ports 50000–50031. Viewers connect directly to the bot. You can keep
+the dashboard private when publishing the video ports.
+
 > **Warning:** `allowed_networks` is a second layer behind the password, not a firewall. With the default
 > `docker-compose.yml`, Docker publishes port 8080 on every interface, and connections relayed by
 > Docker (IPv6 clients in particular) can reach the container with the Docker gateway as source

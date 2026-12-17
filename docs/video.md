@@ -1,9 +1,22 @@
 # YouTube, Twitch, Kick and TikTok in TeamSpeak 6
 
+[Back to README](https://github.com/hessbey/teamspeak-music-bot/blob/main/README.md)
+
 **Experimental.** One bot identity publishes one screen share at a time. The server must
 advertise `STREAM_P2P`. TeamSpeak 3 continues to support music only. The signalling protocol
 is undocumented and can change between releases. See the
 [interoperability notes](https://github.com/HoneyBBQ/teamspeak-go/blob/main/docs/streams.md).
+
+- [Supported links](#supported-links)
+- [Network and Docker setup](#enable-the-publisher)
+- [Start and stop](#start-and-stop)
+- [Optional filters](#optional-filters)
+- [Video statistics](#video-statistics)
+- [Quality and encoding](#quality-and-encoding)
+- [Intel graphics on Linux](#intel-graphics-on-linux)
+- [Troubleshooting](#troubleshooting)
+- [Separate test bot](#separate-test-bot)
+- [Developer checks](#developer-checks)
 
 ## Supported links
 
@@ -23,11 +36,12 @@ IP and region. Profiles, photo posts and collections are unsupported.
 
 ## Enable the publisher
 
-Open **Video** in the top navigation and enable video once for both chat and the dashboard.
-The dashboard password or a listed administrator account can open **Advanced settings**.
+Sign in with the dashboard password or as a [listed administrator](configuration.md#administrators).
+Open **Video** and select **Enable video** once for both chat and the dashboard.
+In **Advanced settings**, choose the address viewers can reach and save your changes.
 Restoring automatic quality keeps the network and viewer settings. Changes are stored in `settings.json`
 and apply to the next stream. Disabling video stops the current stream. For file-based
-defaults, see the `[video]` section in [config.example.toml](../config.example.toml).
+defaults, see the `[video]` section in [config.example.toml](https://github.com/hessbey/teamspeak-music-bot/blob/main/config.example.toml).
 
 - **Host interfaces** uses addresses from the bot's network interfaces. This is suitable
   for a directly reachable host or a private Docker network.
@@ -48,7 +62,8 @@ services:
       - "50000-50031:50000-50031/udp"
 ```
 
-Run `docker compose up -d --build` from the project directory to use local source changes.
+Run `docker compose up -d` from the project directory to apply the mapping.
+If you are upgrading from an older release, run `docker compose pull` first.
 On a LAN, use the host's LAN address. For Internet viewers behind a router, the host needs
 a reachable public address and the same UDP ports forwarded. This version has no TURN relay.
 WebRTC peers can see the bot's advertised address. Each viewer consumes additional upload
@@ -60,7 +75,7 @@ port if it is busy. Keep the same port numbers on both sides of the Docker mappi
 
 ## Optional filters
 
-Administrators can enable either filter in **Video → Advanced settings**. Both are
+Administrators can enable either filter in **Video › Advanced settings**. Both are
 off by default. Save before starting the next video. One playback timeline is shared
 by all viewers, including people who join late.
 
@@ -87,7 +102,7 @@ by all viewers, including people who join late.
 
 ## Video statistics
 
-**Statistics → Video** shows streams hosted and watched per member, time spent streaming
+**Statistics › Video** shows streams hosted and watched per member, time spent streaming
 and watching, unique viewers and platform totals. An hour with three viewers counts as
 one hour streamed and three viewer hours. Watch time is estimated from outgoing frames.
 It cannot establish whether the viewer actually displayed them. Sessions without a viewer
@@ -121,7 +136,7 @@ H.264 constrained baseline with packetization mode 1, falling back to VP8. A fix
 requires support from every viewer. One process reads the source and produces audio.
 Viewers using the same codec share a video encoder. Two encoders run for a mixed group.
 With fixed H.264 and adaptation disabled, compatible constrained-baseline on-demand
-sources within the selected limits can bypass video encoding. Live sources always go
+sources within the selected limits can bypass video encoding if there are no cuts. Live sources always go
 through the encoder so the bot can repair timestamp discontinuities.
 
 Adaptive bitrate uses the worst reported video loss per codec over each four-second
@@ -179,6 +194,21 @@ are outside this version.
 - **Playback stops or stutters** — Check available upload bandwidth and CPU. FFmpeg must
   support libvpx, libx264 and libopus. Try 720p, automatic codec selection and adaptive bitrate.
 
+## Separate test bot
+
+To try video alongside a music bot, copy [the sample configuration](https://github.com/hessbey/teamspeak-music-bot/blob/main/deploy/video-test.example.toml)
+to `deploy/video-test/config.toml`. Set the server address, channel, your TeamSpeak UID
+and the bot host's reachable IPv4 address. Use a host where UDP ports 50000–50031 are free.
+
+```sh
+docker compose -f compose.video-test.yml up -d --build
+```
+
+This starts `WEJDENE-Test` with its own identity and no dashboard. The prefix is `?`.
+If you need your UID, send `?uid`, update `admins` in the test file and run
+`docker compose -f compose.video-test.yml restart`. Use `?live <link>` and `?livestop`.
+Run `docker compose -f compose.video-test.yml down` when finished.
+
 ## Developer checks
 
 Run `cargo test --locked two_viewers_receive_audio_and_video -- --ignored` with FFmpeg installed
@@ -188,6 +218,7 @@ discontinuities and RTP continuity after a bitrate change.
 Use `cargo test --locked five_viewers -- --ignored --nocapture` to compare frame timestamps
 and packet arrival times on five local WebRTC receivers. This does not measure screen delay.
 Run `cargo test --locked fractional_source -- --ignored` to check fractional-rate RTP timing.
+Run `cargo test --locked sponsorblock_keeps -- --ignored` to check both tracks across a skip.
 
 The separate `ts6_live_roundtrip` test sends actual chat commands. Use only a dedicated test
 server with a running bot in the default channel, default prefix and empty admin list.

@@ -23,6 +23,7 @@ The dashboard is available on port **8080**, from a computer or a phone on the l
 | Page | Contents |
 |---|---|
 | **Music** | Current track, controls, volume, queue (drag and drop), channels, karaoke lyrics |
+| **Video** | [TeamSpeak 6 screen share](video.md), viewers, quality, optional filters and network settings |
 | **Playlists** | Import one or more links, library, playback, refresh |
 | **Blind test** | Start a game, lobby, answers, live scoreboard, podium (see [Blind test](blind-test.md)) |
 | **Statistics** | Key figures, listening by day and by hour, top charts, members, blind test hall of fame, recent plays |
@@ -81,6 +82,8 @@ TeamSpeak identifier and a button to copy it):
 | Play, pause, skip, seek, shuffle, reorder the queue, add a playlist to the queue | ✓ ¹ | ✓ ¹ | ✓ |
 | Start a blind test, play in it | ✓ ¹ | ✓ ¹ | ✓ |
 | Stop, clear the queue, set the volume, replace the queue with a playlist | | ✓ ¹ | ✓ |
+| Start or stop a video stream | | ✓ ¹ | ✓ |
+| Enable video or change advanced video settings | | ✓ | ✓ |
 | Bring the bot over | | to their own channel | to any channel |
 | Add playlists to the library (import links, save the queue) | ✓ ³ | ✓ | ✓ |
 | Refresh, rename, delete a playlist | the ones they added | ✓ | ✓ |
@@ -106,8 +109,9 @@ The bot remembers who added each playlist ("Added by …" on its card). Playlist
 added before it remembered this, or with the administrator password, can only be changed by
 administrators.
 
-When the administrator list is **empty**, everyone has the "Bot administrator" rights for music
-and playlists, but not for the settings, the resets or merging members: log in once with the
+When the administrator list is **empty**, everyone has the "Bot administrator" rights for music,
+playlists and starting or stopping video. Settings, resets and member merges still require the
+administrator password. To restrict playback controls, log in once with the
 administrator password and add the identifiers in **Settings › Chat and commands ›
 Administrators**.
 
@@ -137,6 +141,9 @@ Administrators**.
   [configuration file](configuration.md#configuration-file).
 
 ## Statistics
+
+Choose **Music** or **Video**. The [video statistics](video.md#video-statistics) show
+streaming and viewing time separately. Resetting the history clears both categories.
 
 - Every play is appended to `data/history.jsonl`; the dashboard and `!stats` compute the figures
   on demand (`!stats` covers the last 30 days).
