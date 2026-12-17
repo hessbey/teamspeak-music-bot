@@ -21,6 +21,8 @@ pub struct VideoMember {
 
 #[derive(Debug, Serialize, Default)]
 pub struct VideoStats {
+	skipped_ms: u64,
+	skipped_segments: u64,
 	all_streams: u64,
 	streams: u64,
 	stream_secs: u64,
@@ -40,6 +42,8 @@ pub(super) fn compute(entries: &[Entry], r: &Resolver, since: u64) -> VideoStats
 			continue;
 		}
 		stats.streams += 1;
+		stats.skipped_ms += e.skipped_ms;
+		stats.skipped_segments += e.skipped_segments;
 		stats.stream_secs += e.secs;
 		*stats.platforms.entry(e.src.clone()).or_default() += 1;
 		if let Some(id) = r.of(&e.by, e.by_uid.as_deref()) {
@@ -75,6 +79,8 @@ mod tests {
 
 	fn live(t: u64, name: &str, platform: &str) -> Entry {
 		Entry {
+			skipped_ms: 4000,
+			skipped_segments: 1,
 			t,
 			title: platform.into(),
 			src: platform.into(),
@@ -105,6 +111,7 @@ mod tests {
 		assert_eq!((view.all_time.plays, view.period.plays, view.first_play), (1, 1, Some(90500)));
 		assert_eq!((view.users.len(), view.recent.len(), view.top_tracks.len(), view.events.len()), (1, 1, 1, 1));
 		let v = view.video;
+		assert_eq!((v.skipped_ms, v.skipped_segments), (8000, 2));
 		assert_eq!((v.all_streams, v.streams, v.viewers, v.stream_secs, v.watched_secs), (3, 2, 1, 120, 80));
 		assert_eq!(v.users.len(), 2);
 		let user = &v.users[0];

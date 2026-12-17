@@ -220,6 +220,33 @@ async fn twitch_timestamp_jump_does_not_freeze_media() -> Result<()> {
 
 #[tokio::test]
 #[ignore = "requires FFmpeg with libx264"]
+async fn sponsorblock_keeps_audio_and_video_together() -> Result<()> {
+	let (tx, mut rx) = broadcast::channel(512);
+	let control = encoder::Control::new(VideoConfig::default(), [0, 1500]);
+	control.configure("320 180", cadence::Fps::parse("30"));
+	control.set_cuts(vec![sponsor::Cut { start: 1000, end: 4000 }], "ready");
+	let mut ffmpeg = tokio::process::Command::new("ffmpeg");
+	ffmpeg.args(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=5", "-f", "lavfi", "-i", "sine=duration=5"]);
+	let start = std::time::Instant::now();
+	let mut pipeline = std::pin::pin!(media::stream(ffmpeg, media::Input::Split, tx, control.clone(), "ffmpeg"));
+	let (mut frames, mut audio) = (0, 0);
+	loop {
+		tokio::select! {
+		result=&mut pipeline=>{result?;break;},
+		Ok(frame)=rx.recv()=>{
+		if frame.audio {audio+=1;}else if frame.bytes[1]&128!=0{frames+=1;}
+		}
+		}
+	}
+	assert!((1.8..4.5).contains(&start.elapsed().as_secs_f64()));
+	assert!((98..=102).contains(&audio), "{audio} audio packets");
+	assert!((58..=61).contains(&frames), "{frames} frames");
+	assert_eq!(control.filters().skipped_ms, 3000);
+	Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires FFmpeg"]
 async fn fractional_source_preserves_rtp_cadence() -> Result<()> {
 	let (tx, mut rx) = broadcast::channel(512);
 	let control = encoder::Control::new(VideoConfig::default(), [0, 1500]);

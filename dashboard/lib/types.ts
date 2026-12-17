@@ -150,7 +150,12 @@ export interface IdleConfig {
 
 export type LoopMode = 'off' | 'track' | 'queue';
 
+export type SkipCategory = 'sponsor' | 'selfpromo' | 'intro' | 'outro' | 'interaction';
+
 export interface VideoConfig {
+  sponsorblock: boolean;
+  skip_categories: SkipCategory[];
+  twitch_ad_filter: boolean;
   enabled: boolean;
   advertised_ip: string | null;
   public_ip: boolean;
@@ -169,6 +174,12 @@ export interface Snapshot {
   video_enabled: boolean;
   video_failed: boolean;
   video: {
+    filters: {
+      sponsor: 'ready' | 'empty' | 'unavailable' | null;
+      twitch: 'watching' | 'backup' | 'fallback' | null;
+      skipped_ms: number;
+      skipped_segments: number;
+    };
     platform: string;
     phase: 'preparing' | 'waiting' | 'live';
     viewers: number;
@@ -424,6 +435,8 @@ export interface VideoMember {
 
 export interface StatsView {
   video: {
+    skipped_ms: number;
+    skipped_segments: number;
     all_streams: number;
     streams: number;
     stream_secs: number;

@@ -59,6 +59,8 @@ impl Audience {
 			return None;
 		}
 		Some(Entry {
+			skipped_ms: 0,
+			skipped_segments: 0,
 			t,
 			title: platform.into(),
 			src: platform.into(),

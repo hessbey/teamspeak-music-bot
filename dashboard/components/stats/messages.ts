@@ -11,6 +11,7 @@ export type Seg = string | { b: string } | { q: string };
 const en = {
   video: {
     category: 'Activity', music: 'Music', title: 'Video', people: 'Video by member', member: 'Member',
+    skipped: 'Segments skipped', saved: 'Total duration skipped',
     streams: 'Streams', viewers: 'Unique viewers', watched: 'Streams watched', watched_secs: 'Watch time',
     started: 'Streams started', started_secs: 'Time streamed', total: 'Total watch time', breakdown: 'Watch time by platform',
     note: 'Counted when a stream ends, from video sent to each viewer. A shared dashboard login has no named host.',
@@ -242,6 +243,7 @@ export type StatsMessages = typeof en;
 const fr: StatsMessages = {
   video: {
     category: 'Activité', music: 'Musique', title: 'Vidéo', people: 'Vidéo par membre', member: 'Membre',
+    skipped: 'Passages sautés', saved: 'Durée totale sautée',
     streams: 'Lives', viewers: 'Spectateurs uniques', watched: 'Lives regardés', watched_secs: 'Temps de visionnage',
     started: 'Lives lancés', started_secs: 'Temps de diffusion', total: 'Visionnage cumulé', breakdown: 'Visionnage par plateforme',
     note: 'Le bot compte les images envoyées à chaque spectateur et enregistre les durées à la fin du live. Les lives lancés avec le mot de passe partagé restent sans auteur.',

@@ -1,6 +1,13 @@
 import type { Catalog } from '@/lib/i18n';
 
 const en = {
+  enableSponsor: 'Skip selected segments',
+  sponsorHint: 'On YouTube videos, everyone skips the same community-marked segments. YouTube ads are unaffected.',
+  sponsor: 'Paid sponsorships', selfpromo: 'Self-promotion', intro: 'Intros', outro: 'Outros', interaction: 'Requests to like or subscribe',
+  ready: 'Skip plan ready', empty: 'No matching segments', unavailable: 'Unavailable · playing normally',
+  skipped: 'Segments skipped', enableTwitch: 'Try to avoid live ads', experimental: 'Experimental',
+  twitchHint: 'During ad breaks, the bot looks for another Twitch stream of the same channel. Ads may still play if no matching stream is available.',
+  watching: 'Monitoring live stream', backup: 'Using alternate stream', original: 'Original stream · ads possible',
   advanced: 'Advanced settings', defaultHint: 'The defaults work for most streams.',
   restore: 'Restore automatic quality', allow: 'Allow video streaming', stats: 'Video statistics',
   enableHint: 'Allows administrators to start streams here and in TeamSpeak chat. Turning this off stops any active stream.',
@@ -28,6 +35,13 @@ const en = {
 };
 export type VideoMessages = typeof en;
 const fr: VideoMessages = {
+  enableSponsor: 'Passer les segments sélectionnés',
+  sponsorHint: 'Sur les vidéos YouTube, tout le salon saute les mêmes passages signalés par la communauté. Les publicités de YouTube restent inchangées.',
+  sponsor: 'Placements de produits', selfpromo: 'Autopromotion', intro: 'Introductions', outro: 'Génériques de fin', interaction: 'Appels au like ou à l’abonnement',
+  ready: 'Passages repérés', empty: 'Aucun passage à sauter', unavailable: 'Indisponible · lecture normale',
+  skipped: 'Passages sautés', enableTwitch: 'Essayer d’éviter les pubs en direct', experimental: 'Expérimental',
+  twitchHint: 'Pendant les pubs, le bot cherche un autre flux Twitch de la même chaîne. Si aucun flux ne correspond, les pubs peuvent passer.',
+  watching: 'Surveillance du direct', backup: 'Flux de secours', original: 'Flux d’origine · pubs possibles',
   advanced: 'Réglages avancés', defaultHint: 'Les réglages par défaut conviennent à la plupart des lives.',
   restore: 'Rétablir la qualité automatique', allow: 'Autoriser les lives vidéo', stats: 'Statistiques vidéo',
   enableHint: 'Permet aux administrateurs de lancer un live ici ou dans le chat TeamSpeak. Désactiver cette option arrête le live en cours.',

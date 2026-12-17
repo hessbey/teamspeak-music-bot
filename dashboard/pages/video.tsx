@@ -104,6 +104,10 @@ function Studio({ state }: { state: Snapshot }) {
                 <span className="px-chip">{t.viewers} {live.viewers} / {live.limit}</span>
                 {live.encoders.map(([name, rate]) => <span key={name} className="px-chip">{name}{rate ? ` · ${rate} kbit/s` : ''}</span>)}
               </div>
+              {live.filters?.sponsor && <small>SponsorBlock · {t[live.filters.sponsor]}
+                {live.filters.skipped_segments > 0 && ` · ${t.skipped} ${live.filters.skipped_segments} (${rate(live.filters.skipped_ms / 1000)} s)`}
+              </small>}
+              {live.filters?.twitch && <small>Twitch · {live.filters.twitch === 'fallback' ? t.original : t[live.filters.twitch]}</small>}
               <p>{t.join}</p>
               {controller && <button type="button" className="btn btn--danger" disabled={busy} onClick={() => void run(async () => { await api.stream(null); })}>{t.stop}</button>}
             </>
@@ -197,6 +201,31 @@ function Studio({ state }: { state: Snapshot }) {
                 {mode === 'manual' && <label>{t.ip}<input className="input" required maxLength={15} pattern="([0-9]{1,3}[.]){3}[0-9]{1,3}" value={config.advertised_ip ?? ''} onChange={(e) => change({advertised_ip: e.target.value})} /></label>}
                 {mode === 'public' && <p>{t.publicHint}</p>}
                 <small>{t.ports}</small>
+              </section>
+              <section className={`card ${st.fields}`}>
+                <h2 className="card-title">YouTube · SponsorBlock</h2>
+                <label className={st.check}>
+                  <input type="checkbox" checked={config.sponsorblock}
+                    onChange={(e) => change({ sponsorblock: e.target.checked, skip_categories: config.skip_categories.length ? config.skip_categories : ['sponsor'] })} />
+                  {t.enableSponsor}
+                </label>
+                <small>{t.sponsorHint}</small>
+                {config.sponsorblock && (['sponsor', 'selfpromo', 'intro', 'outro', 'interaction'] as const).map((category) => {
+                  const selected = config.skip_categories.includes(category);
+                  return <label className={st.check} key={category}>
+                    <input type="checkbox" checked={selected} disabled={selected && config.skip_categories.length === 1}
+                      onChange={() => change({ skip_categories: selected ? config.skip_categories.filter((k) => k !== category) : [...config.skip_categories, category] })} />
+                    {t[category]}
+                  </label>;
+                })}
+              </section>
+              <section className={`card ${st.fields}`}>
+                <h2 className="card-title">Twitch · {t.experimental}</h2>
+                <label className={st.check}>
+                  <input type="checkbox" checked={config.twitch_ad_filter} onChange={(e) => change({ twitch_ad_filter: e.target.checked })} />
+                  {t.enableTwitch}
+                </label>
+                <small>{t.twitchHint}</small>
               </section>
             </fieldset>
             <div className={`card ${st.save}`}>

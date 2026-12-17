@@ -1,8 +1,8 @@
 # Regarder une vidéo ensemble dans TeamSpeak 6
 
-**Proposition à discuter.** Le bot prend déjà en charge YouTube, Twitch, Kick et TikTok.
-Les fonctions ci-dessous restent à développer. Elles visent les contenus que tu peux
-partager avec toutes les personnes admises dans le live.
+Le bot prend déjà en charge YouTube, Twitch, Kick et TikTok. Les médiathèques
+restent à l’étude. Les [filtres YouTube et Twitch](#publicités) sont disponibles
+dans les réglages avancés de l’onglet Vidéo.
 
 ## Le parcours que je recommande
 
@@ -84,12 +84,14 @@ dans les images ou le son peut être diffusée à tous les spectateurs.
 | Cas | Recommandation |
 | --- | --- |
 | Annonce du lecteur YouTube | Ne pas promettre une lecture sans publicité. [YouTube](https://support.google.com/youtube/answer/14129599?hl=fr) indique que le blocage peut interrompre la lecture. |
-| Sponsor inclus par le créateur dans une vidéo YouTube | Option désactivée par défaut. Consulter les horodatages communautaires de [SponsorBlock](https://sponsor.ajay.app/) et sauter ensemble les segments de sponsoring identifiés. Prévoir les erreurs de marquage et l'absence de données. |
-| Direct Twitch | Certains segments publicitaires sont intégrés au flux HLS. Le [lecteur Streamlink](https://github.com/streamlink/streamlink/blob/master/src/streamlink/plugins/twitch.py) reconnaît ces marqueurs. Si les images originales sont absentes, masquer le segment laisse un trou. [Twitch](https://help.twitch.tv/s/article/twitch-turbo-guide?language=en_US) précise que les lecteurs tiers ne récupèrent pas toujours les avantages Turbo. |
+| Sponsor inclus par le créateur dans une vidéo YouTube | Activer [SponsorBlock](https://sponsor.ajay.app/) et choisir les catégories à sauter. Le bot fusionne les passages qui se chevauchent et affiche leur durée dans les statistiques vidéo. Sans données, la lecture continue normalement. |
+| Direct Twitch | Le filtre expérimental reprend la recherche de flux alternatifs de [VAFT chez ryanbr](https://github.com/ryanbr/TwitchAdSolutions/blob/master/vaft/vaft.user.js). Si Twitch ne propose aucun segment compatible, le bot conserve le passage d’origine, publicité comprise. |
 | Kick et TikTok | Tester par plateforme. [Kick](https://help.kick.com/en/articles/15300357-advertising-on-kick-for-viewers) décrit des pauses variables. Pour une vidéo TikTok individuelle, le bot ne parcourt pas le fil. Un placement de produit déjà filmé reste visible. |
 
-Pour les vidéos à la demande, la fonction de saut doit conserver la synchronisation
-audio et vidéo et la continuité de la diffusion. L'option de retrait de segments de
-[yt-dlp](https://github.com/yt-dlp/yt-dlp/blob/master/README.md#sponsorblock-options)
-traite des fichiers téléchargés. Le bot lit actuellement YouTube en flux continu.
-Pour les directs, privilégier la stabilité et la reprise après les changements de format.
+Les deux options sont désactivées par défaut. Elles s’appliquent à la prochaine
+diffusion pour tout le salon. Pour YouTube, le bot transmet à SponsorBlock les
+quatre premiers caractères du hachage SHA-256 de l’identifiant vidéo. Les résultats
+restent dix minutes en mémoire. FFmpeg retire les passages du son et de l’image
+pendant la lecture, sans stocker la vidéo. Une longue coupure peut occasionner
+une pause et un pic de charge. Le filtre Twitch est inactif si un proxy est configuré
+dans les outils du bot.

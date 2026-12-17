@@ -33,8 +33,17 @@ pub struct ClientInfo {
 	pub channel: u64,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Default)]
+pub struct FilterStatus {
+	pub sponsor: Option<&'static str>,
+	pub skipped_ms: u64,
+	pub skipped_segments: u64,
+	pub twitch: Option<&'static str>,
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct VideoStatus {
+	pub filters: FilterStatus,
 	pub platform: &'static str,
 	pub phase: &'static str,
 	pub viewers: usize,

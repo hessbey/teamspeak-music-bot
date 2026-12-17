@@ -34,10 +34,23 @@ pub enum VideoCodec {
 	H264,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SkipCategory {
+	Sponsor,
+	SelfPromo,
+	Intro,
+	Outro,
+	Interaction,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct VideoConfig {
 	pub enabled: bool,
+	pub sponsorblock: bool,
+	pub skip_categories: Vec<SkipCategory>,
+	pub twitch_ad_filter: bool,
 	pub advertised_ip: Option<std::net::Ipv4Addr>,
 	pub public_ip: bool,
 	pub height: u16,
@@ -54,6 +67,9 @@ impl Default for VideoConfig {
 	fn default() -> Self {
 		Self {
 			enabled: false,
+			sponsorblock: false,
+			skip_categories: vec![SkipCategory::Sponsor],
+			twitch_ad_filter: false,
 			advertised_ip: None,
 			public_ip: false,
 			height: 1080,
@@ -71,6 +87,9 @@ impl Default for VideoConfig {
 impl VideoConfig {
 	pub fn valid(&self) -> bool {
 		matches!(self.height, 480 | 720 | 1080)
+			&& (!self.sponsorblock || !self.skip_categories.is_empty())
+			&& self.skip_categories.len() <= 5
+			&& self.skip_categories.iter().enumerate().all(|(i, c)| !self.skip_categories[..i].contains(c))
 			&& matches!(self.fps, 0 | 24 | 25 | 30 | 50 | 60)
 			&& (self.bitrate_kbps == 0 || (500..=12000).contains(&self.bitrate_kbps))
 			&& (1..=32).contains(&self.max_viewers)

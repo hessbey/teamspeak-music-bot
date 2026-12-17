@@ -58,6 +58,33 @@ audio, protocol overhead and bursts.
 WebRTC randomly chooses a starting UDP port inside this range and tries the next available
 port if it is busy. Keep the same port numbers on both sides of the Docker mapping.
 
+## Optional filters
+
+Administrators can enable either filter in **Video → Advanced settings**. Both are
+off by default. Save before starting the next video. One playback timeline is shared
+by all viewers, including people who join late.
+
+- **YouTube · SponsorBlock** checks prerecorded videos against the
+  [SponsorBlock API](https://wiki.sponsor.ajay.app/w/API_Docs). The request contains
+  the first four hexadecimal digits of the SHA-256 hash of the video ID. The service
+  can see the requesting IP. Results stay in memory for ten minutes, up to 128 videos.
+  If the lookup fails or times out after three seconds, playback continues normally.
+  Sponsorships are selected initially. You can also select self-promotion, intros,
+  outros and subscription requests. Overlapping segments count as one skip.
+  Live broadcasts and ads served by YouTube are outside the scope of SponsorBlock.
+  When a match requires cutting, FFmpeg decodes the skipped intervals and compresses
+  the audio and video timelines before encoding. Long cuts can cause a pause or a CPU
+  spike. Video statistics count skipped duration once per session, regardless of audience size.
+- **Twitch · Experimental** uses the backup player approach from
+  [ryanbr's VAFT](https://github.com/ryanbr/TwitchAdSolutions/blob/master/vaft/vaft.user.js).
+  The bot reads Twitch live playlists through a temporary loopback-only listener.
+  During detected ad breaks it requests an alternative rendition directly from Twitch,
+  checks the timestamps and durations, and substitutes matching clean segments.
+  FFmpeg still fetches the media directly. No extra Docker port or browser extension
+  is needed. Unmatched segments stay in the original stream, so ads can still appear.
+  The filter is bypassed for VODs and when a tools proxy is configured. Twitch may
+  change its playlist markers or stop providing an alternative at any time.
+
 ## Video statistics
 
 **Statistics → Video** shows streams hosted and watched per member, time spent streaming

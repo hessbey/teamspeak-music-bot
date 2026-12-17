@@ -2,6 +2,7 @@
 use std::process::Stdio;
 use std::time::Duration;
 
+use super::{sponsor, twitch};
 use anyhow::{ensure, Context, Result};
 use reqwest::Url;
 use tokio::{
@@ -156,6 +157,7 @@ pub(super) enum Input {
 	Muxed,
 	Split,
 	Live,
+	Twitch(twitch::Relay),
 	TikTok(Box<VideoPipe>),
 	Copy(bool),
 }
@@ -299,12 +301,17 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Contr
 		Duration::from_secs(40),
 		Command::new(&tools.ytdlp)
 			.args(crate::resolve::base_args(tools))
+			// YouTube can advertise signed formats that already return HTTP 403.
+			// Validate both tracks before announcing a stream to TeamSpeak.
+			.args((source.name == "YouTube").then_some("--check-formats"))
 			.args([
 				"--no-playlist",
 				"--no-warnings",
 				"--quiet",
 				"--print",
 				"%(width)s %(height)s %(fps)s %(tbr)s %(vcodec)s %(is_live)s",
+				"--print",
+				"%(duration)s",
 				"--print",
 				"%(urls)s",
 				"-f",
@@ -322,8 +329,9 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Contr
 	let output = String::from_utf8(out.stdout)?;
 	let mut lines = output.lines();
 	let meta = lines.next().unwrap_or_default();
+	let duration = lines.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or_default();
 
-	let urls = lines.map(str::to_owned).collect::<Vec<_>>();
+	let mut urls = lines.map(str::to_owned).collect::<Vec<_>>();
 	ensure!(
 		(1..=2).contains(&urls.len()) && urls.iter().all(|u| Url::parse(u).is_ok_and(|u| u.scheme() == "https")),
 		"unexpected media inputs"
@@ -342,7 +350,13 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Contr
 	if detected.is_none() {
 		tracing::warn!("Unknown source frame rate, using a 30 fps fallback");
 	}
-	let input = if !live && can_copy(meta, control) {
+	if !live && cfg.sponsorblock && duration > 0.0 {
+		if let Some(id) = source.url.strip_prefix("https://www.youtube.com/watch?v=") {
+			sponsor::prepare(id, duration, control).await;
+		}
+	}
+	let skip = !control.cuts().is_empty();
+	let mut input = if !live && !skip && can_copy(meta, control) {
 		Input::Copy(urls.len() == 2)
 	} else if urls.len() == 2 {
 		Input::Split
@@ -351,17 +365,27 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Contr
 	} else {
 		Input::Muxed
 	};
-	Ok((command(tools, &urls, &input), input))
+	if cfg.twitch_ad_filter && source.name == "Twitch" && source.live && urls.len() == 1 {
+		control.twitch_status("fallback");
+		if tools.proxy.is_empty() {
+			let channel = source.url.rsplit('/').next().unwrap_or_default();
+			if let Some((url, relay)) = twitch::open(channel, &urls[0], control.clone()).await {
+				urls[0] = url;
+				input = Input::Twitch(relay);
+			}
+		}
+	}
+	Ok((command(tools, &urls, &input, skip), input))
 }
 
-fn command(tools: &ToolsConfig, urls: &[String], input: &Input) -> Command {
+fn command(tools: &ToolsConfig, urls: &[String], input: &Input, skip: bool) -> Command {
 	let mut cmd = Command::new(&tools.ffmpeg);
 	cmd.args(["-nostdin", "-loglevel", "error"]);
 	for url in urls {
 		input_options(&mut cmd, tools);
-		if matches!(input, Input::Live) {
+		if matches!(input, Input::Live | Input::Twitch(_)) {
 			cmd.args(["-reinit_filter", "0"]);
-		} else {
+		} else if !skip {
 			cmd.arg("-re");
 		}
 		cmd.args(["-i", url]);
@@ -387,8 +411,12 @@ pub(super) async fn stream(
 	// Twitch HLS transitions can jump by hours, or switch from 30 to 60 fps. Pace
 	// after decoding, keeping ordinary frame intervals and replacing only jumps.
 	let fps = control.fps();
-	let timing = if matches!(input, Input::Live) {
+	let cuts = control.cuts();
+	let (skip_video, skip_audio) = sponsor::filters(&cuts);
+	let timing = if matches!(input, Input::Live | Input::Twitch(_)) {
 		format!("setpts='if(isnan(PREV_INPTS),0,PREV_OUTPTS+if(between(PTS-PREV_INPTS,1,0.2/TB),PTS-PREV_INPTS,1/({fps})/TB))',realtime,")
+	} else if !cuts.is_empty() {
+		skip_video
 	} else {
 		String::new()
 	};
@@ -404,8 +432,10 @@ pub(super) async fn stream(
 		let filter=format!("{timing}fps={fps},scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1");
 		cmd.args(["-vf", &filter, "-pix_fmt", "yuv420p", "-threads", "2", "-f", "rawvideo", "pipe:1"]);
 	}
-	if matches!(input, Input::Live) {
+	if matches!(input, Input::Live | Input::Twitch(_)) {
 		cmd.args(["-af", "asetpts=N/SR/TB,arealtime"]);
+	} else if !cuts.is_empty() {
+		cmd.args(["-af", &skip_audio]);
 	}
 	let mut child = cmd
 		.args([
@@ -439,8 +469,13 @@ pub(super) async fn stream(
 	let mut seen = [false; 3];
 	let stdout = child.stdout.take();
 	let sink = child.stdin.take();
+	let (_relay, pipe) = match input {
+		Input::Twitch(r) => (Some(r), None),
+		Input::TikTok(p) => (None, Some(p)),
+		_ => (None, None),
+	};
 	let feed = async move {
-		if let Input::TikTok(pipe) = input {
+		if let Some(pipe) = pipe {
 			let VideoPipe { mut download, prefix } = *pipe;
 			let mut sink = sink.context("missing FFmpeg input")?;
 			sink.write_all(&prefix).await?;
@@ -463,6 +498,7 @@ pub(super) async fn stream(
 	};
 	tokio::pin!(pipeline);
 	let mut watchdog = tokio::time::interval(Duration::from_secs(1));
+	let mut progress = sponsor::Progress::default();
 	loop {
 		let (i, data) = tokio::select! {
 		n=audio.recv(&mut a)=>{let n=n?;if n<12||a[1]&127!=111{continue;} (2,&a[..n])}
@@ -476,6 +512,7 @@ pub(super) async fn stream(
 		done=&mut pipeline=>{
 		done?;
 		ensure!(seen[2] && (seen[0]||seen[1]),"FFmpeg ended without a complete stream");
+		progress.finish(&cuts,&control);
 		return Ok(());
 		}
 		_=watchdog.tick()=>{
@@ -485,6 +522,9 @@ pub(super) async fn stream(
 		}
 		};
 		last[i] = tokio::time::Instant::now();
+		if i == 2 && !cuts.is_empty() {
+			progress.observe(u32::from_be_bytes(data[4..8].try_into()?), &cuts, &control);
+		}
 		seen[i] = true;
 		let _ = packets.send(Frame { audio: i == 2, bytes: data.into() });
 	}

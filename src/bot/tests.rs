@@ -763,6 +763,9 @@ fn video_settings_validate_before_saving_and_survive_reload() {
 	let request = |max_viewers| WebRequest {
 		cmd: WebCmd::VideoSettings(crate::config::VideoConfig {
 			enabled: true,
+			sponsorblock: true,
+			skip_categories: vec![crate::config::SkipCategory::SelfPromo, crate::config::SkipCategory::Sponsor],
+			twitch_ad_filter: true,
 			height: 720,
 			max_viewers,
 			public_ip: true,
@@ -775,6 +778,8 @@ fn video_settings_validate_before_saving_and_survive_reload() {
 	assert!(bot.handle_web(request(33), None).is_err());
 	let cfg = Config::compose(&base, &crate::settings::load(&path)).unwrap();
 	assert!(cfg.video.public_ip && cfg.video.enabled);
+	assert!(cfg.video.sponsorblock && cfg.video.twitch_ad_filter);
+	assert_eq!(cfg.video.skip_categories, [crate::config::SkipCategory::SelfPromo, crate::config::SkipCategory::Sponsor]);
 	assert_eq!(cfg.video.height, 720);
 	assert_eq!(cfg.video.max_viewers, 12);
 	assert_eq!(bot.cfg.video, cfg.video);

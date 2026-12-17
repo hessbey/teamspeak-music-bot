@@ -43,6 +43,8 @@ impl Rate {
 
 #[derive(Default)]
 struct State {
+	filters: crate::web::FilterStatus,
+	cuts: Vec<super::sponsor::Cut>,
 	size: Option<(u16, u16)>,
 	source_fps: Option<Fps>,
 	target: [u32; 2],
@@ -55,6 +57,25 @@ pub(super) struct Control {
 	state: Arc<Mutex<State>>,
 }
 impl Control {
+	pub fn filters(&self) -> crate::web::FilterStatus {
+		self.state.lock().filters
+	}
+	pub fn twitch_status(&self, status: &'static str) {
+		self.state.lock().filters.twitch = Some(status);
+	}
+	pub fn set_cuts(&self, cuts: Vec<super::sponsor::Cut>, status: &'static str) {
+		let mut state = self.state.lock();
+		state.filters.sponsor = Some(status);
+		state.cuts = cuts;
+	}
+	pub fn cuts(&self) -> Vec<super::sponsor::Cut> {
+		self.state.lock().cuts.clone()
+	}
+	pub fn skipped(&self, ms: u64) {
+		let mut state = self.state.lock();
+		state.filters.skipped_ms += ms;
+		state.filters.skipped_segments += 1;
+	}
 	pub fn new(cfg: VideoConfig, target: [u32; 2]) -> Self {
 		Self { cfg, state: Arc::new(Mutex::new(State { target, ..Default::default() })) }
 	}

@@ -1527,6 +1527,8 @@ async fn stats_merge_routes() {
 	std::fs::create_dir_all(&dir).unwrap();
 	let (st, _rx) = test_state("merge");
 	let entry = |t: u64, by: &str, uid: Option<&str>| crate::stats::Entry {
+		skipped_ms: 0,
+		skipped_segments: 0,
 		video: None,
 		t,
 		title: format!("Titre {}", t),

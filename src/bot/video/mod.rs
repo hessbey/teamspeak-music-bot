@@ -3,6 +3,8 @@ mod audience;
 mod cadence;
 mod encoder;
 mod media;
+mod sponsor;
+mod twitch;
 use crate::config::VideoConfig;
 use std::net::Ipv4Addr;
 
@@ -116,6 +118,7 @@ impl Live {
 		let viewers = self.peers.values().filter(|(_, p)| p.connected()).count();
 		crate::web::VideoStatus {
 			platform: self.name,
+			filters: self.control.filters(),
 			viewers,
 			limit: self.cfg.max_viewers,
 			height: self.control.size().1,
@@ -296,7 +299,10 @@ impl Bot {
 
 	pub(super) fn finish_video(&mut self) {
 		if let Some(v) = self.video.take() {
-			if let Some(entry) = v.audience.record(v.name) {
+			if let Some(mut entry) = v.audience.record(v.name) {
+				let filters = v.control.filters();
+				entry.skipped_ms = filters.skipped_ms;
+				entry.skipped_segments = filters.skipped_segments;
 				self.history.append(&[entry]);
 			}
 		}

@@ -45,6 +45,10 @@ function VideoStats({ video }: { video: StatsView['video'] }) {
           </div>
         ))}
       </div>
+      {video.skipped_segments > 0 && <div className={`card ${styles.chartCard}`}>
+        <h2 className="card-title">SponsorBlock</h2>
+        <p className={styles.cardSub}>{t.skipped} · {number(video.skipped_segments)} &nbsp; {t.saved} · {new Intl.NumberFormat(lang, { maximumFractionDigits: 2 }).format(video.skipped_ms / 1000)} s</p>
+      </div>}
       <section className={`card ${styles.chartCard}`} aria-labelledby="video-members">
         <h2 className="card-title" id="video-members">{t.people}</h2>
         <p className={styles.cardSub}>{t.note}</p>

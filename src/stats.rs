@@ -26,6 +26,10 @@ const MAX_MEMBERS: usize = 5000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Entry {
+	#[serde(default, skip_serializing_if = "zero")]
+	pub skipped_ms: u64,
+	#[serde(default, skip_serializing_if = "zero")]
+	pub skipped_segments: u64,
 	/// Present only for video. Distinct viewers can share a nickname.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub video: Option<Vec<Viewer>>,
@@ -63,6 +67,10 @@ pub struct Entry {
 	/// TeamSpeak identity of `skipped_by`.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub skipped_uid: Option<String>,
+}
+
+fn zero(value: &u64) -> bool {
+	*value == 0
 }
 
 impl Entry {
@@ -1162,6 +1170,8 @@ mod tests {
 
 	fn e(t: u64, title: &str, by: &str, secs: u64, end: &str) -> Entry {
 		Entry {
+			skipped_ms: 0,
+			skipped_segments: 0,
 			video: None,
 			t,
 			title: title.into(),

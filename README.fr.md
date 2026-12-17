@@ -143,6 +143,13 @@ Toutes les commandes, leurs alias français (`!joue`, `!suivant`, `!aide`…) et
 
 ### Activer les lives vidéo sur TeamSpeak 6
 
+Dans **Vidéo → Réglages avancés**, les administrateurs peuvent activer **SponsorBlock**
+pour les vidéos YouTube et le **filtre expérimental Twitch** pour les directs.
+Les deux options sont désactivées par défaut et s’appliquent au prochain lancement.
+SponsorBlock saute les passages signalés par la communauté pour tout le salon.
+Le filtre Twitch laisse passer les pubs si aucun segment de remplacement ne correspond.
+Voir [le fonctionnement et les limites des filtres](docs/video.md#optional-filters).
+
 **Pour un essai à côté du bot habituel**, utilise le fichier Compose de test. Il crée
 une identité séparée nommée `WEJDENE-Test`, sans tableau de bord, avec le préfixe `?`.
 Le dossier `deploy/video-test` est réservé à cette instance. Si l'archive contient déjà

@@ -61,6 +61,9 @@ buffer_seconds = 10
 # Experimental TS6 screen sharing. See docs/video.md for Docker networking.
 [video]
 enabled = false
+sponsorblock = false # YouTube VOD only
+skip_categories = ["sponsor"] # sponsor, selfpromo, intro, outro, interaction
+twitch_ad_filter = false # Experimental live stream fallback
 # The Video tab can save these options in settings.json.
 height = 1080
 fps = 0             # Source frame rate up to 60 fps, or a cap of 24, 25, 30, 50 or 60
