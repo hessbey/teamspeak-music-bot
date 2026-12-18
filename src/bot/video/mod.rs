@@ -38,6 +38,34 @@ use super::*;
 use tokio::sync::{broadcast, oneshot};
 use wire::Kind;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Failure {
+	TwitchSubscribers,
+	TwitchVod,
+	Other,
+}
+
+impl Failure {
+	pub(super) fn code(self) -> &'static str {
+		match self {
+			Self::TwitchSubscribers => "twitch_subscribers",
+			Self::TwitchVod => "twitch_vod",
+			Self::Other => "other",
+		}
+	}
+}
+
+impl std::fmt::Display for Failure {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.write_str(match self {
+			Self::TwitchSubscribers => "Twitch replay requires subscriber access",
+			Self::TwitchVod => "yt-dlp could not resolve Twitch replay",
+			Self::Other => "stream error",
+		})
+	}
+}
+impl std::error::Error for Failure {}
+
 pub(super) struct Live {
 	audience: audience::Audience,
 	name: &'static str,
@@ -292,7 +320,7 @@ impl Bot {
 			.and_then(|s| s.clients.get(&s.own_client))
 			.map(|me| me.channel)
 			.ok_or(tr!(l, en: "No TeamSpeak channel.", fr: "Aucun salon TeamSpeak."))?;
-		self.video_failed = false;
+		self.video_failure = None;
 		self.video = Some(Live::new(source, self.cfg.resolved_tools(), channel, requester, by, self.cfg.video.clone()));
 		Ok(())
 	}
@@ -327,13 +355,23 @@ impl Bot {
 		let Some(v) = &self.video else { return };
 		let who = v.requester.clone();
 		self.stop_live(con);
-		self.video_failed = result.is_err();
+		self.video_failure = result.as_ref().err().map(|e| e.downcast_ref::<Failure>().copied().unwrap_or(Failure::Other));
 		let msg = if let Err(e) = result {
 			tracing::warn!("Video stopped: {e}");
-			tr!(self.lang(),
-				en: "Stream failed. Check the source, TS6 and bot logs.",
-				fr: "Échec du live. Vérifie la source, TS6 et les journaux du bot.",
-			)
+			match self.video_failure {
+				Some(Failure::TwitchSubscribers) => tr!(self.lang(),
+					en: "This Twitch replay is for subscribers only. The bot does not have access.",
+					fr: "Cette rediffusion Twitch est réservée aux abonnés. Le bot n’y a pas accès.",
+				),
+				Some(Failure::TwitchVod) => tr!(self.lang(),
+					en: "The bot could not open this Twitch replay. Check that it is still available.",
+					fr: "Le bot n’a pas pu ouvrir cette rediffusion Twitch. Vérifie qu’elle est toujours disponible.",
+				),
+				_ => tr!(self.lang(),
+					en: "Stream failed. Check the source, TS6 and bot logs.",
+					fr: "Échec du live. Vérifie la source, TS6 et les journaux du bot.",
+				),
+			}
 		} else {
 			tr!(self.lang(), en: "Stream ended.", fr: "Live terminé.")
 		};

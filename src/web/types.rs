@@ -60,6 +60,7 @@ pub struct Snapshot {
 	pub video: Option<VideoStatus>,
 	pub video_enabled: bool,
 	pub video_failed: bool,
+	pub video_error: Option<&'static str>,
 	pub version: &'static str,
 	pub connected: bool,
 	pub server_name: String,

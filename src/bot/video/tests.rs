@@ -350,11 +350,25 @@ async fn ts6_live_roundtrip() -> Result<()> {
 		// WebRTC serializes on_track callbacks. Read the two tracks concurrently.
 		tokio::spawn(async move {
 			let first = Instant::now();
+			let mut previous = first;
+			let mut max_gap = Duration::ZERO;
+			let mut frames = 0;
 			for n in 1.. {
-				if !matches!(time::timeout(Duration::from_secs(8), track.read_rtp()).await, Ok(Ok(_))) {
+				let Ok(Ok((packet, _))) = time::timeout(Duration::from_secs(8), track.read_rtp()).await else {
+					eprintln!("{:?} stalled after {frames} frames", track.kind());
 					return;
+				};
+				if track.kind() == RTPCodecType::Audio || packet.header.marker {
+					let now = Instant::now();
+					if now.duration_since(previous) > Duration::from_millis(250) {
+						eprintln!("{:?} gap {:?} at {:?}", track.kind(), now.duration_since(previous), first.elapsed());
+					}
+					max_gap = max_gap.max(now.duration_since(previous));
+					previous = now;
+					frames += 1;
 				}
 				if n >= 10 && first.elapsed() >= duration {
+					eprintln!("{:?}: {frames} frames, longest gap {max_gap:?}", track.kind());
 					break;
 				}
 			}

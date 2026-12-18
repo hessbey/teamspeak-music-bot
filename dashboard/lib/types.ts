@@ -173,6 +173,7 @@ export interface VideoConfig {
 export interface Snapshot {
   video_enabled: boolean;
   video_failed: boolean;
+  video_error?: 'twitch_subscribers' | 'twitch_vod' | 'other' | null;
   video: {
     filters: {
       sponsor: 'ready' | 'empty' | 'unavailable' | null;

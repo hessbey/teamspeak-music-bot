@@ -2,7 +2,7 @@
 use std::process::Stdio;
 use std::time::Duration;
 
-use super::{sponsor, twitch};
+use super::{sponsor, twitch, Failure};
 use anyhow::{ensure, Context, Result};
 use reqwest::Url;
 use tokio::{
@@ -109,6 +109,14 @@ fn tiktok(host: &str, path: &str) -> Option<Source> {
 	Some(Source { name: "TikTok", url, live })
 }
 
+fn twitch_vod(id: &str) -> Option<Source> {
+	(!id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit())).then(|| Source {
+		name: "Twitch",
+		url: format!("https://www.twitch.tv/videos/{id}"),
+		live: false,
+	})
+}
+
 pub(super) fn source(input: &str) -> Option<Source> {
 	let url = Url::parse(input).ok()?;
 	if !matches!(url.scheme(), "https" | "http") || !url.username().is_empty() || url.password().is_some() || url.port().is_some()
@@ -133,16 +141,20 @@ pub(super) fn source(input: &str) -> Option<Source> {
 				id.to_owned()
 			}
 		}
+		"player.twitch.tv" if path.is_empty() => {
+			let (_, id) = url.query_pairs().find(|(k, _)| k == "video")?;
+			return twitch_vod(id.strip_prefix('v').unwrap_or(&id));
+		}
 		"twitch.tv" | "www.twitch.tv" | "m.twitch.tv" => {
-			let video = path
-				.strip_prefix("videos/")
-				.is_some_and(|v| !v.is_empty() && v.len() <= 20 && v.bytes().all(|b| b.is_ascii_digit()));
-			let channel = path.len() <= 25 && slug(path) && !path.contains('-');
-			return (video || channel).then(|| Source {
-				name: "Twitch",
-				url: format!("https://www.twitch.tv/{path}"),
-				live: channel,
-			});
+			let channel = |s: &str| s.len() <= 25 && slug(s) && !s.contains('-');
+			return match path.split('/').collect::<Vec<_>>().as_slice() {
+				["videos" | "v", id] => twitch_vod(id),
+				[user, "videos" | "v", id] if channel(user) => twitch_vod(id),
+				[user] if channel(user) && *user != "videos" => {
+					Some(Source { name: "Twitch", url: format!("https://www.twitch.tv/{user}"), live: true })
+				}
+				_ => None,
+			};
 		}
 		_ => return None,
 	};
@@ -283,6 +295,19 @@ async fn tiktok_post(tools: &ToolsConfig, url: &str, control: &Control) -> Resul
 	Ok((cmd, Input::TikTok(Box::new(VideoPipe { download, prefix }))))
 }
 
+// Only return a fixed diagnosis. Extractor output can include private URLs and headers.
+fn twitch_vod_error(stderr: &[u8]) -> Failure {
+	let message = String::from_utf8_lossy(stderr).to_ascii_lowercase();
+	if ["subscriber-only", "subscribers only", "vod_manifest_restricted", "unauthorized_entitlements"]
+		.iter()
+		.any(|s| message.contains(s))
+	{
+		Failure::TwitchSubscribers
+	} else {
+		Failure::TwitchVod
+	}
+}
+
 // A single muxed HLS/HTTP input for broadcasts, or separate video and audio for YouTube VOD.
 // Do not log the resolved URLs: these can contain signed access tokens.
 pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Control) -> Result<(Command, Input)> {
@@ -291,6 +316,7 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Contr
 	}
 	let cfg = &control.cfg;
 	let h = cfg.height;
+	let vod = source.name == "Twitch" && !source.live;
 	let format = if source.name == "TikTok" {
 		// Some TikTok live playlists advertise stale HLS renditions. Prefer HTTPS FLV.
 		format!("b[format_id^=flv-][height<=?{h}][protocol=https]/b[protocol=https]/b[protocol=m3u8_native]")
@@ -320,11 +346,14 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Contr
 				&source.url,
 			])
 			.stdin(Stdio::null())
-			.stderr(Stdio::null())
+			.stderr(if vod { Stdio::piped() } else { Stdio::null() })
 			.kill_on_drop(true)
 			.output(),
 	)
 	.await??;
+	if vod && !out.status.success() {
+		return Err(twitch_vod_error(&out.stderr).into());
+	}
 	ensure!(out.status.success(), "yt-dlp could not resolve {}", source.name);
 	let output = String::from_utf8(out.stdout)?;
 	let mut lines = output.lines();
@@ -383,6 +412,11 @@ fn command(tools: &ToolsConfig, urls: &[String], input: &Input, skip: bool) -> C
 	cmd.args(["-nostdin", "-loglevel", "error"]);
 	for url in urls {
 		input_options(&mut cmd, tools);
+		if matches!(input, Input::Twitch(_)) {
+			// Let the HLS reader fetch ahead while the realtime filters pace playback.
+			// A break can end in a tiny segment just before the next playlist reload.
+			cmd.args(["-thread_queue_size", "768", "-live_start_index", "-4"]);
+		}
 		if matches!(input, Input::Live | Input::Twitch(_)) {
 			cmd.args(["-reinit_filter", "0"]);
 		} else if !skip {
@@ -604,7 +638,16 @@ mod tests {
 	#[test]
 	fn platform_links() {
 		assert!(source("https://www.twitch.tv/someone_tv/").unwrap().live);
-		assert!(!source("https://www.twitch.tv/videos/1234").unwrap().live);
+		for link in [
+			"https://www.twitch.tv/videos/2961415778",
+			"https://m.twitch.tv/videos/2961415778/?ref=abc",
+			"https://twitch.tv/streamer/v/2961415778",
+			"https://player.twitch.tv/?parent=example.org&video=v2961415778",
+		] {
+			let replay = source(link).unwrap();
+			assert!(!replay.live);
+			assert_eq!(replay.url, "https://www.twitch.tv/videos/2961415778");
+		}
 		for url in [
 			"https://youtu.be/abcdefgh123?t=45",
 			"https://www.youtube.com/watch?v=abcdefgh123&list=PL123",
@@ -627,9 +670,25 @@ mod tests {
 			"https://youtube.com/redirect?q=test",
 			"https://youtube.com/watch?v=hello",
 			"https://twitch.tv/videos/abc",
+			"https://twitch.tv/videos/",
+			"https://player.twitch.tv/?video=v1%2F2",
+			"https://twitch.tv/user/v/123/extra",
 			"-f best",
 		] {
 			assert!(source(url).is_none(), "{url}");
 		}
+	}
+
+	#[test]
+	fn twitch_access_errors_are_sanitized() {
+		for msg in [
+			"You must be logged into an account that has access to this subscriber-only content",
+			"Your account does not have access to this subscriber-only content",
+		] {
+			assert_eq!(twitch_vod_error(msg.as_bytes()), Failure::TwitchSubscribers);
+		}
+		let err = twitch_vod_error(b"HTTP 404 https://example.org/?token=private");
+		assert_eq!(err, Failure::TwitchVod);
+		assert!(!err.to_string().contains("private"));
 	}
 }

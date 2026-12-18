@@ -125,7 +125,12 @@ function Studio({ state }: { state: Snapshot }) {
               {!state.video_enabled && admin && config && !dirty && (
                 <button type="button" className="btn" disabled={busy} onClick={() => save({ ...config, enabled: true })}>{t.enable}</button>
               )}
-              {state.video_failed && <p role="alert">{t.failed}</p>}
+              {state.video_failed && (
+                <p role="alert">
+                  {state.video_error === 'twitch_subscribers' ? t.twitchSubscribers
+                    : state.video_error === 'twitch_vod' ? t.twitchVod : t.failed}
+                </p>
+              )}
             </form>
           )}
         </div>

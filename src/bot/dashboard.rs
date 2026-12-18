@@ -188,7 +188,7 @@ impl Bot {
 					if let Some(c) = con {
 						self.stop_live(c);
 					}
-					self.video_failed = false;
+					self.video_failure = None;
 				}
 				Ok(Answer::SettingsSaved.text(l).into())
 			}
@@ -319,7 +319,8 @@ impl Bot {
 		let mut s = Snapshot {
 			video: self.video.as_ref().map(|v| v.status()),
 			video_enabled: self.cfg.video.enabled,
-			video_failed: self.video_failed,
+			video_failed: self.video_failure.is_some(),
+			video_error: self.video_failure.map(video::Failure::code),
 			version: env!("CARGO_PKG_VERSION"),
 			current: self.player.current.as_ref().map(view),
 			position: self.player.position(),

@@ -131,7 +131,7 @@ enum WaitEnd {
 
 pub struct Bot {
 	video: Option<video::Live>,
-	video_failed: bool,
+	video_failure: Option<video::Failure>,
 	cfg: Arc<Config>,
 	http: reqwest::Client,
 	player: Player,
@@ -261,7 +261,7 @@ impl Bot {
 			identity,
 			pending: 0,
 			video: None,
-			video_failed: false,
+			video_failure: None,
 			pending_cmds: HashMap::new(),
 			warned_mute: false,
 			outbox: VecDeque::new(),

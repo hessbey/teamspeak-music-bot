@@ -25,7 +25,7 @@ Paste a single public video link into **Video** or use `!live <link>` in the cha
 | Source | Examples of accepted links |
 | --- | --- |
 | YouTube | `youtu.be/VIDEO_ID`, watch links, Shorts and live video links |
-| Twitch | `twitch.tv/CHANNEL`, `twitch.tv/videos/NUMBER` |
+| Twitch | `twitch.tv/CHANNEL`, `twitch.tv/videos/NUMBER`, `player.twitch.tv/?video=vNUMBER` |
 | Kick | `kick.com/CHANNEL`, `/CHANNEL/videos/UUID`, `/CHANNEL/clips/clip_ID`, `/CHANNEL?clip=clip_ID` |
 | TikTok | `www.tiktok.com/@USER/video/NUMBER`, `www.tiktok.com/@USER/live`, short links on `vm.tiktok.com`, `vt.tiktok.com` and `www.tiktok.com/t/` |
 
@@ -33,6 +33,12 @@ Use complete HTTPS links. For TikTok posts, yt-dlp reads the media in its own se
 passes it to FFmpeg through a pipe. A small prefix is buffered in memory for format detection.
 If a short link redirects to the home page, try the full video URL. Access can vary by server
 IP and region. Profiles, photo posts and collections are unsupported.
+
+Twitch replays start at the beginning. The bot uses its own access to Twitch, including
+any session configured for yt-dlp via `tools.cookies_file`. Signing in to Twitch in your
+browser does not sign the bot in. If Twitch requires a subscription the bot does not
+have, the dashboard or the private chat reply explains why playback failed. Never
+share session cookies in chat or logs.
 
 ## Enable the publisher
 
@@ -93,10 +99,12 @@ by all viewers, including people who join late.
 - **Twitch · Experimental** uses the backup player approach from
   [ryanbr's VAFT](https://github.com/ryanbr/TwitchAdSolutions/blob/master/vaft/vaft.user.js).
   The bot reads Twitch live playlists through a temporary loopback-only listener.
-  During detected ad breaks it requests an alternative rendition directly from Twitch,
-  checks the timestamps and durations, and substitutes matching clean segments.
-  FFmpeg still fetches the media directly. No extra Docker port or browser extension
-  is needed. Unmatched segments stay in the original stream, so ads can still appear.
+  When an ad break starts, the bot looks for another stream of the same channel
+  that lines up with playback. It stays on that stream while it works, even after the
+  break ends. If no suitable stream is available, the ad can play. When a stream starts
+  with an ad, the bot may wait up to two extra seconds to buffer the transition back
+  to the channel. FFmpeg still fetches the media directly. No extra Docker port or
+  browser extension is needed.
   The filter is bypassed for VODs and when a tools proxy is configured. Twitch may
   change its playlist markers or stop providing an alternative at any time.
 
