@@ -142,12 +142,14 @@ Every command, its French aliases (`!joue`, `!suivant`, `!aide`…) and the perm
 
 Video is off by default. Follow the [network setup](docs/video.md#enable-the-publisher)
 to publish UDP ports 50000–50031 with Docker and choose the address viewers can reach.
-In **Video**, select **Enable video**. If the administrator list is empty, anyone in
-the bot's channel can start or stop a stream.
+In **Video**, select **Enable video**. Anyone in the bot's channel can start a stream
+and pause or resume supported videos. The person who started the stream and bot
+administrators can seek and stop it. An empty admin list gives everyone these rights.
 
 Paste a link and select **Start stream**, or type `!live <link>` in the channel. Open
 the bot's screen share in TeamSpeak to start playback. Music pauses and the queue is kept.
-Use `!livestop` to stop. **Statistics › Video** shows viewing time per member.
+Use the timeline in **Video** or type `!livepause`, `!liveresume`, `!liveseek +10`,
+`!liveseek -10` or `!liveseek 1:30`. Use `!livestop` to stop. **Statistics › Video** shows viewing time per member.
 The [optional filters](docs/video.md#optional-filters) for YouTube and Twitch are in
 **Video › Advanced settings**.
 

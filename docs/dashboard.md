@@ -82,7 +82,8 @@ TeamSpeak identifier and a button to copy it):
 | Play, pause, skip, seek, shuffle, reorder the queue, add a playlist to the queue | ✓ ¹ | ✓ ¹ | ✓ |
 | Start a blind test, play in it | ✓ ¹ | ✓ ¹ | ✓ |
 | Stop, clear the queue, set the volume, replace the queue with a playlist | | ✓ ¹ | ✓ |
-| Start or stop a video stream | | ✓ ¹ | ✓ |
+| Start a video stream, pause or resume supported videos | ✓ ¹ | ✓ ¹ | ✓ |
+| Seek or stop a video stream | their own stream ¹ | ✓ ¹ | ✓ |
 | Enable video or change advanced video settings | | ✓ | ✓ |
 | Bring the bot over | | to their own channel | to any channel |
 | Add playlists to the library (import links, save the queue) | ✓ ³ | ✓ | ✓ |
@@ -110,7 +111,7 @@ added before it remembered this, or with the administrator password, can only be
 administrators.
 
 When the administrator list is **empty**, everyone has the "Bot administrator" rights for music,
-playlists and starting or stopping video. Settings, resets and member merges still require the
+playlists and video playback. Settings, resets and member merges still require the
 administrator password. To restrict playback controls, log in once with the
 administrator password and add the identifiers in **Settings › Chat and commands ›
 Administrators**.

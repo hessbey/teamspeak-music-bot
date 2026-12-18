@@ -26,6 +26,21 @@
 .screen strong { color: inherit; }
 .source { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; margin-top: 12px; }
 .controls { min-width: 0; }
+.playback { display: grid; gap: 12px; margin-top: 16px; }
+.timeline {
+  display: grid; align-items: center; gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  font-variant-numeric: tabular-nums; font-size: var(--fs-small);
+}
+.timeline input { min-width: 0; touch-action: pan-y; }
+.timeline input:disabled { cursor: default; }
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.buttons:empty { display: none; }
+@media (max-width: 460px) {
+  .buttons { gap: 8px; }
+  .buttons button { flex: 1 1 auto; padding-inline: 8px; }
+  .buttons button:last-child:not(:only-child) { flex-basis: 100%; }
+}
 .controls p { margin: 12px 0; }
 .grid, .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid { border: 0; margin: 0; padding: 0; min-width: 0; }

@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The Video tab and TeamSpeak chat now support pause, resume, relative jumps and
+  seeking on supported on-demand videos. Viewers stay in the same screen share.
+
+### Changed
+
+- Members in the bot's channel can start a stream, pause it and resume it. The
+  starter and administrators can seek or stop it. Advanced settings keep their
+  existing permissions.
+
 ## [1.13.2] - 2026-12-18
 
 ### Fixed

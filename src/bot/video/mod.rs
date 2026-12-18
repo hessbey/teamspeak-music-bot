@@ -36,6 +36,7 @@ mod tests;
 mod wire;
 
 use super::*;
+use crate::web::VideoAction;
 use tokio::sync::{broadcast, oneshot};
 use wire::Kind;
 
@@ -68,6 +69,8 @@ impl std::fmt::Display for Failure {
 impl std::error::Error for Failure {}
 
 pub(super) struct Live {
+	session: String,
+	starter: Option<String>,
 	audience: audience::Audience,
 	name: &'static str,
 	channel: ChannelId,
@@ -122,6 +125,8 @@ impl Live {
 			let _ = finish.send(r);
 		});
 		Self {
+			session: format!("{:016x}", rand::random::<u64>()),
+			starter: by.uid.clone(),
 			audience: audience::Audience::new(by),
 			name,
 			channel,
@@ -147,6 +152,10 @@ impl Live {
 		let viewers = self.peers.values().filter(|(_, p)| p.connected()).count();
 		crate::web::VideoStatus {
 			platform: self.name,
+			session: self.session.clone(),
+			starter: self.starter.clone(),
+			can_manage: false,
+			playback: self.control.playback(),
 			filters: self.control.filters(),
 			viewers,
 			limit: self.cfg.max_viewers,
@@ -275,7 +284,64 @@ impl Live {
 	}
 }
 
+// One timeline for everyone. Keep the music queue's controls independent.
+pub(super) fn parse_seek(value: &str) -> Option<VideoAction> {
+	let unsigned = value.strip_prefix(['+', '-']).unwrap_or(value);
+	let mut seconds = 0u64;
+	for (i, part) in unsigned.split(':').enumerate() {
+		if i > 2 || part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+			return None;
+		}
+		let n = part.parse::<u64>().ok()?;
+		if i > 0 && n >= 60 {
+			return None;
+		}
+		seconds = seconds.checked_mul(60)?.checked_add(n)?;
+	}
+	let ms = seconds.checked_mul(1000)?;
+	let delta = i64::try_from(ms).ok()?;
+	Some(match value.as_bytes().first()? {
+		b'-' => VideoAction::Jump(-delta),
+		b'+' => VideoAction::Jump(delta),
+		_ => VideoAction::Seek(ms),
+	})
+}
+
 impl Bot {
+	pub(super) fn video_action(
+		&mut self,
+		con: &mut Connection,
+		uid: Option<&str>,
+		admin: bool,
+		session: Option<&str>,
+		action: VideoAction,
+		l: Lang,
+	) -> std::result::Result<String, WebError> {
+		let Some(v) = self.video.as_ref() else { return Err(tr!(l, en: "No active stream.", fr: "Aucun live en cours.").into()) };
+		if session.is_some_and(|id| id != v.session) {
+			return Err(tr!(l, en: "The stream has changed.", fr: "Le live a changé.").into());
+		}
+		if !matches!(action, VideoAction::Pause | VideoAction::Resume)
+			&& !crate::web::manages_video(admin, uid, v.starter.as_deref())
+		{
+			return Err(WebError::forbidden(
+				tr!(l, en: "Only the person who started the stream or an administrator can do that.", fr: "Commande réservée à la personne qui a lancé le live et aux administrateurs."),
+			));
+		}
+		if action == VideoAction::Stop {
+			self.stop_live(con);
+			return Ok(tr!(l, en: "Stream stopped.", fr: "Live arrêté.").into());
+		}
+		if !v.control.change(action) {
+			return Err(tr!(l, en: "Playback controls are unavailable for this stream.", fr: "Les commandes de lecture sont indisponibles pour ce live.").into());
+		}
+		Ok(match action {
+			VideoAction::Pause => tr!(l, en: "Video paused.", fr: "Vidéo en pause."),
+			VideoAction::Resume => tr!(l, en: "Video resumed.", fr: "Lecture de la vidéo reprise."),
+			_ => tr!(l, en: "Video position updated.", fr: "Position de la vidéo modifiée."),
+		}
+		.into())
+	}
 	pub(super) fn cmd_live(&mut self, con: &mut Connection, reply: ReplyTo, from: ClientId, args: &str, by: Who) {
 		let Ok(state) = con.get_state() else { return };
 		if !in_bot_channel(state, from) {

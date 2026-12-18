@@ -1,10 +1,9 @@
 //! YouTube VOD playback with SponsorBlock. Seek both tracks to the next kept
 //! span before the current one ends. The output encoders live across all seeks.
 use super::{
-	encoder::{self, Control, Timeline, PAYLOADS},
-	media::input_options,
+	encoder::{self, Control, PAYLOADS},
+	media::{input_options, Publisher},
 	peer::Frame,
-	sponsor::{Cut, Progress},
 };
 use crate::config::ToolsConfig;
 use anyhow::{ensure, Context, Result};
@@ -14,7 +13,7 @@ use tokio::{
 	io::AsyncReadExt,
 	net::UdpSocket,
 	process::{Child, Command},
-	sync::{broadcast, mpsc},
+	sync::mpsc,
 	time::Instant,
 };
 
@@ -72,18 +71,18 @@ struct Tick {
 
 // Bound the lookahead to one pair of decoder pipes. When the pipes fill, FFmpeg
 // blocks on stdout instead of reading the remainder of a long video into memory.
-async fn feed(source: Source, control: &Control, url: &str, audio: mpsc::Sender<Tick>) -> Result<()> {
+async fn feed(source: &Source, mut start: u64, control: &Control, url: &str, audio: mpsc::Sender<Tick>) -> Result<()> {
 	let mut video = encoder::Encoders::new(control, &source.tools.ffmpeg, url);
 	let cuts = control.cuts();
 	let fps = control.fps().value();
 	let (w, h) = control.size();
 	let mut frame = vec![0; usize::from(w) * usize::from(h) * 3 / 2];
 	let mut next = None;
-	let mut start = 0;
+	let offset = start;
 	let mut frames = 0u64;
 	let mut samples = 0u64;
-	for cut in cuts.iter().map(Some).chain(std::iter::once(None)) {
-		if let Some(c) = cut.filter(|c| c.start == 0) {
+	for cut in cuts.iter().filter(|c| c.end > offset).map(Some).chain(std::iter::once(None)) {
+		if let Some(c) = cut.filter(|c| c.start <= start) {
 			start = c.end;
 			continue;
 		}
@@ -144,26 +143,16 @@ struct Audio {
 	sequence: u16,
 	timestamp: u32,
 	ssrc: u32,
-	progress: Progress,
-	cuts: Vec<Cut>,
 }
 
 impl Audio {
-	fn new(cuts: Vec<Cut>) -> Result<Self> {
+	fn new() -> Result<Self> {
 		let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)?;
 		encoder.set_bitrate(Bitrate::BitsPerSecond(112000))?;
-		Ok(Self {
-			encoder,
-			buffer: Vec::new(),
-			sequence: 0,
-			timestamp: rand::random(),
-			ssrc: rand::random(),
-			progress: Progress::default(),
-			cuts,
-		})
+		Ok(Self { encoder, buffer: Vec::new(), sequence: 0, timestamp: rand::random(), ssrc: rand::random() })
 	}
 
-	fn send(&mut self, pcm: &[u8], packets: &broadcast::Sender<Frame>, control: &Control) -> Result<()> {
+	fn send(&mut self, pcm: &[u8], output: &mut Publisher, control: &Control) -> Result<()> {
 		self.buffer.extend(pcm.as_chunks::<2>().0.iter().copied().map(i16::from_le_bytes));
 		let mut data = [0u8; 1150];
 		data[..2].copy_from_slice(&[0x80, 111]);
@@ -172,8 +161,7 @@ impl Audio {
 			let n = self.encoder.encode(block, &mut data[12..])?;
 			data[2..4].copy_from_slice(&self.sequence.to_be_bytes());
 			data[4..8].copy_from_slice(&self.timestamp.to_be_bytes());
-			self.progress.observe(self.timestamp, &self.cuts, control);
-			let _ = packets.send(Frame { audio: true, bytes: data[..12 + n].into() });
+			output.send(2, Frame { audio: true, bytes: data[..12 + n].into() }, control);
 			self.sequence = self.sequence.wrapping_add(1);
 			self.timestamp = self.timestamp.wrapping_add(960);
 		}
@@ -182,23 +170,32 @@ impl Audio {
 	}
 }
 
+pub(super) enum Outcome {
+	End,
+	Restart,
+}
+
 // Keep a few seconds of *encoded* media ahead of the viewer. The bounded
 // PCM queue also throttles the raw-video producer, so a long VOD cannot grow
 // the buffer. Each RTP marker completes one picture for the corresponding codec.
 pub(super) async fn play(
-	source: Source,
-	control: Control,
-	packets: broadcast::Sender<Frame>,
+	source: &Source,
+	control: &Control,
+	output: &mut Publisher,
 	socket: UdpSocket,
 	url: &str,
-) -> Result<()> {
+	revision: u64,
+) -> Result<Outcome> {
 	let fps = control.fps();
 	let reserve = (fps.value() * 3.).ceil() as usize;
+	// After a manual jump, start as soon as a short lead is available.
+	// The producer continues filling the same bounded three-second queue.
+	let lead = if revision == 0 && output.start() == 0 { reserve } else { (fps.value() * 0.35).ceil() as usize };
 	let (tx, mut rx) = mpsc::channel(reserve + 6);
-	let pipeline = feed(source, &control, url, tx);
+	let pipeline = feed(source, output.start(), control, url, tx);
 	tokio::pin!(pipeline);
-	let mut timelines = [Timeline::default(), Timeline::default()];
-	let mut audio = Audio::new(control.cuts())?;
+
+	let mut audio = Audio::new()?;
 	let mut data = [0u8; 1500];
 	let mut partial = [Vec::new(), Vec::new()];
 	let mut pictures = [VecDeque::new(), VecDeque::new()];
@@ -207,41 +204,52 @@ pub(super) async fn play(
 	let mut front: Option<Tick> = None;
 	let mut due = Instant::now();
 	let mut last = due;
+	let mut paused = false;
 	let period = Duration::from_secs_f64(1.0 / fps.value());
 	loop {
 		if done && front.is_none() && rx.is_empty() {
 			ensure!(started, "YouTube ended before playback");
-			audio.progress.finish(&audio.cuts, &control);
-			return Ok(());
+			output.finish(control);
+			return Ok(Outcome::End);
 		}
 		let ready = front.as_ref().is_some_and(|f| f.codecs.iter().zip(&pictures).all(|(needed, q)| !needed || !q.is_empty()));
-		if !started && ready && (rx.len() >= reserve || done) {
+		if !started && ready && (rx.len() >= lead || done) {
 			started = true;
 			due = Instant::now();
 		}
 		tokio::select! {
+			biased;
+			_ = control.changed(revision, paused) => {
+				let Some(p)=control.playback().filter(|p|p.revision==revision) else {return Ok(Outcome::Restart)};
+				paused=p.paused;
+				last=Instant::now();
+				due=last;
+			},
+			// Keep short pauses instant. Release network readers and encoders
+			// on longer pauses, then reopen at the saved position on resume.
+			_ = tokio::time::sleep_until(last+Duration::from_secs(15)), if paused => return Ok(Outcome::Restart),
 			Some(tick) = rx.recv(), if front.is_none() => front=Some(tick),
 			n = socket.recv(&mut data) => {
 				let n = n?;
 				if n < 12 { continue; }
 				let Some(i) = PAYLOADS.iter().position(|pt| *pt==data[1]&127) else {continue};
-				timelines[i].map(&mut data[..n],fps);
+
 				partial[i].push(Frame { audio:false, bytes:data[..n].into() });
 				if data[1]&128!=0 {
 					pictures[i].push_back(std::mem::take(&mut partial[i]));
 				}
 			},
-			_ = tokio::time::sleep_until(due), if started && ready => {
+			_ = tokio::time::sleep_until(due), if !paused && started && ready => {
 				// Both encoders receive the same source frame, so advance audio once.
 				let tick = front.take().unwrap();
-				for (needed,queue) in tick.codecs.into_iter().zip(&mut pictures) {
+				for (i,(needed,queue)) in tick.codecs.into_iter().zip(&mut pictures).enumerate() {
 					if needed {
 						for frame in queue.pop_front().unwrap() {
-							let _ = packets.send(frame);
+							output.send(i,frame,control);
 						}
 					}
 				}
-				audio.send(&tick.pcm,&packets,&control)?;
+				audio.send(&tick.pcm,output,control)?;
 				last = Instant::now();
 				due = (due + period).max(last);
 			},
@@ -249,7 +257,7 @@ pub(super) async fn play(
 				result?;
 				done = true;
 			},
-			_ = tokio::time::sleep_until(last+Duration::from_secs(25)) => anyhow::bail!("YouTube playback stalled"),
+			_ = tokio::time::sleep_until(last+Duration::from_secs(25)), if !paused => anyhow::bail!("YouTube playback stalled"),
 		}
 	}
 }

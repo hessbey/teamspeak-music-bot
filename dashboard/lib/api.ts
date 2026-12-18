@@ -166,8 +166,12 @@ export const api = {
 
   video: () => request<VideoConfig>('/api/video', undefined, 8000),
   saveVideo: (config: VideoConfig) => request<ApiMessage>('/api/video', config, 10000),
-  stream: (url: string | null) =>
-    request<ApiMessage>('/api/video/control', url === null ? { action: 'stop' } : { action: 'start', url }, 10000),
+  stream: (url: string) => request<ApiMessage>('/api/video/control', { action: 'start', url }, 10000),
+  videoControl: (session: string, command:
+    | { action: 'pause' | 'resume' | 'stop' }
+    | { action: 'jump'; delta_ms: number }
+    | { action: 'seek'; position_ms: number }) =>
+    request<ApiMessage>('/api/video/control', { session, ...command }, 10000),
   config: () => request<ConfigView>('/api/config'),
   saveConfig: (edit: ConfigEdit) => request<ApiMessage>('/api/config', edit),
   changePassword: (current: string, next: string) => request<ApiMessage>('/api/password', { current, new: next }),

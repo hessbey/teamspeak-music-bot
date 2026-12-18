@@ -1347,6 +1347,37 @@ async fn refusals_during_game() {
 	assert!(v["blindtest"].get("round_secs").is_none());
 }
 
+#[tokio::test]
+async fn video_controls_in_channel() {
+	let (st, rx) = test_state("video-controls");
+	*st.cfg.write().unwrap() = Arc::new(Config {
+		bot: crate::config::BotConfig { admins: vec!["another".into()], ..Default::default() },
+		..Default::default()
+	});
+	let ts = "b".repeat(64);
+	open(&st, &ts, SessionKind::Ts { uid: "u1".into(), name: "Arthur".into() });
+	let pause = || JsonBody(serde_json::from_value(serde_json::json!({"action":"pause","session":"a"})).unwrap());
+	online(&st, vec![arthur(2)]);
+	let res = video_control(State(st.clone()), cookie(&ts), pause()).await;
+	assert_eq!(body_json(res).await["code"], "not_in_channel");
+	online(&st, vec![arthur(1)]);
+	let bot = answer_next(rx);
+	assert_eq!(video_control(State(st.clone()), cookie(&ts), pause()).await.status(), StatusCode::OK);
+	assert!(matches!(bot.await.unwrap(),Some(WebCmd::VideoControl{session:Some(s),action:VideoAction::Pause}) if s=="a"));
+	for (starter, allowed) in [("u1", true), ("another", false)] {
+		st.snapshot.write().unwrap().video = Some(VideoStatus { starter: Some(starter.into()), ..Default::default() });
+		let v = body_json(state_handler(State(st.clone()), cookie(&ts)).await).await;
+		assert_eq!(v["video"]["can_manage"], allowed);
+		assert!(v["video"].get("starter").is_none());
+	}
+	for bad in [
+		serde_json::json!({"action":"seek","position_ms":10}),
+		serde_json::json!({"action":"seek","session":"a","position_ms":-1}),
+	] {
+		assert!(serde_json::from_value::<VideoControl>(bad).is_err());
+	}
+}
+
 /// Seek: passed to the bot with the target track; rights follow the channel rule.
 #[tokio::test]
 async fn seek_action() {

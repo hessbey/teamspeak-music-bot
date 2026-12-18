@@ -218,13 +218,8 @@ async fn twitch_timestamp_jump_does_not_freeze_media() -> Result<()> {
 	Ok(())
 }
 
-#[tokio::test]
-#[ignore = "requires FFmpeg with libx264, libvpx and AAC"]
-async fn sponsorblock_keeps_audio_and_video_together() -> Result<()> {
-	let (tx, mut rx) = broadcast::channel(512);
-	let control = encoder::Control::new(VideoConfig::default(), [1200, 1500]);
-	control.configure("320 180", cadence::Fps::parse("30"));
-	// A cut longer than the watchdog timeout, on a seekable HTTP source. Serve
+async fn local_vod() -> Result<(String, tokio::task::JoinHandle<()>)> {
+	// A seekable HTTP source longer than the watchdog timeout. Serve
 	// generated media only on loopback, without depending on YouTube or SponsorBlock.
 	let output = tokio::process::Command::new("ffmpeg")
 		.args([
@@ -279,12 +274,23 @@ async fn sponsorblock_keeps_audio_and_video_together() -> Result<()> {
 	let server = tokio::spawn(async move {
 		let _ = axum::serve(listener, app).await;
 	});
+	Ok((url, server))
+}
+
+#[tokio::test]
+#[ignore = "requires FFmpeg with libx264, libvpx and AAC"]
+async fn sponsorblock_keeps_audio_and_video_together() -> Result<()> {
+	let (url, server) = local_vod().await?;
+	let (tx, mut rx) = broadcast::channel(512);
+	let control = encoder::Control::new(VideoConfig::default(), [1200, 1500]);
+	control.configure("320 180", cadence::Fps::parse("30"));
+	control.enable_playback(69000);
 	control.set_cuts(vec![sponsor::Cut { start: 1000, end: 68000 }], "ready");
 	let source = seek::Source { tools: Default::default(), urls: vec![url] };
 	let start = Instant::now();
 	let mut pipeline = std::pin::pin!(media::stream(
 		tokio::process::Command::new("ffmpeg"),
-		media::Input::Seek(Box::new(source)),
+		media::Input::Vod(Box::new(source), false),
 		tx,
 		control.clone(),
 		"ffmpeg"
@@ -316,6 +322,121 @@ async fn sponsorblock_keeps_audio_and_video_together() -> Result<()> {
 	assert!((97..=103).contains(&audio), "{audio} audio packets");
 	assert!(frames.iter().all(|n| (58..=62).contains(n)), "{frames:?} frames");
 	assert_eq!(control.filters().skipped_ms, 67000);
+	Ok(())
+}
+
+#[test]
+fn playback_commands_and_sponsor_positions() {
+	use VideoAction::*;
+	assert_eq!(parse_seek("1:02:03"), Some(Seek(3723000)));
+	assert_eq!(parse_seek("+10"), Some(Jump(10000)));
+	assert_eq!(parse_seek("-1:30"), Some(Jump(-90000)));
+	for bad in ["", "1:60", "1:2:3:4", "-+1", "1.5", "18446744073709551615"] {
+		assert!(parse_seek(bad).is_none());
+	}
+	let c = encoder::Control::new(VideoConfig::default(), [0, 0]);
+	assert!(!c.change(Pause));
+	c.enable_playback(150000);
+	c.set_cuts(
+		vec![
+			sponsor::Cut { start: 0, end: 2000 },
+			sponsor::Cut { start: 52530, end: 119390 },
+			sponsor::Cut { start: 140000, end: 150000 },
+		],
+		"ready",
+	);
+	assert!(c.change(Seek(120000)));
+	assert!(c.change(Pause));
+	assert!(c.change(Jump(-10000)));
+	assert_eq!(c.playback().unwrap().position_ms, 43140);
+	assert!(c.change(Jump(10000)));
+	assert_eq!(c.playback().unwrap().position_ms, 120000);
+	assert!(c.change(Seek(59000)));
+	assert_eq!(c.playback().unwrap().position_ms, 119390);
+	c.position(0, 0);
+	assert_eq!(c.playback().unwrap().position_ms, 119390);
+	assert!(c.playback().unwrap().paused);
+	assert!(c.change(Seek(u64::MAX)));
+	assert_eq!(c.playback().unwrap().position_ms, 139500);
+	assert!(c.change(Jump(i64::MIN)));
+	assert_eq!(c.playback().unwrap().position_ms, 2000);
+	assert_eq!(c.filters().skipped_segments, 0);
+	assert!(c.change(Resume));
+	assert!(c.playback().unwrap().seeking);
+}
+
+#[tokio::test]
+#[ignore = "requires FFmpeg with libx264, libvpx and AAC"]
+async fn playback_controls_preserve_rtp_across_restarts() -> Result<()> {
+	use VideoAction::*;
+	let (url, server) = local_vod().await?;
+	for cuts in [false, true] {
+		let (tx, mut rx) = broadcast::channel::<peer::Frame>(512);
+		let control = encoder::Control::new(VideoConfig::default(), [1200, 1500]);
+		control.configure("320 180", cadence::Fps::parse("30"));
+		control.enable_playback(69000);
+		if cuts {
+			control.set_cuts(vec![sponsor::Cut { start: 1000, end: 28000 }], "ready");
+		}
+		let source = seek::Source { tools: Default::default(), urls: vec![url.clone()] };
+		let mut stream = std::pin::pin!(media::stream(
+			tokio::process::Command::new("ffmpeg"),
+			media::Input::Vod(Box::new(source), false),
+			tx,
+			control.clone(),
+			"ffmpeg"
+		));
+		let mut last: [Option<(u16, u32)>; 3] = [None; 3];
+		let test = async {
+			for start in [0, 42000, 300, 32000] {
+				let mut seen = [false; 3];
+				while seen.contains(&false) || control.playback().unwrap().position_ms < start + 160 {
+					let frame = rx.recv().await?;
+					let data = &frame.bytes;
+					let i = if frame.audio { 2 } else { encoder::PAYLOADS.iter().position(|pt| *pt == data[1] & 127).unwrap() };
+					let seq = u16::from_be_bytes(data[2..4].try_into()?);
+					let ts = u32::from_be_bytes(data[4..8].try_into()?);
+					if let Some((prev, t)) = last[i].replace((seq, ts)) {
+						assert_eq!(seq, prev.wrapping_add(1));
+						assert!(ts.wrapping_sub(t) <= if i == 2 { 960 } else { 3000 });
+					}
+					seen[i] = true;
+				}
+				assert!(control.playback().unwrap().position_ms < start + 1000);
+				match start {
+					0 => {
+						control.change(Pause);
+						// Packets already published before pause remain in the receiver.
+						let pending = rx.len();
+						let at = control.playback().unwrap().position_ms;
+						// Include a pause beyond both the buffer lifetime and the stall timeout.
+						let delay = if cuts { Duration::from_secs(26) } else { Duration::from_millis(200) };
+						tokio::time::sleep(delay).await;
+						assert_eq!(control.playback().unwrap().position_ms, at);
+						assert_eq!(rx.len(), pending);
+						control.change(Seek(42000));
+						assert!(control.playback().unwrap().paused);
+						control.change(Resume);
+					}
+					42000 => {
+						control.change(Seek(300));
+					}
+					300 => {
+						control.change(Seek(31000));
+						control.change(Jump(1000));
+					}
+					_ => {}
+				}
+			}
+			assert_eq!(control.filters().skipped_segments, 0);
+			Ok::<_, anyhow::Error>(())
+		};
+		tokio::select! {
+			result=&mut stream=>{result?;anyhow::bail!("stream ended early")},
+			result=tokio::time::timeout(Duration::from_secs(45),test)=>result??,
+		}
+	}
+	server.abort();
 	Ok(())
 }
 

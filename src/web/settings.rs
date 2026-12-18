@@ -28,7 +28,11 @@ pub(super) async fn video_post(
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub(super) enum VideoControl {
 	Start { url: String },
-	Stop,
+	Stop { session: Option<String> },
+	Pause { session: String },
+	Resume { session: String },
+	Seek { session: String, position_ms: u64 },
+	Jump { session: String, delta_ms: i64 },
 }
 
 pub(super) async fn video_control(
@@ -36,13 +40,18 @@ pub(super) async fn video_control(
 	headers: HeaderMap,
 	JsonBody(action): JsonBody<VideoControl>,
 ) -> Response {
-	let me = match require(&st, &headers, Op::Stop) {
+	let me = match require(&st, &headers, Op::Play) {
 		Ok(c) => c,
 		Err(e) => return web_err(e),
 	};
+	let playback = |session, action| WebCmd::VideoControl { session, action };
 	let cmd = match action {
 		VideoControl::Start { url } => WebCmd::VideoStart(url),
-		VideoControl::Stop => WebCmd::VideoStop,
+		VideoControl::Stop { session } => playback(session, VideoAction::Stop),
+		VideoControl::Pause { session } => playback(Some(session), VideoAction::Pause),
+		VideoControl::Resume { session } => playback(Some(session), VideoAction::Resume),
+		VideoControl::Seek { session, position_ms } => playback(Some(session), VideoAction::Seek(position_ms)),
+		VideoControl::Jump { session, delta_ms } => playback(Some(session), VideoAction::Jump(delta_ms)),
 	};
 	match send_to_bot(&st, cmd, Requester::from(&me), me.lang).await {
 		Ok(msg) => json_ok(msg),

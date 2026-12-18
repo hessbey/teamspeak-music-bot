@@ -134,23 +134,45 @@ pub(super) async fn prepare(id: &str, duration: f64, control: &Control) {
 	control.set_cuts(cuts, status);
 }
 
+// Relative jumps count seconds of playable content, even across a long sponsor.
+pub(super) fn jump(position: u64, delta: i64, cuts: &[Cut]) -> u64 {
+	let skipped: u64 = cuts.iter().map(|c| position.min(c.end).saturating_sub(c.start)).sum();
+	let mut target = (position - skipped).saturating_add_signed(delta);
+	for c in cuts {
+		if target < c.start {
+			break;
+		}
+		target = target.saturating_add(c.end - c.start);
+	}
+	target
+}
+
 #[derive(Default)]
 pub(super) struct Progress {
-	start: Option<u32>,
+	previous: Option<u32>,
+	ticks: u64,
+	revision: u64,
 	next: usize,
 	removed: u64,
 	elapsed: u64,
 }
 impl Progress {
+	pub fn at(start: u64, revision: u64, cuts: &[Cut]) -> Self {
+		Self { revision, removed: start, next: cuts.partition_point(|c| c.end <= start), ..Default::default() }
+	}
 	// Opus RTP uses a 48 kHz clock even when the original audio has another sample rate.
 	pub fn observe(&mut self, ts: u32, cuts: &[Cut], control: &Control) {
-		let elapsed = u64::from(ts.wrapping_sub(*self.start.get_or_insert(ts))) / 48;
+		if let Some(prev) = self.previous.replace(ts) {
+			self.ticks += u64::from(ts.wrapping_sub(prev));
+		}
+		let elapsed = self.ticks / 48;
 		self.elapsed = elapsed;
 		while let Some(c) = cuts.get(self.next).filter(|c| c.start <= elapsed + self.removed) {
 			control.skipped(c.end - c.start);
 			self.removed += c.end - c.start;
 			self.next += 1;
 		}
+		control.position(self.revision, elapsed + self.removed);
 	}
 	pub fn finish(&self, cuts: &[Cut], control: &Control) {
 		if let Some(c) = cuts.get(self.next).filter(|c| c.start <= self.elapsed + self.removed + 50) {

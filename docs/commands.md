@@ -31,8 +31,10 @@ bot answers in English or French (**Settings › Chat and commands › Bot langu
 |---|---|
 | `!play <link or search>` | Plays, or adds to the queue. Without an argument: resumes playback if paused |
 | `!playnext <link or search>` | Adds to the front of the queue |
-| `!live <link>` | Starts a [TS6 video stream](video.md) from YouTube, Twitch, Kick or TikTok ¹ |
-| `!livestop` | Ends the video stream and releases the music player ¹ |
+| `!live <link>` | Starts a [TS6 video stream](video.md) from YouTube, Twitch, Kick or TikTok |
+| `!livepause` · `!liveresume` | Pauses or resumes a supported video for the whole channel |
+| `!liveseek +10` · `!liveseek -10` · `!liveseek 1:30` | Jumps forward, back or to a time in the video (starter or admin) |
+| `!livestop` | Ends the video stream and releases the music player (starter or admin) |
 | `!skip [n]` | Skips to the next track; with *n*, skips *n* tracks at once ¹ |
 | `!dislike` | Removes the current track from the saved playlist it was played from, for good, and skips it ³ |
 | `!pause` · `!resume` | Pauses · resumes |
@@ -86,7 +88,7 @@ Every alias follows the same rules as the main command name.
 |---|---|
 | `!play` | `!p`, `!joue`, `!jouer`, `!add` |
 | `!playnext` | `!pn`, `!next-up`, `!ensuite` |
-| `!live` · `!livestop` | none |
+| `!live` · `!livepause` · `!liveresume` · `!liveseek` · `!livestop` | none |
 | `!skip` | `!s`, `!next`, `!n`, `!suivant`, `!passer` |
 | `!dislike` | `!nope`, `!jaimepas`, `!beurk` |
 | `!pause` | none |
@@ -112,14 +114,14 @@ Every alias follows the same rules as the main command name.
 ## Who may use which command
 
 - **Administrators**: by default, every TeamSpeak user may use every command. Once an
-  administrator list is set, `!stop`, `!clear`, `!volume`, `!live`, `!livestop` and `!join`, as well as skipping several
+  administrator list is set, `!stop`, `!clear`, `!volume` and `!join`, as well as skipping several
   tracks at once, are reserved for the listed administrators (see
   [Administrators](configuration.md#administrators)). Others get "This command is reserved for the bot
   administrators.", or, for `!skip n`, "Skipping several tracks is reserved for the bot
   administrators."
 - **Being in the bot's channel**: commands that act on the music (`!play`, `!playnext`, `!skip`,
   `!dislike`, `!pause`, `!resume`, `!stop`, `!clear`, `!shuffle`, `!remove`, `!loop`, `!playlist`,
-  `!live`, `!livestop`, `!volume <n>`, and a link pasted in a private message) require being in the bot's channel,
+  `!live`, `!livepause`, `!liveresume`, `!liveseek`, `!livestop`, `!volume <n>`, and a link pasted in a private message) require being in the bot's channel,
   administrators included. The others work from any channel. `!volume` without an argument is
   exempt from this rule only: it stays reserved for administrators once a list is set. Outside
   the channel, the bot answers "You must be in my channel "…" to control the music.", and

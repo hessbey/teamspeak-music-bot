@@ -103,7 +103,10 @@ pub(super) async fn state_handler(State(st): State<St>, headers: HeaderMap) -> R
 		Ok(c) => c,
 		Err(e) => return web_err(e),
 	};
-	let snap = st.snapshot.read().unwrap().clone();
+	let mut snap = st.snapshot.read().unwrap().clone();
+	if let Some(v) = &mut snap.video {
+		v.can_manage = me.can_control() && manages_video(me.is_admin(), me.uid(), v.starter.as_deref());
+	}
 	let origin = OriginView::new(&st, &me, &snap);
 	let me = MeView::new(&me, &snap);
 	Json(StateView { snap: &snap, me, origin }).into_response()

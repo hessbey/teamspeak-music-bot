@@ -9,6 +9,7 @@ const HEAVY_COOLDOWN: Duration = Duration::from_secs(4);
 /// control (a new alias cannot escape the rules).
 pub(super) const CMD_PLAY: &[&str] = &["play", "p", "joue", "jouer", "add"];
 pub(super) const CMD_LIVE: &[&str] = &["live"];
+pub(super) const CMD_PLAYBACK: &[&str] = &["livepause", "liveresume", "liveseek"];
 pub(super) const CMD_LIVESTOP: &[&str] = &["livestop"];
 pub(super) const CMD_PLAYNEXT: &[&str] = &["playnext", "pn", "next-up", "ensuite"];
 pub(super) const CMD_SKIP: &[&str] = &["skip", "s", "next", "n", "suivant", "passer"];
@@ -37,11 +38,12 @@ pub(super) const CMD_UID: &[&str] = &["uid", "whoami", "id"];
 pub(super) const CMD_HELP: &[&str] = &["help", "aide", "h", "commands", "commandes", "?"];
 
 /// Commands reserved to the bot administrators.
-pub(super) const ADMIN_CMDS: &[&[&str]] = &[CMD_STOP, CMD_CLEAR, CMD_VOLUME, CMD_JOIN, CMD_LIVE, CMD_LIVESTOP];
+pub(super) const ADMIN_CMDS: &[&[&str]] = &[CMD_STOP, CMD_CLEAR, CMD_VOLUME, CMD_JOIN];
 /// Commands that act on the music: the sender must be in the bot's channel.
 const CHANNEL_CMDS: &[&[&str]] = &[
 	CMD_LIVE,
 	CMD_LIVESTOP,
+	CMD_PLAYBACK,
 	CMD_PLAY,
 	CMD_PLAYNEXT,
 	CMD_SKIP,
@@ -464,13 +466,22 @@ impl Bot {
 
 		match cmd.as_str() {
 			c if CMD_LIVE.contains(&c) => self.cmd_live(con, reply, from, &args, who),
-			c if CMD_LIVESTOP.contains(&c) => {
-				let msg = if self.stop_live(con) {
-					tr!(l, en: "Stream stopped.", fr: "Live arrêté.")
-				} else {
-					tr!(l, en: "No active stream.", fr: "Aucun live en cours.")
+			c if CMD_LIVESTOP.contains(&c) || CMD_PLAYBACK.contains(&c) => {
+				use crate::web::VideoAction;
+				let action = match c {
+					"livestop" => VideoAction::Stop,
+					"livepause" => VideoAction::Pause,
+					"liveresume" => VideoAction::Resume,
+					_ => match video::parse_seek(args.trim()) {
+						Some(action) => action,
+						None => {
+							self.say(con, reply, &format!("{prefix}liveseek 1:30 / +10 / -10"));
+							return;
+						}
+					},
 				};
-				self.say(con, reply, msg);
+				let msg = self.video_action(con, from_uid.as_deref(), is_admin, None, action, l).unwrap_or_else(|e| e.message);
+				self.say(con, reply, &msg);
 			}
 			c if CMD_PLAY.contains(&c) => {
 				if args.is_empty() {
@@ -953,6 +964,7 @@ pub(super) fn help_text(p: &str, l: Lang) -> String {
 			 {p}play <link or search> — play / add to the queue (YouTube, Spotify, SoundCloud…)\n\
 			 {p}playnext <link or search> — add to the front of the queue\n\
 			 {p}live <YouTube, Twitch, Kick or TikTok link> / {p}livestop — TS6 video (optional)\n\
+			 {p}livepause / {p}liveresume / {p}liveseek <1:30 | +10 | -10>\n\
 			 {p}skip [n] — skip to the next track (or skip n tracks)\n\
 			 {p}dislike — remove the current track from its saved playlist and skip it\n\
 			 {p}pause / {p}resume — pause / resume\n\
@@ -986,7 +998,8 @@ fn help_text_fr(p: &str) -> String {
 		 {p}play <lien ou recherche> — joue / ajoute à la file (YouTube, Spotify, SoundCloud…)\n\
 		 {p}playnext <lien ou recherche> — ajoute en tête de file\n\
 		 {p}live <lien YouTube, Twitch, Kick ou TikTok> / {p}livestop — vidéo TS6 (option)\n\
-		 {p}skip [n] — passe au titre suivant (ou saute n titres)\n\
+		 {p}livepause / {p}liveresume / {p}liveseek <1:30 | +10 | -10>\n\
+			 {p}skip [n] — passe au titre suivant (ou saute n titres)\n\
 		 {p}jaimepas — retire le titre en cours de sa playlist enregistrée et le passe\n\
 		 {p}pause / {p}resume — met en pause / reprend\n\
 		 {p}stop — arrête et vide la file\n\

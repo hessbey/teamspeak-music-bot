@@ -41,8 +41,36 @@ pub struct FilterStatus {
 	pub twitch: Option<&'static str>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VideoAction {
+	Pause,
+	Resume,
+	Seek(u64),
+	Jump(i64),
+	Stop,
+}
+
+pub fn manages_video(admin: bool, uid: Option<&str>, starter: Option<&str>) -> bool {
+	admin || (uid.is_some() && uid == starter)
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Default)]
+pub struct VideoPlayback {
+	pub duration_ms: u64,
+	pub position_ms: u64,
+	pub paused: bool,
+	pub seeking: bool,
+	#[serde(skip)]
+	pub revision: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct VideoStatus {
+	pub session: String,
+	#[serde(skip)]
+	pub starter: Option<String>,
+	pub can_manage: bool,
+	pub playback: Option<VideoPlayback>,
 	pub filters: FilterStatus,
 	pub platform: &'static str,
 	pub phase: &'static str,
@@ -146,7 +174,10 @@ pub enum WebCmd {
 	Ui(crate::config::UiConfig),
 	VideoSettings(crate::config::VideoConfig),
 	VideoStart(String),
-	VideoStop,
+	VideoControl {
+		session: Option<String>,
+		action: VideoAction,
+	},
 	ApplyConfig(Box<crate::panel_config::ConfigEdit>),
 	SetPasswordHash(String),
 	/// Plays saved playlist `id`.

@@ -51,6 +51,7 @@ fn channel_rule_for_every_alias() {
 	for list in [
 		CMD_LIVE,
 		CMD_LIVESTOP,
+		CMD_PLAYBACK,
 		CMD_PLAY,
 		CMD_PLAYNEXT,
 		CMD_SKIP,
@@ -90,6 +91,7 @@ fn aliases_are_unique() {
 	let lists = [
 		CMD_LIVE,
 		CMD_LIVESTOP,
+		CMD_PLAYBACK,
 		CMD_PLAY,
 		CMD_PLAYNEXT,
 		CMD_SKIP,
@@ -126,11 +128,12 @@ fn aliases_are_unique() {
 
 #[test]
 fn admin_and_heavy_lists() {
-	for c in ["stop", "arrêt", "vider", "vol", "summon", "live", "livestop"] {
+	for c in ["stop", "arrêt", "vider", "vol", "summon"] {
 		assert!(is_cmd(ADMIN_CMDS, c), "{}", c);
 	}
 	// Importing a playlist: open to everyone (updating it stays with its author and administrators).
-	for c in ["play", "skip", "connexion", "np", "import", "importer"] {
+	for c in ["play", "skip", "connexion", "np", "import", "importer", "live", "livestop", "livepause", "liveresume", "liveseek"]
+	{
 		assert!(!is_cmd(ADMIN_CMDS, c), "{}", c);
 	}
 	for c in ["lyrics", "paroles", "stat", "q", "liste", "?", "commandes", "lib", "bibliothèque", "import"] {
@@ -790,8 +793,11 @@ fn video_settings_validate_before_saving_and_survive_reload() {
 fn authorize_reads_current_admin_list() {
 	let by = member("u2");
 	let here = live(&[BOT_CHAN]);
-	for cmd in [WebCmd::VideoStart("link".into()), WebCmd::VideoStop] {
-		assert!(authorize(&cmd, &by, Some(&here), &admins(&["u1"]), Lang::Fr).is_err());
+	for cmd in [WebCmd::VideoStart("link".into()), WebCmd::VideoControl { session: None, action: crate::web::VideoAction::Stop }]
+	{
+		// Session ownership is checked against the active stream in video_action.
+		assert!(authorize(&cmd, &by, Some(&here), &admins(&["u1"]), Lang::Fr).is_ok());
+		assert!(authorize(&cmd, &by, None, &admins(&["u1"]), Lang::Fr).is_err());
 		assert!(authorize(&cmd, &by, Some(&here), &admins(&["u2"]), Lang::Fr).is_ok());
 		assert!(authorize(&cmd, &by, None, &admins(&["u2"]), Lang::Fr).is_err());
 	}

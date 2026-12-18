@@ -1,6 +1,7 @@
 import Head from 'next/head';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
+import { fmtDuration } from '@/lib/format';
 import { messages } from '@/components/Video.messages';
 import st from '@/components/Video.module.css';
 import { api } from '@/lib/api';
@@ -25,6 +26,62 @@ export default function Video() {
   );
 }
 
+type Live = NonNullable<Snapshot['video']>;
+type Command = Parameters<typeof api.videoControl>[1];
+
+function Playback({ live, controller, busy, send }: {
+  live: Live;
+  controller: boolean;
+  busy: boolean;
+  send: (command: Command) => void;
+}) {
+  const t = useT(messages);
+  const [preview, setPreview] = useState<number | null>(null);
+  const p = live.playback;
+  const manage = controller && live.can_manage;
+  const seconds = preview ?? Math.floor((p?.position_ms ?? 0) / 1000);
+  const duration = Math.ceil((p?.duration_ms ?? 0) / 1000);
+  const elapsed = fmtDuration(seconds);
+  const total = fmtDuration(duration);
+  function commit() {
+    if (preview !== null && manage && !busy) send({ action: 'seek', position_ms: preview * 1000 });
+    setPreview(null);
+  }
+
+  return (
+    <div className={st.playback}>
+      {p && (
+        <div className={st.timeline}>
+          <span>{elapsed}</span>
+          <input type="range" className="px-range" min={0} max={duration} step={1}
+            aria-label={t.timeline} aria-valuetext={elapsed + ' / ' + total}
+            value={seconds} disabled={!manage || busy}
+            style={{ '--track-bg': `linear-gradient(to right, var(--accent) ${seconds * 100 / duration}%, var(--sunken-bg) 0)` } as CSSProperties}
+            onChange={(event) => setPreview(event.currentTarget.valueAsNumber)}
+            onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+            onPointerUp={commit} onPointerCancel={() => setPreview(null)}
+            onKeyUp={commit} onBlur={commit} />
+          <span>{total}</span>
+        </div>
+      )}
+      <div className={st.buttons}>
+        {p && manage && <button type="button" className="btn" disabled={busy || seconds === 0}
+          aria-label={t.back} title={t.back} onClick={() => send({ action: 'jump', delta_ms: -10000 })}>−10 s</button>}
+        {p && controller && <button type="button" className="btn btn--primary" disabled={busy}
+          onClick={() => send({ action: p.paused ? 'resume' : 'pause' })}>
+          <span className={p.paused ? 'px-icon px-icon--lecture' : 'px-icon px-icon--pause'} aria-hidden="true" />
+          {p.paused ? t.resume : t.pause}
+        </button>}
+        {p && manage && <button type="button" className="btn" disabled={busy}
+          aria-label={t.forward} title={t.forward} onClick={() => send({ action: 'jump', delta_ms: 10000 })}>+10 s</button>}
+        {manage && <button type="button" className="btn btn--danger" disabled={busy}
+          onClick={() => send({ action: 'stop' })}>{t.stop}</button>}
+      </div>
+      <small className="muted">{!controller ? t.access : !manage ? t.limited : p && t.shared}</small>
+    </div>
+  );
+}
+
 function Studio({ state }: { state: Snapshot }) {
   const t = useT(messages);
   const { refresh } = useBot();
@@ -38,10 +95,11 @@ function Studio({ state }: { state: Snapshot }) {
   const [notice, setNotice] = useState('');
   const [attempt, setAttempt] = useState(0);
   const admin = state.me.can.settings;
-  const controller = state.me.can.admin && state.me.can.control;
+  const controller = state.me.can.control;
   const dirty = JSON.stringify(config) !== JSON.stringify(saved);
   const live = state.video;
-  const status = !state.connected ? t.offline : live ? t[live.phase] : state.video_enabled ? t.idle : t.disabled;
+  const status = !state.connected ? t.offline : live?.playback?.paused ? t.paused
+    : live?.phase === 'live' && live.playback?.seeking ? t.seeking : live ? t[live.phase] : state.video_enabled ? t.idle : t.disabled;
 
   useEffect(() => {
     if (!admin) return;
@@ -84,13 +142,13 @@ function Studio({ state }: { state: Snapshot }) {
   return (
     <div className="stack">
       <section className={`card ${st.studio}`} aria-label={t.title}>
-        <div className={st.screen} data-live={live?.phase === 'live'}>
+        <div className={st.screen} data-live={live?.phase === 'live' && !live.playback?.paused}>
           <svg viewBox="0 0 42 28" width="126" height="84" aria-hidden="true" shapeRendering="crispEdges">
             <path fill="#1b1324" d="M1 1h40v21H1zM17 22h8v3h5v2H12v-2h5z"/>
             <path fill="#d48a43" d="M2 2h38v19H2z"/>
             <path fill="#ffd77b" d="M2 2h38v1H2zM2 3h1v17H2zM13 25h16v1H13z"/>
             <path fill="#201934" d="M4 4h34v15H4z"/>
-            <path fill="currentColor" d="M17 6h2v1h2v1h2v1h2v1h2v3h-2v1h-2v1h-2v1h-2v1h-2zM34 20h3v1h-3z"/>
+            <path fill="currentColor" d={live?.playback?.paused ? "M16 6h4v11h-4zM23 6h4v11h-4zM34 20h3v1h-3z" : "M17 6h2v1h2v1h2v1h2v1h2v3h-2v1h-2v1h-2v1h-2v1h-2zM34 20h3v1h-3z"}/>
           </svg>
           <strong aria-live="polite">{status}</strong>
         </div>
@@ -108,8 +166,9 @@ function Studio({ state }: { state: Snapshot }) {
                 {live.filters.skipped_segments > 0 && ` · ${t.skipped} ${live.filters.skipped_segments} (${rate(live.filters.skipped_ms / 1000)} s)`}
               </small>}
               {live.filters?.twitch && <small>Twitch · {live.filters.twitch === 'fallback' ? t.original : t[live.filters.twitch]}</small>}
-              <p>{t.join}</p>
-              {controller && <button type="button" className="btn btn--danger" disabled={busy} onClick={() => void run(async () => { await api.stream(null); })}>{t.stop}</button>}
+              {live.phase !== 'live' && <p>{t.join}</p>}
+              <Playback key={live.session} live={live} controller={controller} busy={busy}
+                send={(cmd) => void run(async () => { await api.videoControl(live.session, cmd); })} />
             </>
           ) : (
             <form onSubmit={(e) => { e.preventDefault(); void run(async () => { await api.stream(url.trim()); }); }}>

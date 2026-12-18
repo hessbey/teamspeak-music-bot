@@ -196,9 +196,16 @@ impl Bot {
 				self.start_video(con.ok_or_else(|| WebError::bot_offline(l))?, url.trim(), notify, who, l)?;
 				Ok(tr!(l, en: "Preparing the video…", fr: "Préparation de la vidéo…").into())
 			}
-			WebCmd::VideoStop => {
-				self.stop_live(con.ok_or_else(|| WebError::bot_offline(l))?);
-				Ok(tr!(l, en: "Stream ended.", fr: "Live terminé.").into())
+			WebCmd::VideoControl { session, action } => {
+				let admin = by.uid.is_none() || self.is_admin(by.uid.as_deref());
+				self.video_action(
+					con.ok_or_else(|| WebError::bot_offline(l))?,
+					by.uid.as_deref(),
+					admin,
+					session.as_deref(),
+					action,
+					l,
+				)
 			}
 			WebCmd::Ui(ui) => {
 				let christmas = ui.christmas;
@@ -429,9 +436,7 @@ pub(super) fn authorize(
 	}
 	let admin_only = matches!(
 		cmd,
-		WebCmd::VideoStart(_)
-			| WebCmd::VideoStop
-			| WebCmd::Stop
+		WebCmd::Stop
 			| WebCmd::Clear
 			| WebCmd::Volume(_)
 			| WebCmd::JoinChannel(_)
@@ -443,7 +448,7 @@ pub(super) fn authorize(
 	let channel_rule = matches!(
 		cmd,
 		WebCmd::VideoStart(_)
-			| WebCmd::VideoStop
+			| WebCmd::VideoControl { .. }
 			| WebCmd::Add { .. }
 			| WebCmd::Pause
 			| WebCmd::Resume

@@ -147,12 +147,16 @@ Toutes les commandes, leurs alias français (`!joue`, `!suivant`, `!aide`…) et
 
 La vidéo est désactivée par défaut. Suis le [guide réseau](docs/video.md#enable-the-publisher)
 pour publier les ports UDP 50000 à 50031 avec Docker et choisir une adresse accessible aux
-spectateurs. Dans **Vidéo**, clique sur **Activer la vidéo**. Si la liste des administrateurs
-est vide, tout le salon peut lancer ou arrêter un live.
+spectateurs. Dans **Vidéo**, clique sur **Activer la vidéo**. Tout le salon peut lancer une vidéo et,
+sur les vidéos compatibles, mettre en pause ou reprendre la lecture. La personne qui
+a lancé la vidéo et les admins peuvent aussi avancer, reculer et arrêter le live.
+Si la liste des admins est vide, tout le salon dispose de ces droits.
 
 Colle un lien et clique sur **Lancer le live**, ou tape `!live <lien>` dans le salon.
 Ouvre le partage d'écran du bot dans TeamSpeak pour démarrer la lecture. La musique
-se met en pause et la file est conservée. Tape `!livestop` pour arrêter le live.
+se met en pause et la file est conservée. Utilise la barre de lecture dans **Vidéo**
+ou tape `!livepause`, `!liveresume`, `!liveseek +10`, `!liveseek -10` ou `!liveseek 1:30`.
+Tape `!livestop` pour arrêter le live.
 **Statistiques › Vidéo** affiche le temps de visionnage par membre. Les
 [filtres facultatifs](docs/video.md#optional-filters) pour YouTube et Twitch se trouvent
 dans **Vidéo › Réglages avancés**.

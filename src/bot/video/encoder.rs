@@ -43,6 +43,7 @@ impl Rate {
 
 #[derive(Default)]
 struct State {
+	playback: Option<crate::web::VideoPlayback>,
 	filters: crate::web::FilterStatus,
 	cuts: Vec<super::sponsor::Cut>,
 	size: Option<(u16, u16)>,
@@ -55,8 +56,68 @@ struct State {
 pub(super) struct Control {
 	pub cfg: VideoConfig,
 	state: Arc<Mutex<State>>,
+	changed: Arc<tokio::sync::Notify>,
 }
 impl Control {
+	pub fn enable_playback(&self, duration_ms: u64) {
+		self.state.lock().playback = Some(crate::web::VideoPlayback { duration_ms, ..Default::default() });
+	}
+	pub fn playback(&self) -> Option<crate::web::VideoPlayback> {
+		self.state.lock().playback
+	}
+	pub fn position(&self, revision: u64, ms: u64) {
+		if let Some(p) = self.state.lock().playback.as_mut().filter(|p| p.revision == revision && !p.paused) {
+			p.position_ms = ms.min(p.duration_ms);
+			p.seeking = false;
+		}
+	}
+	pub async fn changed(&self, revision: u64, paused: bool) {
+		// One worker. notify_one retains a permit if the request races this check.
+		while self.playback().is_some_and(|p| p.revision == revision && p.paused == paused) {
+			self.changed.notified().await;
+		}
+	}
+	pub fn change(&self, action: crate::web::VideoAction) -> bool {
+		use crate::web::VideoAction::*;
+		let mut state = self.state.lock();
+		let Some(mut p) = state.playback else { return false };
+		match action {
+			Pause | Resume => {
+				let pause = action == Pause;
+				if p.paused == pause {
+					return true;
+				}
+				p.paused = pause;
+			}
+			Seek(_) | Jump(_) => {
+				let target = match action {
+					Seek(ms) => ms,
+					Jump(delta) => super::sponsor::jump(p.position_ms, delta, &state.cuts),
+					_ => unreachable!(),
+				};
+				// Leave enough material for the first frame. A final skipped
+				// outro is not a valid place to restart the readers.
+				let end = state.cuts.last().filter(|c| c.end >= p.duration_ms).map_or(p.duration_ms, |c| c.start);
+				let mut at = target.min(end.saturating_sub(500));
+				if let Some(c) = state.cuts.iter().find(|c| c.start <= at && at < c.end) {
+					at = c.end;
+				}
+				if p.position_ms == at {
+					return true;
+				}
+				p.position_ms = at;
+				p.revision += 1;
+			}
+			Stop => return false,
+		}
+		p.seeking = !p.paused;
+		state.playback = Some(p);
+		self.changed.notify_one();
+		true
+	}
+	pub fn clear_encoders(&self) {
+		self.state.lock().running = [None; 2];
+	}
 	pub fn filters(&self) -> crate::web::FilterStatus {
 		self.state.lock().filters
 	}
@@ -77,7 +138,7 @@ impl Control {
 		state.filters.skipped_segments += 1;
 	}
 	pub fn new(cfg: VideoConfig, target: [u32; 2]) -> Self {
-		Self { cfg, state: Arc::new(Mutex::new(State { target, ..Default::default() })) }
+		Self { cfg, changed: Default::default(), state: Arc::new(Mutex::new(State { target, ..Default::default() })) }
 	}
 	pub fn status(&self) -> Vec<(&'static str, u32)> {
 		self.state.lock().running.iter().flatten().copied().collect()
@@ -305,10 +366,13 @@ pub(super) struct Timeline {
 }
 impl Timeline {
 	pub fn map(&mut self, packet: &mut [u8], fps: Fps) {
+		self.remap(packet, fps.ticks());
+	}
+	pub fn remap(&mut self, packet: &mut [u8], step: u32) {
 		let source = packet[8..12].try_into().unwrap();
 		let ts = u32::from_be_bytes(packet[4..8].try_into().unwrap());
 		if self.source.is_some_and(|s| s != source) {
-			self.offset = self.timestamp.wrapping_add(fps.ticks()).wrapping_sub(ts);
+			self.offset = self.timestamp.wrapping_add(step).wrapping_sub(ts);
 		}
 		self.source = Some(source);
 		self.timestamp = ts.wrapping_add(self.offset);

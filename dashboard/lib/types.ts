@@ -175,6 +175,14 @@ export interface Snapshot {
   video_failed: boolean;
   video_error?: 'twitch_subscribers' | 'twitch_vod' | 'other' | null;
   video: {
+    session: string;
+    can_manage: boolean;
+    playback: {
+      position_ms: number;
+      duration_ms: number;
+      paused: boolean;
+      seeking: boolean;
+    } | null;
     filters: {
       sponsor: 'ready' | 'empty' | 'unavailable' | null;
       twitch: 'watching' | 'backup' | 'fallback' | null;

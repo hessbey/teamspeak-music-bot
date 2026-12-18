@@ -141,10 +141,10 @@ With the bitrate field empty the following video targets apply. A custom target 
 
 Automatic codec selection uses the viewer's WebRTC answer. The bot prefers compatible
 H.264 constrained baseline with packetization mode 1, falling back to VP8. A fixed codec
-requires support from every viewer. One process reads the source and produces audio.
+requires support from every viewer. Separate video and audio inputs can use one reader per track.
 Viewers using the same codec share a video encoder. Two encoders run for a mixed group.
 With fixed H.264 and adaptation disabled, compatible constrained-baseline on-demand
-sources within the selected limits can bypass video encoding if there are no cuts. Live sources always go
+sources within the selected limits can bypass video encoding when starting at the beginning without cuts. Seeking to another position requires decoding to start on the requested frame. Live sources always go
 through the encoder so the bot can repair timestamp discontinuities.
 
 Adaptive bitrate uses the worst reported video loss per codec over each four-second
@@ -176,8 +176,9 @@ is present. The decoder and audio encoder still use the CPU.
 
 ## Start and stop
 
-1. Join the bot's channel. Set an administrator list first if only selected members should
-   control video. An empty administrator list allows **everyone in the channel** to start and stop.
+1. Join the bot's channel. Channel members can start a video, pause it and resume it.
+   Only the starter and administrators can seek or stop. An empty admin list gives
+   everyone in the channel administrator rights. The dashboard password retains full control.
 2. Paste a link in **Video** and select **Start stream**, or type `!live https://www.youtube.com/watch?v=VIDEO_ID`, `!live https://www.twitch.tv/CHANNEL`
    or `!live https://www.twitch.tv/videos/VIDEO_NUMBER`. Replace the placeholder.
    Only use content you have permission to broadcast. An offline channel, a restricted video
@@ -187,9 +188,23 @@ is present. The decoder and audio encoder still use the CPU.
 4. Use **Stop stream** or type `!livestop` to stop. The bot also ends the share when the source ends, the bot moves
    or disconnects, or no viewers are connected for 90 seconds by default (15–900 seconds).
 
+### Playback controls
+
+**Video** shows the original timeline for on-demand sources with a known duration,
+including YouTube videos and Twitch or Kick replays. Live broadcasts, TikTok posts
+read through a pipe and sources without a known duration have no timeline.
+
+- Use **Pause** and **Resume** or type `!livepause` and `!liveresume`. This affects everyone.
+- Drag the slider or use `!liveseek 90`, `!liveseek 1:30` or `!liveseek 0:01:30` to go to
+  the same point. Seeking into a SponsorBlock segment moves to its end.
+- The **−10 s** and **+10 s** buttons match `!liveseek -10` and `!liveseek +10`.
+  Relative jumps count playable time and skip filtered sections.
+- Seeking while paused keeps playback paused. Buffered playback keeps its place for 15 seconds before releasing the readers.
+  Resuming after a longer pause or seeking can take a few seconds while the bot reopens the source. Viewers stay in the same screen share.
+
 Music pauses during preparation and streaming. The music queue remains available. A track
 that was already paused stays paused. The music commands still control the music player.
-A blind test and a video cannot run together. File upload, video seeking and video queues
+A blind test and a video cannot run together. File uploads and video queues
 are outside this version.
 
 ## Troubleshooting
@@ -227,6 +242,8 @@ Use `cargo test --locked five_viewers -- --ignored --nocapture` to compare frame
 and packet arrival times on five local WebRTC receivers. This does not measure screen delay.
 Run `cargo test --locked fractional_source -- --ignored` to check fractional-rate RTP timing.
 Run `cargo test --locked sponsorblock_keeps -- --ignored` to check both tracks across a skip.
+
+Run `cargo test --locked playback_controls_preserve -- --ignored` to check pause, resume and repeated seeks.
 
 The separate `ts6_live_roundtrip` test sends actual chat commands. Use only a dedicated test
 server with a running bot in the default channel, default prefix and empty admin list.

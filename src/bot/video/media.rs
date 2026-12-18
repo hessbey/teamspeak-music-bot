@@ -166,7 +166,7 @@ pub(super) fn source(input: &str) -> Option<Source> {
 }
 
 pub(super) enum Input {
-	Seek(Box<seek::Source>),
+	Vod(Box<seek::Source>, bool),
 	Muxed,
 	Split,
 	Live,
@@ -385,8 +385,10 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Contr
 			sponsor::prepare(id, duration, control).await;
 		}
 	}
-	if !control.cuts().is_empty() {
-		return Ok((Command::new(&tools.ffmpeg), Input::Seek(Box::new(seek::Source { tools: tools.clone(), urls }))));
+	if !live && duration.is_finite() && duration >= 1.0 {
+		control.enable_playback((duration * 1000.).round() as u64);
+		let copy = can_copy(meta, control);
+		return Ok((Command::new(&tools.ffmpeg), Input::Vod(Box::new(seek::Source { tools: tools.clone(), urls }), copy)));
 	}
 	let mut input = if !live && can_copy(meta, control) {
 		Input::Copy(urls.len() == 2)
@@ -407,10 +409,10 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Contr
 			}
 		}
 	}
-	Ok((command(tools, &urls, &input), input))
+	Ok((command(tools, &urls, &input, 0), input))
 }
 
-fn command(tools: &ToolsConfig, urls: &[String], input: &Input) -> Command {
+fn command(tools: &ToolsConfig, urls: &[String], input: &Input, start: u64) -> Command {
 	let mut cmd = Command::new(&tools.ffmpeg);
 	cmd.args(["-nostdin", "-loglevel", "error"]);
 	for url in urls {
@@ -425,6 +427,9 @@ fn command(tools: &ToolsConfig, urls: &[String], input: &Input) -> Command {
 		} else {
 			cmd.arg("-re");
 		}
+		if start > 0 {
+			cmd.args(["-ss", &format!("{start}ms")]);
+		}
 		cmd.args(["-i", url]);
 	}
 	cmd
@@ -436,25 +441,88 @@ pub(super) fn scale_filter(control: &Control) -> String {
 	format!("fps={fps},scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
 }
 
+// A seek replaces readers and their UDP sockets, never the WebRTC tracks.
+// Map only published packets, so discarded prebuffered frames leave no RTP gaps.
+pub(super) struct Publisher {
+	packets: broadcast::Sender<Frame>,
+	clocks: [Timeline; 3],
+	progress: sponsor::Progress,
+	cuts: Vec<sponsor::Cut>,
+	start: u64,
+}
+impl Publisher {
+	pub fn send(&mut self, i: usize, mut frame: Frame, control: &Control) {
+		let data = std::sync::Arc::make_mut(&mut frame.bytes);
+		if i == 2 {
+			self.clocks[i].remap(data, 960);
+			self.progress.observe(u32::from_be_bytes(data[4..8].try_into().unwrap()), &self.cuts, control);
+		} else {
+			self.clocks[i].map(data, control.fps());
+		}
+		let _ = self.packets.send(frame);
+	}
+	pub fn start(&self) -> u64 {
+		self.start
+	}
+	pub fn finish(&self, control: &Control) {
+		self.progress.finish(&self.cuts, control);
+	}
+}
+
 pub(super) async fn stream(
-	mut cmd: Command,
+	cmd: Command,
 	input: Input,
 	packets: broadcast::Sender<Frame>,
 	control: Control,
 	tool: &str,
 ) -> Result<()> {
+	let mut output =
+		Publisher { packets, clocks: Default::default(), progress: Default::default(), cuts: control.cuts(), start: 0 };
+	let Input::Vod(source, copy) = input else {
+		return pump(cmd, input, &mut output, &control, tool).await;
+	};
+	loop {
+		control.clear_encoders();
+		let p = control.playback().context("missing video clock")?;
+		if p.paused {
+			control.changed(p.revision, true).await;
+			continue;
+		}
+		output.start = p.position_ms;
+		output.progress = sponsor::Progress::at(output.start, p.revision, &output.cuts);
+		let split = source.urls.len() == 2;
+		// Copy can only begin on a keyframe. Decode on manual seeks.
+		if !output.cuts.is_empty() || (split && (!copy || output.start > 0)) {
+			let (socket, url) = video_socket().await?;
+			match seek::play(&source, &control, &mut output, socket, &url, p.revision).await? {
+				seek::Outcome::End => return Ok(()),
+				seek::Outcome::Restart => continue,
+			}
+		}
+		let input = if copy && output.start == 0 { Input::Copy(split) } else { Input::Muxed };
+		let cmd = command(&source.tools, &source.urls, &input, output.start);
+		tokio::select! {
+			biased;
+			_ = control.changed(p.revision,false) => {},
+			result = pump(cmd,input,&mut output,&control,tool) => return result,
+		}
+	}
+}
+
+async fn video_socket() -> Result<(UdpSocket, String)> {
 	let video = UdpSocket::bind("127.0.0.1:0").await?;
 	// A 1080p keyframe can arrive as hundreds of RTP fragments in one burst,
 	// especially when both encoders emit keyframes at the same time.
 	if let Err(e) = socket2::SockRef::from(&video).set_recv_buffer_size(4 * 1024 * 1024) {
 		tracing::warn!("Could not increase the local video receive buffer: {e}");
 	}
+	let url = format!("rtp://{}?pkt_size=1150", video.local_addr()?);
+	Ok((video, url))
+}
+
+async fn pump(mut cmd: Command, input: Input, output: &mut Publisher, control: &Control, tool: &str) -> Result<()> {
+	let (video, url) = video_socket().await?;
 	let audio = UdpSocket::bind("127.0.0.1:0").await?;
-	let endpoint = |s: &UdpSocket| -> std::io::Result<String> { Ok(format!("rtp://{}?pkt_size=1150", s.local_addr()?)) };
-	let url = endpoint(&video)?;
-	if let Input::Seek(source) = input {
-		return seek::play(*source, control, packets, video, &url).await;
-	}
 	// Twitch HLS transitions can jump by hours, or switch from 30 to 60 fps. Pace
 	// after decoding, keeping ordinary frame intervals and replacing only jumps.
 	let fps = control.fps();
@@ -470,7 +538,7 @@ pub(super) async fn stream(
 		control.copied();
 		cmd.args(["-c:v", "copy", "-bsf:v", "h264_mp4toannexb", "-f", "rtp", "-payload_type", "102", &url]);
 	} else {
-		let filter = format!("{timing}{}", scale_filter(&control));
+		let filter = format!("{timing}{}", scale_filter(control));
 		cmd.args(["-vf", &filter, "-pix_fmt", "yuv420p", "-threads", "2", "-f", "rawvideo", "pipe:1"]);
 	}
 	if matches!(input, Input::Live | Input::Twitch(_)) {
@@ -493,7 +561,7 @@ pub(super) async fn stream(
 			"rtp",
 			"-payload_type",
 			"111",
-			&endpoint(&audio)?,
+			&format!("rtp://{}?pkt_size=1150", audio.local_addr()?),
 		])
 		.stdin(if matches!(input, Input::TikTok(_)) { Stdio::piped() } else { Stdio::null() })
 		.stdout(if copy { Stdio::null() } else { Stdio::piped() })
@@ -503,7 +571,7 @@ pub(super) async fn stream(
 		.context("starting FFmpeg")?;
 	let mut v = [0; 1500];
 	let mut a = [0; 1500];
-	let mut timelines = [Timeline::default(), Timeline::default()];
+
 	let mut last = [tokio::time::Instant::now(); 3];
 	let mut seen = [false; 3];
 	let stdout = child.stdout.take();
@@ -528,7 +596,7 @@ pub(super) async fn stream(
 	let pipeline = async {
 		tokio::try_join!(feed, async {
 			if let Some(pipe) = stdout {
-				encoder::encode(pipe, &control, tool, &url).await?;
+				encoder::encode(pipe, control, tool, &url).await?;
 			}
 			Ok::<_, anyhow::Error>(())
 		})?;
@@ -544,7 +612,7 @@ pub(super) async fn stream(
 		let n=n?;
 		if n<12{continue;}
 		let Some(i)=PAYLOADS.iter().position(|pt|*pt==v[1]&127)else{continue;};
-		timelines[i].map(&mut v[..n],fps);
+
 		(i,&v[..n])
 		}
 		done=&mut pipeline=>{
@@ -560,7 +628,7 @@ pub(super) async fn stream(
 		};
 		last[i] = tokio::time::Instant::now();
 		seen[i] = true;
-		let _ = packets.send(Frame { audio: i == 2, bytes: data.into() });
+		output.send(i, Frame { audio: i == 2, bytes: data.into() }, control);
 	}
 }
 #[cfg(test)]
