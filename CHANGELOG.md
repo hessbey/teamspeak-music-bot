@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.13.2] - 2026-12-18
+
+### Fixed
+
+- Long SponsorBlock skips could freeze YouTube playback and stop the TeamSpeak
+  stream after 25 seconds without audio. The bot now prepares the next section
+  before the skip and seeks past the unwanted segment on both tracks.
+- Audio could start before the picture on YouTube videos with SponsorBlock skips.
+  The bot now sends both tracks on a shared clock and buffers about three seconds
+  of encoded media.
+
 ## [1.13.1] - 2026-12-18
 
 ### Fixed
@@ -234,7 +245,8 @@ First public release.
 - Docker image and Docker Compose file, systemd unit for installations without Docker, and an
   end-to-end test scenario against a TeamSpeak 6 server.
 
-[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.13.1...HEAD
+[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.13.2...HEAD
+[1.13.2]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.13.1...v1.13.2
 [1.13.1]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.12.0...v1.12.1
