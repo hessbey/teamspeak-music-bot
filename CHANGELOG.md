@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-18
+
+### Fixed
+
+- Twitch live playback could freeze or stutter after an ad break. The experimental
+  filter now keeps a working alternate stream and refreshes playlists in the
+  background. Ads can still play when no suitable stream is available.
+- The dashboard and private TeamSpeak replies now explain when a Twitch replay
+  requires a subscription the bot does not have. The bot also accepts Twitch player
+  links and older channel replay links.
+
 ## [1.13.0] - 2026-12-17
 
 ### Added
@@ -223,7 +234,8 @@ First public release.
 - Docker image and Docker Compose file, systemd unit for installations without Docker, and an
   end-to-end test scenario against a TeamSpeak 6 server.
 
-[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.13.1...HEAD
+[1.13.1]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.11.0...v1.12.0
