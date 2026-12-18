@@ -232,16 +232,35 @@ impl Encoder {
 pub(super) async fn encode(mut input: ChildStdout, c: &Control, tool: &str, url: &str) -> Result<()> {
 	let (w, h) = c.size();
 	let mut buffer = vec![0; usize::from(w) * usize::from(h) * 3 / 2];
-	let mut encoders: [Option<Encoder>; 2] = [None, None];
-	let mut hw = [c.cfg.hardware && std::path::Path::new("/dev/dri/renderD128").exists(); 2];
+	let mut encoders = Encoders::new(c, tool, url);
 	loop {
 		match input.read_exact(&mut buffer).await {
 			Ok(_) => {}
 			Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
 			Err(e) => return Err(e.into()),
 		}
-		for (i, kbps) in c.targets().into_iter().enumerate() {
-			let slot = &mut encoders[i];
+		encoders.write(&buffer, c.targets()).await?;
+	}
+	encoders.finish().await
+}
+
+pub(super) struct Encoders<'a> {
+	c: &'a Control,
+	tool: &'a str,
+	url: &'a str,
+	slots: [Option<Encoder>; 2],
+	hw: [bool; 2],
+}
+
+impl<'a> Encoders<'a> {
+	pub(super) fn new(c: &'a Control, tool: &'a str, url: &'a str) -> Self {
+		let hw = [c.cfg.hardware && std::path::Path::new("/dev/dri/renderD128").exists(); 2];
+		Self { c, tool, url, slots: [None, None], hw }
+	}
+	pub(super) async fn write(&mut self, buffer: &[u8], targets: [u32; 2]) -> Result<()> {
+		let c = self.c;
+		for (i, kbps) in targets.into_iter().enumerate() {
+			let slot = &mut self.slots[i];
 			if slot.as_ref().is_some_and(|e| e.kbps != kbps) {
 				slot.take().unwrap().finish().await?;
 				c.state.lock().running[i] = None;
@@ -251,25 +270,28 @@ pub(super) async fn encode(mut input: ChildStdout, c: &Control, tool: &str, url:
 			}
 			loop {
 				if slot.is_none() {
-					*slot = Some(Encoder::open(tool, c, i, kbps, hw[i], url)?);
+					*slot = Some(Encoder::open(self.tool, c, i, kbps, self.hw[i], self.url)?);
 				}
 				let child = &mut slot.as_mut().unwrap().child;
-				let written = timeout(Duration::from_secs(3), child.stdin.as_mut().unwrap().write_all(&buffer)).await;
+				let written = timeout(Duration::from_secs(3), child.stdin.as_mut().unwrap().write_all(buffer)).await;
 				if matches!(written, Ok(Ok(()))) {
 					break;
 				}
-				ensure!(hw[i], "software video encoder stalled or stopped");
+				ensure!(self.hw[i], "software video encoder stalled or stopped");
 				tracing::warn!("VAAPI unavailable for video payload {}, retrying in software", PAYLOADS[i]);
-				hw[i] = false;
+				self.hw[i] = false;
 				let _ = child.kill().await;
 				*slot = None;
 			}
 		}
+		Ok(())
 	}
-	for encoder in encoders.into_iter().flatten() {
-		encoder.finish().await?;
+	pub(super) async fn finish(self) -> Result<()> {
+		for encoder in self.slots.into_iter().flatten() {
+			encoder.finish().await?;
+		}
+		Ok(())
 	}
-	Ok(())
 }
 
 // Every new FFmpeg process chooses random RTP sequence and timestamp bases.

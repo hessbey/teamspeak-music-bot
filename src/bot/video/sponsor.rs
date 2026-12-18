@@ -134,46 +134,6 @@ pub(super) async fn prepare(id: &str, duration: f64, control: &Control) {
 	control.set_cuts(cuts, status);
 }
 
-// Removing the input rate limit lets FFmpeg traverse a cut faster than real time.
-// Both outputs are paced *after* removing the same intervals, on a continuous clock.
-pub(super) fn filters(cuts: &[Cut]) -> (String, String) {
-	if cuts.is_empty() {
-		return Default::default();
-	}
-	let mut select = String::new();
-	let mut shift = String::new();
-	for c in cuts {
-		let (a, b) = (c.start as f64 / 1000., c.end as f64 / 1000.);
-		select.push_str(&format!("*not(gte(t,{a})*lt(t,{b}))"));
-		shift.push_str(&format!("-({b}-{a})*gte(T,{b})/TB"));
-	}
-	// FFmpeg 8.0.1 can pass every frame through aselect. Trim in samples, then
-	// concatenate the retained spans and pace only the resulting audio.
-	let mut spans = Vec::new();
-	let mut from = 0;
-	for c in cuts {
-		if c.start > from {
-			spans.push(format!("start_sample={}:end_sample={}", from * 48, c.start * 48));
-		}
-		from = c.end;
-	}
-	spans.push(format!("start_sample={}", from * 48));
-	let n = spans.len();
-	let mut audio = format!("aresample=48000,asplit={n}");
-	for i in 0..n {
-		audio.push_str(&format!("[a{i}]"));
-	}
-	for (i, range) in spans.iter().enumerate() {
-		audio.push_str(&format!(";[a{i}]atrim={range},asetpts=N/SR/TB[b{i}]"));
-	}
-	audio.push(';');
-	for i in 0..n {
-		audio.push_str(&format!("[b{i}]"));
-	}
-	audio.push_str(&format!("concat=n={n}:v=0:a=1,asetpts=N/SR/TB,arealtime"));
-	(format!("setpts=PTS-STARTPTS,select='1{select}',setpts='PTS{shift}',realtime,"), audio)
-}
-
 #[derive(Default)]
 pub(super) struct Progress {
 	start: Option<u32>,

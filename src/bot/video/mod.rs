@@ -3,6 +3,7 @@ mod audience;
 mod cadence;
 mod encoder;
 mod media;
+mod seek;
 mod sponsor;
 mod twitch;
 use crate::config::VideoConfig;

@@ -93,9 +93,9 @@ by all viewers, including people who join late.
   Sponsorships are selected initially. You can also select self-promotion, intros,
   outros and subscription requests. Overlapping segments count as one skip.
   Live broadcasts and ads served by YouTube are outside the scope of SponsorBlock.
-  When a match requires cutting, FFmpeg decodes the skipped intervals and compresses
-  the audio and video timelines before encoding. Long cuts can cause a pause or a CPU
-  spike. Video statistics count skipped duration once per session, regardless of audience size.
+  For videos with skips, the bot prepares the next section before the cut and sends
+  audio and video on the same clock. It buffers about three seconds of encoded media.
+  Video statistics count skipped duration once per session, regardless of audience size.
 - **Twitch · Experimental** uses the backup player approach from
   [ryanbr's VAFT](https://github.com/ryanbr/TwitchAdSolutions/blob/master/vaft/vaft.user.js).
   The bot reads Twitch live playlists through a temporary loopback-only listener.

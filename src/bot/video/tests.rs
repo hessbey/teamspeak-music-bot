@@ -219,29 +219,103 @@ async fn twitch_timestamp_jump_does_not_freeze_media() -> Result<()> {
 }
 
 #[tokio::test]
-#[ignore = "requires FFmpeg with libx264"]
+#[ignore = "requires FFmpeg with libx264, libvpx and AAC"]
 async fn sponsorblock_keeps_audio_and_video_together() -> Result<()> {
 	let (tx, mut rx) = broadcast::channel(512);
-	let control = encoder::Control::new(VideoConfig::default(), [0, 1500]);
+	let control = encoder::Control::new(VideoConfig::default(), [1200, 1500]);
 	control.configure("320 180", cadence::Fps::parse("30"));
-	control.set_cuts(vec![sponsor::Cut { start: 1000, end: 4000 }], "ready");
-	let mut ffmpeg = tokio::process::Command::new("ffmpeg");
-	ffmpeg.args(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=5", "-f", "lavfi", "-i", "sine=duration=5"]);
-	let start = std::time::Instant::now();
-	let mut pipeline = std::pin::pin!(media::stream(ffmpeg, media::Input::Split, tx, control.clone(), "ffmpeg"));
-	let (mut frames, mut audio) = (0, 0);
+	// A cut longer than the watchdog timeout, on a seekable HTTP source. Serve
+	// generated media only on loopback, without depending on YouTube or SponsorBlock.
+	let output = tokio::process::Command::new("ffmpeg")
+		.args([
+			"-v",
+			"error",
+			"-f",
+			"lavfi",
+			"-i",
+			"color=size=320x180:rate=30:duration=69",
+			"-f",
+			"lavfi",
+			"-i",
+			"sine=sample_rate=48000:duration=69",
+			"-c:v",
+			"libx264",
+			"-threads",
+			"2",
+			"-preset",
+			"ultrafast",
+			"-g",
+			"15",
+			"-c:a",
+			"aac",
+			"-movflags",
+			"frag_keyframe+empty_moov",
+			"-f",
+			"mp4",
+			"pipe:1",
+		])
+		.output()
+		.await?;
+	assert!(output.status.success());
+	let bytes = axum::body::Bytes::from(output.stdout);
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+	let url = format!("http://{}/video", listener.local_addr()?);
+	let app = axum::Router::new().route(
+		"/video",
+		axum::routing::get(move |headers: axum::http::HeaderMap| async move {
+			let offset = headers
+				.get("range")
+				.and_then(|s| s.to_str().ok()?.strip_prefix("bytes=")?.split_once('-')?.0.parse::<usize>().ok())
+				.unwrap_or(0);
+			let len = bytes.len();
+			axum::http::Response::builder()
+				.status(206)
+				.header("accept-ranges", "bytes")
+				.header("content-range", format!("bytes {offset}-{}/{len}", len - 1))
+				.body(axum::body::Body::from(bytes.slice(offset.min(len)..)))
+				.unwrap()
+		}),
+	);
+	let server = tokio::spawn(async move {
+		let _ = axum::serve(listener, app).await;
+	});
+	control.set_cuts(vec![sponsor::Cut { start: 1000, end: 68000 }], "ready");
+	let source = seek::Source { tools: Default::default(), urls: vec![url] };
+	let start = Instant::now();
+	let mut pipeline = std::pin::pin!(media::stream(
+		tokio::process::Command::new("ffmpeg"),
+		media::Input::Seek(Box::new(source)),
+		tx,
+		control.clone(),
+		"ffmpeg"
+	));
+	let (mut frames, mut audio) = ([0i32; 2], 0i32);
+	let mut previous = None;
+	let mut max_gap = Duration::ZERO;
 	loop {
 		tokio::select! {
-		result=&mut pipeline=>{result?;break;},
-		Ok(frame)=rx.recv()=>{
-		if frame.audio {audio+=1;}else if frame.bytes[1]&128!=0{frames+=1;}
-		}
+			result=&mut pipeline=>{result?;break;},
+			Ok(frame)=rx.recv()=>{
+				if frame.audio {
+					assert!(frames.iter().all(|&n| n>0));
+					audio+=1;
+				} else if frame.bytes[1]&128!=0 {
+					let i = encoder::PAYLOADS.iter().position(|pt| *pt==frame.bytes[1]&127).unwrap();
+					let now=Instant::now();
+					if let Some(last)=previous {max_gap=max_gap.max(now-last);}
+					previous=Some(now);
+					frames[i]+=1;
+				}
+				assert!(frames.iter().all(|n| (n*1000/30-audio*20).abs() < 80));
+			}
 		}
 	}
-	assert!((1.8..4.5).contains(&start.elapsed().as_secs_f64()));
-	assert!((98..=102).contains(&audio), "{audio} audio packets");
-	assert!((58..=61).contains(&frames), "{frames} frames");
-	assert_eq!(control.filters().skipped_ms, 3000);
+	server.abort();
+	assert!((1.8..6.0).contains(&start.elapsed().as_secs_f64()));
+	assert!(max_gap < Duration::from_millis(300), "{max_gap:?}");
+	assert!((97..=103).contains(&audio), "{audio} audio packets");
+	assert!(frames.iter().all(|n| (58..=62).contains(n)), "{frames:?} frames");
+	assert_eq!(control.filters().skipped_ms, 67000);
 	Ok(())
 }
 

@@ -2,7 +2,7 @@
 use std::process::Stdio;
 use std::time::Duration;
 
-use super::{sponsor, twitch, Failure};
+use super::{seek, sponsor, twitch, Failure};
 use anyhow::{ensure, Context, Result};
 use reqwest::Url;
 use tokio::{
@@ -166,6 +166,7 @@ pub(super) fn source(input: &str) -> Option<Source> {
 }
 
 pub(super) enum Input {
+	Seek(Box<seek::Source>),
 	Muxed,
 	Split,
 	Live,
@@ -251,7 +252,7 @@ async fn probe(tools: &ToolsConfig, url: Option<&str>, prefix: &[u8]) -> Option<
 	Some((format!("{} {}", video["width"], video["height"]), rate))
 }
 
-fn input_options(cmd: &mut Command, tools: &ToolsConfig) {
+pub(super) fn input_options(cmd: &mut Command, tools: &ToolsConfig) {
 	if tools.proxy.starts_with("http://") {
 		cmd.args(["-http_proxy", &tools.proxy]);
 	}
@@ -384,8 +385,10 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Contr
 			sponsor::prepare(id, duration, control).await;
 		}
 	}
-	let skip = !control.cuts().is_empty();
-	let mut input = if !live && !skip && can_copy(meta, control) {
+	if !control.cuts().is_empty() {
+		return Ok((Command::new(&tools.ffmpeg), Input::Seek(Box::new(seek::Source { tools: tools.clone(), urls }))));
+	}
+	let mut input = if !live && can_copy(meta, control) {
 		Input::Copy(urls.len() == 2)
 	} else if urls.len() == 2 {
 		Input::Split
@@ -404,10 +407,10 @@ pub(super) async fn resolve(tools: &ToolsConfig, source: Source, control: &Contr
 			}
 		}
 	}
-	Ok((command(tools, &urls, &input, skip), input))
+	Ok((command(tools, &urls, &input), input))
 }
 
-fn command(tools: &ToolsConfig, urls: &[String], input: &Input, skip: bool) -> Command {
+fn command(tools: &ToolsConfig, urls: &[String], input: &Input) -> Command {
 	let mut cmd = Command::new(&tools.ffmpeg);
 	cmd.args(["-nostdin", "-loglevel", "error"]);
 	for url in urls {
@@ -419,12 +422,18 @@ fn command(tools: &ToolsConfig, urls: &[String], input: &Input, skip: bool) -> C
 		}
 		if matches!(input, Input::Live | Input::Twitch(_)) {
 			cmd.args(["-reinit_filter", "0"]);
-		} else if !skip {
+		} else {
 			cmd.arg("-re");
 		}
 		cmd.args(["-i", url]);
 	}
 	cmd
+}
+
+pub(super) fn scale_filter(control: &Control) -> String {
+	let fps = control.fps();
+	let (w, h) = control.size();
+	format!("fps={fps},scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
 }
 
 pub(super) async fn stream(
@@ -442,20 +451,18 @@ pub(super) async fn stream(
 	}
 	let audio = UdpSocket::bind("127.0.0.1:0").await?;
 	let endpoint = |s: &UdpSocket| -> std::io::Result<String> { Ok(format!("rtp://{}?pkt_size=1150", s.local_addr()?)) };
+	let url = endpoint(&video)?;
+	if let Input::Seek(source) = input {
+		return seek::play(*source, control, packets, video, &url).await;
+	}
 	// Twitch HLS transitions can jump by hours, or switch from 30 to 60 fps. Pace
 	// after decoding, keeping ordinary frame intervals and replacing only jumps.
 	let fps = control.fps();
-	let cuts = control.cuts();
-	let (skip_video, skip_audio) = sponsor::filters(&cuts);
 	let timing = if matches!(input, Input::Live | Input::Twitch(_)) {
 		format!("setpts='if(isnan(PREV_INPTS),0,PREV_OUTPTS+if(between(PTS-PREV_INPTS,1,0.2/TB),PTS-PREV_INPTS,1/({fps})/TB))',realtime,")
-	} else if !cuts.is_empty() {
-		skip_video
 	} else {
 		String::new()
 	};
-	let url = endpoint(&video)?;
-	let (w, h) = control.size();
 
 	let copy = matches!(input, Input::Copy(_));
 	cmd.args(["-map", "0:v:0", "-an"]);
@@ -463,13 +470,11 @@ pub(super) async fn stream(
 		control.copied();
 		cmd.args(["-c:v", "copy", "-bsf:v", "h264_mp4toannexb", "-f", "rtp", "-payload_type", "102", &url]);
 	} else {
-		let filter=format!("{timing}fps={fps},scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1");
+		let filter = format!("{timing}{}", scale_filter(&control));
 		cmd.args(["-vf", &filter, "-pix_fmt", "yuv420p", "-threads", "2", "-f", "rawvideo", "pipe:1"]);
 	}
 	if matches!(input, Input::Live | Input::Twitch(_)) {
 		cmd.args(["-af", "asetpts=N/SR/TB,arealtime"]);
-	} else if !cuts.is_empty() {
-		cmd.args(["-af", &skip_audio]);
 	}
 	let mut child = cmd
 		.args([
@@ -532,7 +537,6 @@ pub(super) async fn stream(
 	};
 	tokio::pin!(pipeline);
 	let mut watchdog = tokio::time::interval(Duration::from_secs(1));
-	let mut progress = sponsor::Progress::default();
 	loop {
 		let (i, data) = tokio::select! {
 		n=audio.recv(&mut a)=>{let n=n?;if n<12||a[1]&127!=111{continue;} (2,&a[..n])}
@@ -546,7 +550,6 @@ pub(super) async fn stream(
 		done=&mut pipeline=>{
 		done?;
 		ensure!(seen[2] && (seen[0]||seen[1]),"FFmpeg ended without a complete stream");
-		progress.finish(&cuts,&control);
 		return Ok(());
 		}
 		_=watchdog.tick()=>{
@@ -556,9 +559,6 @@ pub(super) async fn stream(
 		}
 		};
 		last[i] = tokio::time::Instant::now();
-		if i == 2 && !cuts.is_empty() {
-			progress.observe(u32::from_be_bytes(data[4..8].try_into()?), &cuts, &control);
-		}
 		seen[i] = true;
 		let _ = packets.send(Frame { audio: i == 2, bytes: data.into() });
 	}
