@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-18
+
 ### Added
 
 - The Video tab and TeamSpeak chat now support pause, resume, relative jumps and
@@ -256,7 +258,8 @@ First public release.
 - Docker image and Docker Compose file, systemd unit for installations without Docker, and an
   end-to-end test scenario against a TeamSpeak 6 server.
 
-[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.13.2...HEAD
+[Unreleased]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.13.2...v1.14.0
 [1.13.2]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.13.1...v1.13.2
 [1.13.1]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/hessbey/teamspeak-music-bot/compare/v1.12.1...v1.13.0
